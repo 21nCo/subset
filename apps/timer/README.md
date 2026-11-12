@@ -5,3 +5,6 @@ The private page `subset-timer serve` serves (SET-78): a Svelte 5 and Vite app t
 A second entry, `mcp-app.html` with `src/mcp-app.ts`, is the MCP App view (SET-80): `npm run build` also runs `vite build --config vite.mcp-app.config.ts`, which inlines every script and style into one file, `packages/timer-cli/mcp-app/board.html`, served by `subset-timer mcp` as `ui://subset-timer/board@1`. `src/mcp-bridge.ts` is its host bridge and `src/McpApp.svelte` its page; see [MCP App](../../packages/timer-cli/README.md#mcp-app-set-80).
 
 `npm run check` runs `svelte-check` with warnings as errors. Nothing here is checked in a real browser yet (SET-85).
+
+
+The page ends with the footer the Usage dashboard has: Built at 21n.co, timer.subset.dev (plain text until that site is deployed, `TIMER_SITE_LIVE` in `src/App.svelte`) and Star on GitHub. The MCP App view has no footer.
