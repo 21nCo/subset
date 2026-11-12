@@ -408,7 +408,7 @@
           <dt><kbd>S</kbd></dt><dd>Skip to the next step</dd>
           <dt><kbd>L</kbd></dt><dd>Take a lap (stopwatches and lap countdowns)</dd>
           <dt><kbd>Enter</kbd> <kbd>F</kbd></dt><dd>Expand the timer to fill the board (or click the card)</dd>
-          <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>In the expanded view: the previous or next timer</dd>
+          <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Enter</kbd></dt><dd>In the expanded view: move between its controls, and run the one in focus</dd>
           <dt><kbd>Esc</kbd></dt><dd>Back to all timers, or close a menu or dialog</dd>
           <dt><kbd>?</kbd></dt><dd>Open this help</dd>
         </dl>

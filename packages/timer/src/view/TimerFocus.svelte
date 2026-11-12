@@ -71,6 +71,18 @@
     view?.focus();
   });
 
+  /**
+   * Left and Right move focus along the controls row (Enter, or Space, then runs the focused control). From
+   * anywhere else the first press lands on the main control (start, pause or resume), else the first one.
+   */
+  function moveControl(delta: -1 | 1) {
+    const buttons = [...(view?.querySelectorAll<HTMLButtonElement>('.controls button:not(:disabled)') ?? [])];
+    if (!buttons.length) return;
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next = index < 0 ? (buttons.find((button) => button.classList.contains('primary-control')) ?? buttons[0]) : buttons[Math.min(buttons.length - 1, Math.max(0, index + delta))];
+    next.focus();
+  }
+
   /** Moves to the previous or next timer, keeping focus in the view if the button pressed becomes disabled. */
   async function stepTo(delta: -1 | 1) {
     const origin = view?.contains(document.activeElement) ? document.activeElement : null;
@@ -94,7 +106,7 @@
 
   /**
    * The expanded view's keys, on the window so they work wherever focus is (after a click anywhere, for example):
-   * Escape, Space, L, S and Left/Right. A field, an open dialog (Help, Appearance, New timer) and Space on a
+   * Escape, Space, L, S, and Left/Right along the controls. A field, an open dialog (Help, Appearance, New timer) and Space on a
    * focused button keep the key, and a key another handler already took (a menu's Escape) is left alone.
    */
   function onkeydown(event: KeyboardEvent) {
@@ -110,7 +122,7 @@
     }
     if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !menuOpen) {
       event.preventDefault();
-      void stepTo(event.key === 'ArrowLeft' ? -1 : 1);
+      moveControl(event.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
     // Space presses a focused button only when the person reached it with the keyboard; a button left focused by a
@@ -224,8 +236,8 @@
       <p class="sub">{subtitle}</p>
     </div>
     <div class="nav">
-      <IconButton icon={CaretLeftIcon} label="Previous timer" hint="Previous timer (←)" variant="ghost" disabled={!hasPrevious} onclick={() => stepTo(-1)} />
-      <IconButton icon={CaretRightIcon} label="Next timer" hint="Next timer (→)" variant="ghost" disabled={!hasNext} onclick={() => stepTo(1)} />
+      <IconButton icon={CaretLeftIcon} label="Previous timer" hint="Previous timer" variant="ghost" disabled={!hasPrevious} onclick={() => stepTo(-1)} />
+      <IconButton icon={CaretRightIcon} label="Next timer" hint="Next timer" variant="ghost" disabled={!hasNext} onclick={() => stepTo(1)} />
       <span>
         <IconButton icon={ArrowsInSimpleIcon} label="Back to all timers" hint="Back to all timers (Esc)" variant="ghost" onclick={oncollapse} />
       </span>
