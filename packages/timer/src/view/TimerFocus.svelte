@@ -71,6 +71,14 @@
     collapseButton?.querySelector('button')?.focus();
   });
 
+  /** Moves to the previous or next timer, keeping focus in the view if the button pressed becomes disabled. */
+  async function stepTo(delta: -1 | 1) {
+    const origin = view?.contains(document.activeElement) ? document.activeElement : null;
+    onstep(delta);
+    await tick();
+    if (view?.isConnected && focusDisplaced(origin, document.activeElement, document.body)) collapseButton?.querySelector('button')?.focus();
+  }
+
   async function act(control: ControlName) {
     if (busy || table[control] !== 'enabled') return;
     const origin = view?.contains(document.activeElement) ? document.activeElement : null;
@@ -84,21 +92,29 @@
     back?.focus();
   }
 
+  /**
+   * The expanded view's keys, on the window so they work wherever focus is (after a click anywhere, for example):
+   * Escape, Space, L, S and Left/Right. A field, an open dialog (Help, Appearance, New timer) and Space on a
+   * focused button keep the key, and a key another handler already took (a menu's Escape) is left alone.
+   */
   function onkeydown(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (target?.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
     if (event.key === 'Escape') {
       event.preventDefault();
-      oncollapse();
+      // An open menu closes first (Safari can leave focus outside it); the next Escape collapses.
+      if (menuOpen) menuOpen = false;
+      else oncollapse();
       return;
     }
-    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement;
-    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !typing && !menuOpen) {
+    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !menuOpen) {
       event.preventDefault();
-      onstep(event.key === 'ArrowLeft' ? -1 : 1);
+      void stepTo(event.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
     // Space on a focused button presses that button.
-    if (event.key === ' ' && event.target instanceof HTMLButtonElement) return;
+    if (event.key === ' ' && target instanceof HTMLButtonElement) return;
     const control = keyControl(event, table);
     if (event.key === ' ') event.preventDefault();
     if (!control) return;
@@ -106,6 +122,8 @@
     void act(control);
   }
 </script>
+
+<svelte:window {onkeydown} />
 
 {#snippet controls()}
   <div class="controls" role="group" aria-label="{definition.name} controls">
@@ -182,7 +200,6 @@
   {/if}
 {/snippet}
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
   bind:this={view}
   class="focus style-{timerStyle}"
@@ -190,7 +207,6 @@
   data-status={projection.status}
   aria-labelledby="{uid}-name"
   aria-busy={busy}
-  {onkeydown}
 >
   <header>
     <div>
@@ -198,8 +214,8 @@
       <p class="sub">{subtitle}</p>
     </div>
     <div class="nav">
-      <IconButton icon={CaretLeftIcon} label="Previous timer" hint="Previous timer (←)" variant="ghost" disabled={!hasPrevious} onclick={() => onstep(-1)} />
-      <IconButton icon={CaretRightIcon} label="Next timer" hint="Next timer (→)" variant="ghost" disabled={!hasNext} onclick={() => onstep(1)} />
+      <IconButton icon={CaretLeftIcon} label="Previous timer" hint="Previous timer (←)" variant="ghost" disabled={!hasPrevious} onclick={() => stepTo(-1)} />
+      <IconButton icon={CaretRightIcon} label="Next timer" hint="Next timer (→)" variant="ghost" disabled={!hasNext} onclick={() => stepTo(1)} />
       <span bind:this={collapseButton}>
         <IconButton icon={ArrowsInSimpleIcon} label="Back to all timers" hint="Back to all timers (Esc)" variant="ghost" onclick={oncollapse} />
       </span>
@@ -353,7 +369,7 @@
   .style-display .strip .current,
   .style-display .bar span { background: currentColor; }
   .style-display .bar { background: color-mix(in srgb, currentColor 22%, transparent); }
-  .upnext { display: flex; flex-direction: column; gap: 2px; padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-panel); background: color-mix(in srgb, currentColor 12%, transparent); min-width: 14rem; font-variant-numeric: tabular-nums; }
+  .upnext { display: flex; flex-direction: column; gap: 2px; padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-panel); border: 2px solid currentColor; min-width: 14rem; font-variant-numeric: tabular-nums; }
   .upnext .first { font-size: var(--ui-font-size-xl); font-weight: var(--ui-font-weight-bold); }
   .upnext .first .len { font-weight: var(--ui-font-weight-regular); }
 

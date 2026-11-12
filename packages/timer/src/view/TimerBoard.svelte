@@ -29,7 +29,7 @@
     type ActionFailure, type AnnouncedStates, type Armed, type ControlName, type TimerBoardAppearance, type TimerBoardProps
   } from './view-model.js';
 
-  let { result, actions, now = Date.now, capabilities, density, appearance: hostAppearance, onappearancechange, onexpandedchange }: TimerBoardProps = $props();
+  let { result, actions, now = Date.now, capabilities, density, appearance: hostAppearance, onappearancechange, onexpandedchange, pageKeys = false }: TimerBoardProps = $props();
   const uid = $props.id();
   const titleId = `${uid}-title`;
 
@@ -98,11 +98,26 @@
    * own keys. The first press with no card focused picks the last card used, else the first.
    */
   function onwindowkeydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !listElement || expandedId !== null) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !listElement) return;
+    // ? opens Help from anywhere on a page the board owns, or with focus in the board; not from a field or a dialog.
+    if (event.key === '?') {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const ours = pageKeys || Boolean(boardElement?.contains(document.activeElement));
+      if (ours && !target?.closest('input, textarea, select, [contenteditable]') && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        helpOpen = true;
+      }
+      return;
+    }
+    if (expandedId !== null) return;
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
     const active = document.activeElement as HTMLElement | null;
     const onCard = Boolean(active?.matches('[data-timer-id]') && listElement.contains(active));
-    const idle = !active || active === document.body || active === document.documentElement || active === listElement || active === boardElement;
+    const onBoard = active === listElement || active === boardElement;
+    // Focus on the page itself counts only where the board owns the page (`pageKeys`: the standalone page and
+    // the MCP App), so an embedding page keeps its own arrow-key scrolling.
+    const onPage = pageKeys && (!active || active === document.body || active === document.documentElement);
+    const idle = onBoard || onPage;
     if (!onCard && !idle) return;
     const cards = [...listElement.querySelectorAll<HTMLElement>('[data-timer-id]')];
     if (!cards.length) return;
@@ -117,12 +132,31 @@
     moveFrom(cards, cards.indexOf(active as HTMLElement), event.key);
   }
 
+  /**
+   * The card `key` leads to from `cards[index]`, by where the cards are on screen (the Display style packs wide
+   * tiles out of document order): Left and Right follow reading order, Up and Down go to the nearest card in the
+   * row above or below, Home and End to the first and last in reading order.
+   */
   function moveFrom(cards: HTMLElement[], index: number, key: string) {
-    if (!listElement) return;
-    const columns = Math.max(1, getComputedStyle(listElement).gridTemplateColumns.split(' ').filter(Boolean).length);
-    const moves: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - columns, ArrowDown: index + columns, Home: 0, End: cards.length - 1 };
-    if (!(key in moves)) return;
-    const next = cards[Math.min(cards.length - 1, Math.max(0, moves[key]))];
+    const boxes = cards.map((card) => ({ card, box: card.getBoundingClientRect() }));
+    const reading = [...boxes].sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
+    const from = boxes[index];
+    const at = reading.indexOf(from);
+    let next: HTMLElement | undefined;
+    if (key === 'Home') next = reading[0]?.card;
+    else if (key === 'End') next = reading[reading.length - 1]?.card;
+    else if (key === 'ArrowLeft') next = reading[Math.max(0, at - 1)]?.card;
+    else if (key === 'ArrowRight') next = reading[Math.min(reading.length - 1, at + 1)]?.card;
+    else {
+      const down = key === 'ArrowDown';
+      const centre = from.box.left + from.box.width / 2;
+      const candidates = boxes.filter(({ box }) => (down ? box.top >= from.box.bottom - 1 : box.bottom <= from.box.top + 1));
+      if (!candidates.length) return;
+      const rowTop = down ? Math.min(...candidates.map(({ box }) => box.top)) : Math.max(...candidates.map(({ box }) => box.top));
+      const row = candidates.filter(({ box }) => Math.abs(box.top - rowTop) < 2);
+      const distance = ({ box }: { box: DOMRect }) => (centre >= box.left && centre <= box.right ? 0 : Math.min(Math.abs(centre - box.left), Math.abs(centre - box.right)));
+      next = row.sort((a, b) => distance(a) - distance(b))[0]?.card;
+    }
     next?.focus();
     next?.scrollIntoView({ block: 'nearest' });
   }
@@ -258,12 +292,6 @@
   aria-labelledby={titleId}
   onkeydown={(event) => {
     if (cancelsRepeat(event)) event.preventDefault();
-    // ? opens Help, unless a field, a dialog or a menu has the key.
-    const target = event.target as HTMLElement | null;
-    if (event.key === '?' && !event.ctrlKey && !event.metaKey && !target?.closest('input, textarea, select, dialog, [contenteditable]')) {
-      event.preventDefault();
-      helpOpen = true;
-    }
   }}
 >
   <header class="board-header" class:hidden={expanded !== null}>

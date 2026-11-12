@@ -52,6 +52,11 @@ export interface TimerBoardProps {
   onappearancechange?: (appearance: TimerBoardAppearance) => void;
   /** Called when a timer is expanded across the board or the board returns to the grid (the MCP App asks its host for fullscreen). */
   onexpandedchange?: (expanded: boolean) => void;
+  /**
+   * The board owns the whole page (the standalone page, the MCP App): arrow keys pressed with focus on the page
+   * itself move between cards. Off by default, so a page embedding the board keeps its arrow-key scrolling.
+   */
+  pageKeys?: boolean;
 }
 
 /** What the board's Appearance dialog chooses: Subset's scheme family and mode, plus the timer style. */

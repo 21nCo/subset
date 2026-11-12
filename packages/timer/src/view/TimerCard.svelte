@@ -339,7 +339,7 @@
   .next { display: inline-flex; align-items: center; gap: var(--ui-space-1); color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
   .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--phase); flex: none; }
   /* Controls sit at the bottom of the card, so they line up across a row of equal-height cards. */
-  .controls { display: flex; align-items: center; gap: var(--ui-space-2); margin-top: auto; }
+  .controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-space-2); margin-top: auto; }
   .spacer { flex: 1; }
   .controls :global(.phase-button) { background: var(--phase); border-color: var(--phase); color: var(--on-phase); }
 
@@ -363,7 +363,8 @@
   /* Two columns only where the board fits two (the list is a size container): on a phone the tile stays one wide. */
   @container (min-width: 31rem) {
     .wide { grid-column: span 2; }
-      .wide .time { font-size: 7.5rem; }
+    .style-display.wide .label { font-size: var(--ui-font-size-xl); letter-spacing: 0.02em; text-transform: none; }
+    .style-display.wide .time { font-size: 7.5rem; }
   }
   .display-readout { display: grid; gap: var(--ui-space-1); }
   .style-display .label { font-size: var(--ui-font-size-xs); font-weight: var(--ui-font-weight-bold); letter-spacing: 0.12em; text-transform: uppercase; }

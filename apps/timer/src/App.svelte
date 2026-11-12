@@ -50,7 +50,7 @@
       {#if connection === 'unavailable'}Daemon unavailable — retrying…{:else if connection === 'connecting'}Connecting to the Timer daemon…{/if}
     </p>
     {#if result}
-      <TimerBoard {result} {actions} capabilities={{ create: true, destructive: true }} density="full" {appearance} onappearancechange={keepAppearance} />
+      <TimerBoard {result} {actions} capabilities={{ create: true, destructive: true }} density="full" {appearance} onappearancechange={keepAppearance} pageKeys />
     {/if}
   </main>
 </div>
@@ -67,8 +67,9 @@
     margin: 0 auto;
     padding: var(--ui-space-3) var(--ui-space-2) var(--ui-space-6);
   }
+  /* Kept rendered when empty (it is the page's live region), only without a margin. */
   .status:empty {
-    display: none;
+    margin: 0;
   }
   .status {
     margin: 0 var(--ui-space-5);

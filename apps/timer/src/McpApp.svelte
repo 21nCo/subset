@@ -29,6 +29,7 @@
       density="compact"
       appearance={{ mode: view.theme ?? 'system' }}
       onexpandedchange={(expanded) => void bridge.requestDisplayMode(expanded ? 'fullscreen' : 'inline')}
+      pageKeys
     />
   {:else}
     <p class="status" role="status">Waiting for the timers…</p>
