@@ -52,7 +52,6 @@
     isArmed(armed, definition.id, control, clock) ? `Press again to ${control}` : control === 'reset' ? 'Reset' : 'Remove';
 
   const uid = $props.id();
-  let collapseButton = $state<HTMLElement>();
   let view = $state<HTMLElement>();
 
   const definition = $derived(snapshot.definition);
@@ -68,7 +67,8 @@
   const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
   onMount(() => {
-    collapseButton?.querySelector('button')?.focus();
+    // Focus the view itself, not a button: Space on a focused button presses it, and Space here means start/pause.
+    view?.focus();
   });
 
   /** Moves to the previous or next timer, keeping focus in the view if the button pressed becomes disabled. */
@@ -76,7 +76,7 @@
     const origin = view?.contains(document.activeElement) ? document.activeElement : null;
     onstep(delta);
     await tick();
-    if (view?.isConnected && focusDisplaced(origin, document.activeElement, document.body)) collapseButton?.querySelector('button')?.focus();
+    if (view?.isConnected && focusDisplaced(origin, document.activeElement, document.body)) view.focus();
   }
 
   async function act(control: ControlName) {
@@ -88,7 +88,7 @@
     // button. Focus the person moved elsewhere meanwhile stays.
     await tick();
     if (!view?.isConnected || !focusDisplaced(origin, document.activeElement, document.body)) return;
-    const back = origin instanceof HTMLButtonElement && origin.isConnected && !origin.disabled ? origin : collapseButton?.querySelector('button');
+    const back = origin instanceof HTMLButtonElement && origin.isConnected && !origin.disabled ? origin : view;
     back?.focus();
   }
 
@@ -113,8 +113,9 @@
       void stepTo(event.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
-    // Space on a focused button presses that button.
-    if (event.key === ' ' && target instanceof HTMLButtonElement) return;
+    // Space presses a focused button only when the person reached it with the keyboard; a button left focused by a
+    // mouse click (or none) gets start, pause or resume.
+    if (event.key === ' ' && target instanceof HTMLButtonElement && target.matches(':focus-visible')) return;
     const control = keyControl(event, table);
     if (event.key === ' ') event.preventDefault();
     if (!control) return;
@@ -200,8 +201,17 @@
   {/if}
 {/snippet}
 
+<!-- A mouse click on a control hands focus back to the view, so Space stays start/pause (see onclick below). -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <section
   bind:this={view}
+  tabindex="-1"
+  onclick={(event) => {
+    // A pointer click (detail > 0) on a control, not a keyboard press and not inside the ⋯ menu (moving focus would
+    // close it), leaves the view focused instead of that button.
+    const target = event.target instanceof Element ? event.target : null;
+    if (event.detail > 0 && target?.closest('button') && !target.closest('.ui-menu')) void tick().then(() => view?.focus());
+  }}
   class="focus style-{timerStyle}"
   data-phase={model.phase}
   data-status={projection.status}
@@ -216,7 +226,7 @@
     <div class="nav">
       <IconButton icon={CaretLeftIcon} label="Previous timer" hint="Previous timer (←)" variant="ghost" disabled={!hasPrevious} onclick={() => stepTo(-1)} />
       <IconButton icon={CaretRightIcon} label="Next timer" hint="Next timer (→)" variant="ghost" disabled={!hasNext} onclick={() => stepTo(1)} />
-      <span bind:this={collapseButton}>
+      <span>
         <IconButton icon={ArrowsInSimpleIcon} label="Back to all timers" hint="Back to all timers (Esc)" variant="ghost" onclick={oncollapse} />
       </span>
     </div>
@@ -282,6 +292,7 @@
 </section>
 
 <style>
+  .focus:focus { outline: none; }
   .focus {
     position: relative;
     box-sizing: border-box;
