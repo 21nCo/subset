@@ -22,7 +22,7 @@
   import TimerCard from './TimerCard.svelte';
   import TimerFocus from './TimerFocus.svelte';
   import {
-    REFRESH_MS, TIMER_STYLES, TIMER_STYLE_LABELS, actionIssued, boardAppearance, boardView, cancelsRepeat, emptyBoardState, failureText, focusDisplaced, hostArrived,
+    REFRESH_MS, TIMER_STYLES, TIMER_STYLE_LABELS, actionIssued, boardAppearance, boardView, cancelsRepeat, emptyBoardState, failureText, focusDisplaced, formatClockTime, hostArrived,
     nextRead, pickAnnouncements, pressDestructive, readBoardResult, readIssued, readPresets, readSettled, readsAfter, replySettled, reproject,
     type ActionFailure, type AnnouncedStates, type Armed, type ControlName, type TimerBoardAppearance, type TimerBoardProps
   } from './view-model.js';
@@ -47,12 +47,13 @@
   const expanded = $derived(expandedId === null ? null : (projected.find((timer) => timer.definition.id === expandedId) ?? null));
   let createOpen = $state(false);
   let appearanceOpen = $state(false);
-  // The host's appearance, else the defaults; a change made here shows at once and goes to the host to keep.
-  let chosen = $state<TimerBoardAppearance | null>(null);
-  const appearance = $derived(chosen ?? boardAppearance(hostAppearance));
-  function changeAppearance(next: TimerBoardAppearance) {
-    chosen = next;
-    onappearancechange?.(next);
+  // Only the fields the person changed here override the host's appearance, so a host that changes another
+  // field later (the MCP App's theme) still takes effect. Every change goes to the host to keep.
+  let chosen = $state<Partial<TimerBoardAppearance>>({});
+  const appearance = $derived(boardAppearance({ ...hostAppearance, ...chosen }));
+  function changeAppearance(change: Partial<TimerBoardAppearance>) {
+    chosen = { ...chosen, ...change };
+    onappearancechange?.(boardAppearance({ ...hostAppearance, ...chosen }));
   }
 
   async function expand(timerId: string) {
@@ -202,7 +203,12 @@
   }}
 >
   <header class="board-header" class:hidden={expanded !== null}>
-    <h2 id={titleId}>Timers</h2>
+    <div class="title">
+      <h2 id={titleId}>Timers</h2>
+      {#if board}
+        <p class="observed">Observed <time datetime={new Date(board.observedAt).toISOString()}>{formatClockTime(board.observedAt)}</time></p>
+      {/if}
+    </div>
     <div class="actions">
       <IconButton icon={PaletteIcon} label="Appearance" variant="ghost" onclick={() => (appearanceOpen = true)} />
       {#if capabilities.create && read.ok && density === 'full'}
@@ -286,11 +292,11 @@
         label="Timer style"
         options={TIMER_STYLES.map((style) => ({ value: style, label: TIMER_STYLE_LABELS[style] }))}
         value={appearance.timerStyle}
-        onchange={(timerStyle) => changeAppearance({ ...appearance, timerStyle })}
+        onchange={(timerStyle) => changeAppearance({ timerStyle })}
       />
       <AppearancePicker
         appearance={{ family: appearance.family, mode: appearance.mode }}
-        onchange={(next) => changeAppearance({ ...appearance, ...next })}
+        onchange={(next) => changeAppearance(next.family !== appearance.family ? { family: next.family } : { mode: next.mode })}
       />
     </div>
   </Dialog>
@@ -328,7 +334,9 @@
   .board :global([data-phase='prep']),
   .board :global([data-phase='cooldown']) { --phase: var(--ui-color-secondary-solid); --phase-text: var(--ui-color-secondary-text); --on-phase: var(--ui-color-secondary-contrast); --phase-tint: var(--ui-color-secondary-subtle); }
   .board-header { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
+  .title { display: flex; align-items: baseline; gap: var(--ui-space-3); flex-wrap: wrap; }
   h2 { margin: 0; font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
+  .observed { margin: 0; font-size: var(--ui-font-size-sm); color: var(--ui-color-text-muted); font-variant-numeric: tabular-nums; }
   .actions { display: flex; align-items: center; gap: var(--ui-space-2); }
   .hidden { display: none !important; }
   .empty {
@@ -343,7 +351,8 @@
   }
   .empty p { margin: 0; }
   /* Every card is as tall as the tallest: rows share one height and cards stretch to fill them. */
-  .list { display: grid; gap: var(--ui-space-3); align-items: stretch; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+  /* A size container, so a wide Display tile spans two columns only when two fit (TimerCard). */
+  .list { container-type: inline-size; display: grid; gap: var(--ui-space-3); align-items: stretch; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
   [data-timer-style='display'] .list { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); grid-auto-flow: dense; }
   [data-timer-style='ring'] .list { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); }
   .compact .list { grid-template-columns: 1fr; grid-auto-rows: auto; }

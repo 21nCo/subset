@@ -7,7 +7,7 @@
   wherever focus is inside the view. A previous-step control appears once the timer supports it (SET-222).
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import ArrowsInSimpleIcon from 'phosphor-svelte/lib/ArrowsInSimpleIcon';
   import FlagIcon from 'phosphor-svelte/lib/FlagIcon';
   import PauseIcon from 'phosphor-svelte/lib/PauseIcon';
@@ -16,7 +16,7 @@
   import IconButton from '@subset.dev/ui/components/IconButton.svelte';
   import type { TimerSnapshot } from '../agent.js';
   import {
-    cardModel, controlStates, focusView, formatRemaining, keyControl, primaryControl,
+    cardModel, controlStates, focusDisplaced, focusView, formatRemaining, keyControl, primaryControl,
     type ControlName, type TimerBoardCapabilities, type TimerStyle
   } from './view-model.js';
 
@@ -36,6 +36,7 @@
 
   const uid = $props.id();
   let collapseButton = $state<HTMLElement>();
+  let view = $state<HTMLElement>();
 
   const definition = $derived(snapshot.definition);
   const projection = $derived(snapshot.projection);
@@ -53,9 +54,17 @@
     collapseButton?.querySelector('button')?.focus();
   });
 
-  function act(control: ControlName) {
+  async function act(control: ControlName) {
     if (busy || table[control] !== 'enabled') return;
-    void oncontrol(control);
+    const origin = view?.contains(document.activeElement) ? document.activeElement : null;
+    await oncontrol(control);
+    // A control disabled while the host answers, or gone once the timer finishes, would drop focus to the page
+    // and with it the view's keys; focus goes back to that control if it is usable again, else to the collapse
+    // button. Focus the person moved elsewhere meanwhile stays.
+    await tick();
+    if (!view?.isConnected || !focusDisplaced(origin, document.activeElement, document.body)) return;
+    const back = origin instanceof HTMLButtonElement && origin.isConnected && !origin.disabled ? origin : collapseButton?.querySelector('button');
+    back?.focus();
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -71,7 +80,7 @@
     if (event.key === ' ') event.preventDefault();
     if (!control) return;
     event.preventDefault();
-    act(control);
+    void act(control);
   }
 </script>
 
@@ -113,6 +122,17 @@
   </div>
 {/snippet}
 
+{#snippet lapList()}
+  <div class="steps">
+    <span class="caption">Latest laps</span>
+    <ol aria-label="Latest laps">
+      {#each model.laps as lap (lap.number)}
+        <li><span class="name">Lap {lap.number}</span><span class="len">{lap.elapsed}</span></li>
+      {/each}
+    </ol>
+  </div>
+{/snippet}
+
 {#snippet strip()}
   {#if focus.strip}
     <div class="strip" aria-hidden="true">
@@ -125,6 +145,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
+  bind:this={view}
   class="focus style-{timerStyle}"
   data-phase={model.phase}
   data-status={projection.status}
@@ -153,7 +174,7 @@
           {@render controls()}
         </div>
       </div>
-      {#if focus.list.length}{@render stepList('Workout', focus.list)}{/if}
+      {#if focus.list.length}{@render stepList('Workout', focus.list)}{:else if model.laps.length}{@render lapList()}{/if}
     </div>
   {:else if timerStyle === 'display'}
     <div class="display-body">
@@ -162,6 +183,7 @@
         {#if model.isStep && model.label.toLowerCase() !== model.phase}<p class="label">{model.phase}</p>{/if}
         <p class="step-name">{model.label}</p>
         <p class="time" role="timer">{model.time}</p>
+        {#if model.detail}<p class="detail">{model.detail}</p>{/if}
       </div>
       <div class="display-foot">
         {@render controls()}
@@ -193,7 +215,7 @@
         </div>
         {@render controls()}
       </div>
-      {#if focus.list.length}{@render stepList('Up next', focus.list.filter((entry) => entry.mark !== 'done'))}{/if}
+      {#if focus.list.length}{@render stepList('Up next', focus.list.filter((entry) => entry.mark !== 'done'))}{:else if model.laps.length}{@render lapList()}{/if}
     </div>
   {/if}
 
@@ -261,6 +283,7 @@
   .style-display { background: var(--phase); color: var(--on-phase); border-color: transparent; }
   .style-display[data-phase=''],
   .style-display:not([data-phase]) { background: var(--ui-color-surface-raised); color: var(--ui-color-text-primary); }
+  .style-display .detail,
   .style-display .sub,
   .style-display .caption,
   .style-display .len,

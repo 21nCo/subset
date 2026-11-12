@@ -65,20 +65,27 @@
   );
   const hasMenu = $derived(table.reset !== 'hidden' || table.remove !== 'hidden');
 
-  async function act(control: ControlName) {
-    if (busy || table[control] !== 'enabled') return;
+  /** Runs `control`; false when it could not run (busy or not enabled), so nothing happened. */
+  async function act(control: ControlName): Promise<boolean> {
+    if (busy || table[control] !== 'enabled') return false;
     const origin = card?.contains(document.activeElement) ? document.activeElement : null;
     await oncontrol(control);
     // A control can disappear or become disabled after its action; then focus moves to this card.
     // Focus the user moved elsewhere while the host replied stays there.
     await tick();
     if (card?.isConnected && focusDisplaced(origin, document.activeElement, document.body)) card.focus();
+    return true;
   }
 
   async function destructive(control: 'reset' | 'remove') {
-    await act(control);
-    // The first press only arms it; the menu closes once the action ran.
-    if (!isArmed(armed, definition.id, control, clock)) menuOpen = false;
+    const ran = await act(control);
+    // An ignored press (the card is busy) and a first press, which only arms it, keep the menu open. Otherwise the
+    // menu closes, and focus that was on its item moves to the card rather than to the page.
+    if (!ran || isArmed(armed, definition.id, control, clock)) return;
+    const inMenu = card?.contains(document.activeElement) ?? false;
+    menuOpen = false;
+    await tick();
+    if (inMenu && card?.isConnected && focusDisplaced(card, document.activeElement, document.body)) card.focus();
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -237,7 +244,7 @@
     border: 1px solid var(--ui-color-border-subtle);
     border-radius: var(--ui-radius-panel);
     box-shadow: var(--ui-shadow-raised);
-    overflow: hidden;
+    /* No overflow clipping: the ⋯ menu opens above the controls and may extend past a short card. */
     min-width: 0;
   }
   .card:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
@@ -273,7 +280,10 @@
 
   /* Display: large digits, the phase as an uppercase label, a progress edge along the bottom. */
   .style-display { padding-bottom: var(--ui-space-5); background: linear-gradient(180deg, var(--phase-tint), transparent 65%), var(--ui-color-surface-raised); }
-  .wide { grid-column: span 2; }
+  /* Two columns only where the board fits two (the list is a size container): on a phone the tile stays one wide. */
+  @container (min-width: 31rem) {
+    .wide { grid-column: span 2; }
+  }
   .display-readout { display: grid; gap: var(--ui-space-1); }
   .style-display .label { font-size: var(--ui-font-size-xs); font-weight: var(--ui-font-weight-bold); letter-spacing: 0.12em; text-transform: uppercase; }
   .wide .label { font-size: var(--ui-font-size-xl); letter-spacing: 0.02em; text-transform: none; }
@@ -281,7 +291,7 @@
   .wide .time { font-size: 7.5rem; }
   .compact.style-display .time { font-size: 3rem; }
   .style-display .meta { font-size: var(--ui-font-size-sm); color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
-  .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--ui-color-surface-sunken); }
+  .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; overflow: hidden; border-radius: 0 0 var(--ui-radius-panel) var(--ui-radius-panel); background: var(--ui-color-surface-sunken); }
   .edge span { display: block; height: 100%; background: var(--phase); }
 
   /* Ring: a progress ring with the time beside the name, label and controls. */
@@ -300,7 +310,7 @@
   .style-ring .next { font-size: var(--ui-font-size-sm); }
   .style-ring .controls { padding-top: var(--ui-space-1); }
 
-  .error { margin: 0; color: var(--ui-color-danger-solid); }
+  .error { margin: 0; color: var(--ui-color-danger-text); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) {
     .arc { transition: none; }

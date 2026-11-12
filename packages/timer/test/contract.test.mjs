@@ -183,3 +183,14 @@ test('the create and start selector schemas agree with the runtime for every com
   }
   assert.equal(checked, 81 + 27);
 });
+
+test('view props may carry an appearance with known modes and timer styles, and nothing else', async () => {
+  const valid = validator(schemas.viewProps);
+  const props = await readFixture('view-props.json');
+  for (const appearance of [{}, { mode: 'dark' }, { timerStyle: 'ring' }, { family: 'graphite', mode: 'system', timerStyle: 'display' }, { family: 'from-a-newer-version' }]) {
+    assert.equal(valid({ ...props, appearance }), true, JSON.stringify(appearance));
+  }
+  for (const appearance of [{ mode: 'sepia' }, { timerStyle: 'flip' }, { family: '' }, { family: 'x'.repeat(41) }, { colour: 'red' }, 'dark']) {
+    assert.equal(valid({ ...props, appearance }), false, JSON.stringify(appearance));
+  }
+});

@@ -101,8 +101,10 @@ export interface CardModel {
   phase: CardPhase;
   /** `Step 3/29`, `Round 3/8`, or null. */
   position: string | null;
-  /** A short second line: `of 25:00` for a countdown, the last lap for a stopwatch, null otherwise. */
+  /** A short second line: `of 25:00` for a countdown, then the latest lap (`Lap 3 · 4:12`) when it has laps. */
   detail: string | null;
+  /** The latest laps, newest first (at most five), for timers that record laps. */
+  laps: { number: number; elapsed: string }[];
   /** The next step, or null when there is none (then `lastStep` says whether the current one is the last). */
   next: { label: string; phase: Phase; duration: string } | null;
   lastStep: boolean;
@@ -119,12 +121,12 @@ export function cardModel(snapshot: TimerSnapshot): CardModel {
   const finishedInterval = projection.finished && definition.kind === 'interval';
   const phase: CardPhase = step?.phase ?? (finishedInterval ? 'done' : null);
   const label = step ? stepLabel(step) : finishedInterval ? 'Done' : definition.kind === 'stopwatch' ? 'Stopwatch' : 'Countdown';
-  let detail: string | null = null;
-  if (definition.kind === 'countdown' && projection.totalMs !== null) detail = `of ${formatRemaining(projection.totalMs)}`;
-  if (definition.kind === 'stopwatch' && runtime.laps.length) {
-    const last = runtime.laps[runtime.laps.length - 1];
-    detail = `Lap ${runtime.laps.length} · ${formatElapsed(last.elapsedMs)}`;
-  }
+  const parts: string[] = [];
+  if (definition.kind === 'countdown' && projection.totalMs !== null) parts.push(`of ${formatRemaining(projection.totalMs)}`);
+  // Laps show on any timer that has them (stopwatches and lap-enabled countdowns), so a lap is visible at once.
+  if (runtime.laps.length) parts.push(`Lap ${runtime.laps.length} · ${formatElapsed(runtime.laps[runtime.laps.length - 1].elapsedMs)}`);
+  const detail = parts.length ? parts.join(' · ') : null;
+  const laps = runtime.laps.slice(-5).map((lap, index, recent) => ({ number: runtime.laps.length - recent.length + index + 1, elapsed: formatElapsed(lap.elapsedMs) })).reverse();
   let progress: number | null = null;
   if (step) progress = step.durationMs > 0 ? step.elapsedMs / step.durationMs : 1;
   else if (projection.totalMs) progress = projection.elapsedMs / projection.totalMs;
@@ -136,6 +138,7 @@ export function cardModel(snapshot: TimerSnapshot): CardModel {
     phase,
     position: stepPosition(definition, step),
     detail,
+    laps,
     next: projection.next ? { label: stepLabel(projection.next), phase: projection.next.phase, duration: formatRemaining(projection.next.durationMs) } : null,
     lastStep: step !== null && projection.next === null,
     progress: progress === null ? null : Math.min(1, Math.max(0, progress)),

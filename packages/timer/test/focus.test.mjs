@@ -95,6 +95,12 @@ test('cardModel gives every style the same time, label, position, next step and 
   assert.deepEqual([tea.time, tea.label, tea.detail, tea.phase, tea.progress], ['1:15', 'Countdown', 'of 1:40', null, 0.25]);
   const run = cardModel(snapshotAt({ timer: { kind: 'stopwatch' } }, s(70), [['lap', s(30)]]));
   assert.deepEqual([run.time, run.label, run.detail, run.progress], ['1:10', 'Stopwatch', 'Lap 1 · 0:30', null]);
+  assert.deepEqual(run.laps, [{ number: 1, elapsed: '0:30' }]);
+  // A lap on a lap-enabled countdown shows next to its total, so pressing L always shows a change. A lap records
+  // the time elapsed when it was taken.
+  const amrap = cardModel(snapshotAt({ timer: { kind: 'countdown', durationMs: s(600), lapsEnabled: true } }, s(200), [['lap', s(90)], ['lap', s(150)]]));
+  assert.deepEqual([amrap.detail, amrap.laps], ['of 10:00 · Lap 2 · 2:30', [{ number: 2, elapsed: '2:30' }, { number: 1, elapsed: '1:30' }]]);
+  assert.deepEqual(cardModel(snapshotAt({ timer: { kind: 'countdown', durationMs: s(600) } }, s(5))).laps, []);
 });
 
 test('board appearance keeps known values and defaults the rest', () => {
