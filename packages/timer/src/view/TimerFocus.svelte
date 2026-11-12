@@ -236,7 +236,8 @@
     border: 1px solid var(--ui-color-border-subtle);
     border-radius: var(--ui-radius-panel);
   }
-  .focus[data-status='paused'] .time,
+  /* Paused: the time in the muted text colour (on the Display fill it keeps --on-phase; the subtitle says Paused). */
+  .focus:not(.style-display)[data-status='paused'] .time { color: var(--ui-color-text-muted); }
   .focus[data-status='paused'] .arc { opacity: 0.55; }
   header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ui-space-3); }
   h3 { margin: 0; font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
@@ -283,16 +284,20 @@
   .style-display { background: var(--phase); color: var(--on-phase); border-color: transparent; }
   .style-display[data-phase=''],
   .style-display:not([data-phase]) { background: var(--ui-color-surface-raised); color: var(--ui-color-text-primary); }
+  /* Text on the phase fill uses --on-phase at full strength (dimming it would fall below 4.5:1); hierarchy comes
+     from size and weight. */
   .style-display .detail,
   .style-display .sub,
   .style-display .caption,
   .style-display .len,
-  .style-display .then { color: inherit; opacity: 0.8; }
+  .style-display .then { color: inherit; }
+  /* A failure sits on a surface panel, where the danger text colour is readable. */
+  .style-display .error { align-self: flex-start; padding: var(--ui-space-2) var(--ui-space-3); border-radius: var(--ui-radius-control); background: var(--ui-color-surface-raised); }
   .style-display :global(.ui-icon-button) { background: color-mix(in srgb, currentColor 14%, transparent); border-color: transparent; color: inherit; }
   .style-display .controls :global(.phase-button) { background: var(--on-phase); color: var(--phase); }
   .display-body { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: var(--ui-space-5); }
   .display-readout { display: flex; flex-direction: column; gap: var(--ui-space-1); }
-  .style-display .label { color: inherit; font-size: var(--ui-font-size-xl); letter-spacing: 0.16em; text-transform: uppercase; opacity: 0.85; }
+  .style-display .label { color: inherit; font-size: var(--ui-font-size-xl); letter-spacing: 0.16em; text-transform: uppercase; }
   .step-name { font-size: clamp(2.5rem, 7vw, 5.5rem); font-weight: var(--ui-font-weight-bold); line-height: 1; overflow-wrap: anywhere; }
   .style-display .time { font-size: clamp(6rem, 22vw, 17rem); font-weight: var(--ui-font-weight-medium); letter-spacing: -0.05em; margin-top: var(--ui-space-3); }
   .display-foot { display: flex; align-items: center; gap: var(--ui-space-5); flex-wrap: wrap; }

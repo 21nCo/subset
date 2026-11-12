@@ -12,12 +12,14 @@
   import type { OperationName } from '../operations.js';
   import PaletteIcon from 'phosphor-svelte/lib/PaletteIcon';
   import PlusIcon from 'phosphor-svelte/lib/PlusIcon';
+  import QuestionIcon from 'phosphor-svelte/lib/QuestionIcon';
   import { appearanceAttributes } from '@subset.dev/ui';
   import AppearancePicker from '@subset.dev/ui/components/AppearancePicker.svelte';
   import Button from '@subset.dev/ui/components/Button.svelte';
   import Dialog from '@subset.dev/ui/components/Dialog.svelte';
   import IconButton from '@subset.dev/ui/components/IconButton.svelte';
   import SegmentedControl from '@subset.dev/ui/components/SegmentedControl.svelte';
+  import CreateElsewhere from './CreateElsewhere.svelte';
   import CreateTimer from './CreateTimer.svelte';
   import TimerCard from './TimerCard.svelte';
   import TimerFocus from './TimerFocus.svelte';
@@ -47,6 +49,7 @@
   const expanded = $derived(expandedId === null ? null : (projected.find((timer) => timer.definition.id === expandedId) ?? null));
   let createOpen = $state(false);
   let appearanceOpen = $state(false);
+  let helpOpen = $state(false);
   // Only the fields the person changed here override the host's appearance, so a host that changes another
   // field later (the MCP App's theme) still takes effect. Every change goes to the host to keep.
   let chosen = $state<Partial<TimerBoardAppearance>>({});
@@ -210,6 +213,7 @@
       {/if}
     </div>
     <div class="actions">
+      <IconButton icon={QuestionIcon} label="Help" variant="ghost" onclick={() => (helpOpen = true)} />
       <IconButton icon={PaletteIcon} label="Appearance" variant="ghost" onclick={() => (appearanceOpen = true)} />
       {#if capabilities.create && read.ok && density === 'full'}
         <Button variant="primary" icon={PlusIcon} onclick={() => (createOpen = true)}>New timer</Button>
@@ -275,6 +279,7 @@
           oncreate={async (input) => (await run('create', input, null)) !== null}
           oncreated={() => (createOpen = false)}
         />
+        <div class="elsewhere-gap"><CreateElsewhere /></div>
       </Dialog>
     {:else if capabilities.create}
       <CreateTimer
@@ -285,6 +290,27 @@
       />
     {/if}
   {/if}
+
+  <Dialog title="Help" bind:open={helpOpen} width="38rem">
+    <div class="help">
+      <section>
+        <h3>Create timers</h3>
+        <p>Use <strong>New timer</strong> on this board, or create them from the command line or an agent:</p>
+        <CreateElsewhere variant="plain" />
+      </section>
+      <section>
+        <h3>Keyboard</h3>
+        <dl>
+          <dt><kbd>Space</kbd></dt><dd>Start, pause or resume the focused timer</dd>
+          <dt><kbd>S</kbd></dt><dd>Skip to the next step</dd>
+          <dt><kbd>L</kbd></dt><dd>Take a lap (stopwatches and lap countdowns)</dd>
+          <dt><kbd>F</kbd></dt><dd>Expand the timer to fill the board</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Back to all timers, or close a menu or dialog</dd>
+        </dl>
+        <p>Reset and Remove ask for a second press within 3 seconds. Timers keep running when this page is closed.</p>
+      </section>
+    </div>
+  </Dialog>
 
   <Dialog title="Appearance" bind:open={appearanceOpen}>
     <div class="appearance">
@@ -358,6 +384,14 @@
   .compact .list { grid-template-columns: 1fr; grid-auto-rows: auto; }
   .list:focus-visible { outline: 2px solid transparent; box-shadow: var(--ui-focus-ring); }
   .appearance { display: grid; gap: var(--ui-space-5); }
+  .elsewhere-gap { margin-top: var(--ui-space-4); }
+  .help { display: grid; gap: var(--ui-space-5); }
+  .help section { display: grid; gap: var(--ui-space-3); }
+  .help h3 { margin: 0; font-size: var(--ui-font-size-md); font-weight: var(--ui-font-weight-bold); }
+  .help p { margin: 0; color: var(--ui-color-text-secondary); }
+  .help dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: var(--ui-space-2) var(--ui-space-4); align-items: baseline; }
+  .help dd { margin: 0; color: var(--ui-color-text-secondary); }
+  kbd { display: inline-block; min-width: 1.5rem; padding: 0.125rem 0.375rem; text-align: center; font: inherit; font-size: var(--ui-font-size-sm); border: 1px solid var(--ui-color-border-default); border-bottom-width: 2px; border-radius: var(--ui-radius-control); background: var(--ui-color-surface-raised); color: var(--ui-color-text-primary); }
   .error { margin: 0; color: var(--ui-color-danger-text); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

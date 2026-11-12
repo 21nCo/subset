@@ -13,6 +13,7 @@
   import PlayIcon from 'phosphor-svelte/lib/PlayIcon';
   import SkipForwardIcon from 'phosphor-svelte/lib/SkipForwardIcon';
   import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
+  import Button from '@subset.dev/ui/components/Button.svelte';
   import IconButton from '@subset.dev/ui/components/IconButton.svelte';
   import Menu from '@subset.dev/ui/components/Menu.svelte';
   import MenuItem from '@subset.dev/ui/components/MenuItem.svelte';
@@ -63,7 +64,11 @@
   const shortcutHelp = $derived(
     [primary && `Space to ${primary}`, table.lap === 'enabled' && 'L for a lap', table.skip === 'enabled' && 'S to skip', 'F to expand'].filter(Boolean).join(', ')
   );
-  const hasMenu = $derived(table.reset !== 'hidden' || table.remove !== 'hidden');
+  // Paused and finished timers show Reset on the card (beside Resume, or in place of controls a finished timer
+  // cannot use); otherwise it waits in the ⋯ menu with Remove.
+  const inlineReset = $derived(table.reset !== 'hidden' && (projection.status === 'paused' || projection.status === 'finished'));
+  const finished = $derived(projection.status === 'finished');
+  // The menu always holds Expand, so every card has one.
 
   /** Runs `control`; false when it could not run (busy or not enabled), so nothing happened. */
   async function act(control: ControlName): Promise<boolean> {
@@ -109,6 +114,7 @@
 
 {#snippet controls(size: 'sm' | 'md')}
   <div class="controls" role="group" aria-label="{definition.name} controls">
+    {#if !finished}
     <IconButton
       icon={primary === 'pause' ? PauseIcon : PlayIcon}
       weight="fill"
@@ -126,10 +132,30 @@
     {#if table.lap !== 'hidden'}
       <IconButton icon={FlagIcon} {size} label="Lap" hint="Lap (L)" disabled={table.lap === 'disabled' || busy} onclick={() => act('lap')} />
     {/if}
+    {/if}
+    {#if inlineReset}
+      <Button
+        icon={ArrowCounterClockwiseIcon}
+        size={size === 'md' ? 'md' : 'sm'}
+        variant={isArmed(armed, definition.id, 'reset', clock) ? 'danger' : finished ? 'primary' : 'secondary'}
+        disabled={table.reset === 'disabled' || busy}
+        onclick={() => act('reset')}
+      >
+        {destructiveLabel('reset')}
+      </Button>
+    {/if}
     <span class="spacer"></span>
-    {#if hasMenu}
       <Menu icon={DotsThreeIcon} label="More actions for {definition.name}" placement="above" size="sm" bind:open={menuOpen}>
-        {#if table.reset !== 'hidden'}
+        <MenuItem
+          icon={ArrowsOutSimpleIcon}
+          onclick={() => {
+            menuOpen = false;
+            onexpand();
+          }}
+        >
+          Expand
+        </MenuItem>
+        {#if table.reset !== 'hidden' && !inlineReset}
           <MenuItem icon={ArrowCounterClockwiseIcon} tone={isArmed(armed, definition.id, 'reset', clock) ? 'danger' : 'neutral'} disabled={table.reset === 'disabled'} onclick={() => destructive('reset')}>
             {destructiveLabel('reset')}
           </MenuItem>
@@ -138,7 +164,6 @@
           <MenuItem icon={TrashIcon} tone="danger" onclick={() => destructive('remove')}>{destructiveLabel('remove')}</MenuItem>
         {/if}
       </Menu>
-    {/if}
   </div>
 {/snippet}
 
@@ -150,7 +175,7 @@
     {:else}
       <Pill tone={projection.status === 'finished' ? 'success' : 'neutral'}>{STATUS_LABELS[projection.status]}</Pill>
     {/if}
-    <IconButton icon={ArrowsOutSimpleIcon} label="Expand {definition.name}" hint="Expand (F)" variant="ghost" size="sm" onclick={onexpand} />
+    <IconButton icon={ArrowsOutSimpleIcon} label="Expand {definition.name}" hint="Expand (F)" variant="ghost" size="sm" class="expand-button" onclick={onexpand} />
   </header>
 {/snippet}
 
@@ -248,10 +273,19 @@
     min-width: 0;
   }
   .card:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
-  .card[data-status='paused'] .time,
+  /* Paused: the time in the muted text colour (still 3:1 for large text) and a faded arc. */
+  .card[data-status='paused'] .time { color: var(--ui-color-text-muted); }
   .card[data-status='paused'] .arc { opacity: 0.55; }
   .compact { padding: var(--ui-space-3); gap: var(--ui-space-2); }
   header { display: flex; align-items: center; gap: var(--ui-space-2); min-height: 1.875rem; }
+  /* The expand button shows on hover, and while focus is in the card so keyboard users can reach it; on touch
+     screens, which cannot hover, it always shows. The ⋯ menu and F also expand. */
+  .card :global(.expand-button) { opacity: 0; transition: opacity 120ms ease; }
+  .card:hover :global(.expand-button),
+  .card:focus-within :global(.expand-button) { opacity: 1; }
+  @media (hover: none) {
+    .card :global(.expand-button) { opacity: 1; }
+  }
   h3 { flex: 1; margin: 0; font-size: var(--ui-font-size-md); font-weight: var(--ui-font-weight-medium); overflow-wrap: anywhere; }
   .time { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
   .label { font-weight: var(--ui-font-weight-medium); color: var(--ui-color-text-secondary); overflow-wrap: anywhere; }
@@ -283,12 +317,11 @@
   /* Two columns only where the board fits two (the list is a size container): on a phone the tile stays one wide. */
   @container (min-width: 31rem) {
     .wide { grid-column: span 2; }
+      .wide .time { font-size: 7.5rem; }
   }
   .display-readout { display: grid; gap: var(--ui-space-1); }
   .style-display .label { font-size: var(--ui-font-size-xs); font-weight: var(--ui-font-weight-bold); letter-spacing: 0.12em; text-transform: uppercase; }
-  .wide .label { font-size: var(--ui-font-size-xl); letter-spacing: 0.02em; text-transform: none; }
   .style-display .time { font-size: 4rem; font-weight: var(--ui-font-weight-medium); letter-spacing: -0.04em; }
-  .wide .time { font-size: 7.5rem; }
   .compact.style-display .time { font-size: 3rem; }
   .style-display .meta { font-size: var(--ui-font-size-sm); color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
   .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; overflow: hidden; border-radius: 0 0 var(--ui-radius-panel) var(--ui-radius-panel); background: var(--ui-color-surface-sunken); }
