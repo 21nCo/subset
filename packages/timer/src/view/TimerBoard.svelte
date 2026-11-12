@@ -75,6 +75,34 @@
     (card ?? listElement)?.focus();
   }
 
+  /** In the expanded view, shows the previous or next timer of the board (no wrapping). */
+  function step(delta: -1 | 1) {
+    const index = projected.findIndex((timer) => timer.definition.id === expandedId);
+    const next = projected[index + delta];
+    if (index < 0 || !next) return;
+    armed = null;
+    expandedId = next.definition.id;
+  }
+
+  /**
+   * Arrow keys move focus between cards: Left and Right to the previous and next card, Up and Down a row at a time,
+   * Home and End to the first and last. Only when a card itself has focus, so controls and menus keep their keys.
+   */
+  function onlistkeydown(event: KeyboardEvent) {
+    if (event.altKey || event.ctrlKey || event.metaKey || !listElement) return;
+    const target = event.target as HTMLElement | null;
+    if (!target?.matches('[data-timer-id]')) return;
+    const cards = [...listElement.querySelectorAll<HTMLElement>('[data-timer-id]')];
+    const index = cards.indexOf(target);
+    const columns = Math.max(1, getComputedStyle(listElement).gridTemplateColumns.split(' ').filter(Boolean).length);
+    const moves: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - columns, ArrowDown: index + columns, Home: 0, End: cards.length - 1 };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    const next = cards[Math.min(cards.length - 1, Math.max(0, moves[event.key]))];
+    next?.focus();
+    next?.scrollIntoView({ block: 'nearest' });
+  }
+
   $effect(() => {
     // The expanded timer was removed (here or elsewhere): show the grid again.
     if (expandedId !== null && board && !expanded) untrack(() => void collapse());
@@ -203,6 +231,12 @@
   aria-labelledby={titleId}
   onkeydown={(event) => {
     if (cancelsRepeat(event)) event.preventDefault();
+    // ? opens Help, unless a field, a dialog or a menu has the key.
+    const target = event.target as HTMLElement | null;
+    if (event.key === '?' && !event.ctrlKey && !event.metaKey && !target?.closest('input, textarea, select, dialog, [contenteditable]')) {
+      event.preventDefault();
+      helpOpen = true;
+    }
   }}
 >
   <header class="board-header" class:hidden={expanded !== null}>
@@ -240,12 +274,18 @@
         {clock}
         busy={busy[expanded.definition.id] ?? false}
         failure={failure?.timerId === expanded.definition.id ? failureText(failure) : null}
+        {armed}
         oncontrol={(name) => control(expanded.definition.id, name)}
         oncollapse={collapse}
+        onstep={step}
+        hasPrevious={projected[0]?.definition.id !== expanded.definition.id}
+        hasNext={projected.at(-1)?.definition.id !== expanded.definition.id}
       />
     {/if}
 
-    <div class="list" class:hidden={expanded !== null} bind:this={listElement} tabindex="-1">
+    <!-- The arrow keys come from the focusable cards inside; the list only moves focus between them. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="list" class:hidden={expanded !== null} bind:this={listElement} tabindex="-1" onkeydown={onlistkeydown}>
       {#each projected as snapshot (snapshot.definition.id)}
         <TimerCard
           {snapshot}
@@ -301,11 +341,14 @@
       <section>
         <h3>Keyboard</h3>
         <dl>
+          <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move between timers (Home and End: first and last)</dd>
           <dt><kbd>Space</kbd></dt><dd>Start, pause or resume the focused timer</dd>
           <dt><kbd>S</kbd></dt><dd>Skip to the next step</dd>
           <dt><kbd>L</kbd></dt><dd>Take a lap (stopwatches and lap countdowns)</dd>
           <dt><kbd>Enter</kbd> <kbd>F</kbd></dt><dd>Expand the timer to fill the board (or click the card)</dd>
+          <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>In the expanded view: the previous or next timer</dd>
           <dt><kbd>Esc</kbd></dt><dd>Back to all timers, or close a menu or dialog</dd>
+          <dt><kbd>?</kbd></dt><dd>Open this help</dd>
         </dl>
         <p>Reset and Remove ask for a second press within 3 seconds. Timers keep running when this page is closed.</p>
       </section>

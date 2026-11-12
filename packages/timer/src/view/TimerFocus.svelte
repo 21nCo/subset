@@ -13,11 +13,19 @@
   import PauseIcon from 'phosphor-svelte/lib/PauseIcon';
   import PlayIcon from 'phosphor-svelte/lib/PlayIcon';
   import SkipForwardIcon from 'phosphor-svelte/lib/SkipForwardIcon';
+  import ArrowCounterClockwiseIcon from 'phosphor-svelte/lib/ArrowCounterClockwiseIcon';
+  import CaretLeftIcon from 'phosphor-svelte/lib/CaretLeftIcon';
+  import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon';
+  import DotsThreeIcon from 'phosphor-svelte/lib/DotsThreeIcon';
+  import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
+  import Button from '@subset.dev/ui/components/Button.svelte';
+  import Menu from '@subset.dev/ui/components/Menu.svelte';
+  import MenuItem from '@subset.dev/ui/components/MenuItem.svelte';
   import IconButton from '@subset.dev/ui/components/IconButton.svelte';
   import type { TimerSnapshot } from '../agent.js';
   import {
-    cardModel, controlStates, focusDisplaced, focusView, formatRemaining, keyControl, primaryControl,
-    type ControlName, type TimerBoardCapabilities, type TimerStyle
+    cardModel, controlStates, focusDisplaced, focusView, formatRemaining, isArmed, keyControl, primaryControl,
+    type Armed, type ControlName, type TimerBoardCapabilities, type TimerStyle
   } from './view-model.js';
 
   interface Props {
@@ -28,11 +36,20 @@
     clock: number;
     busy: boolean;
     failure: string | null;
+    armed: Armed;
     oncontrol: (control: ControlName) => Promise<void>;
     oncollapse: () => void;
+    /** Shows the previous (-1) or next (1) timer of the board instead; Left and Right arrows. */
+    onstep: (delta: -1 | 1) => void;
+    /** Whether the board has a timer before and after this one. */
+    hasPrevious: boolean;
+    hasNext: boolean;
   }
 
-  let { snapshot, timerStyle, capabilities, clock, busy, failure, oncontrol, oncollapse }: Props = $props();
+  let { snapshot, timerStyle, capabilities, clock, busy, failure, armed, oncontrol, oncollapse, onstep, hasPrevious, hasNext }: Props = $props();
+  let menuOpen = $state(false);
+  const destructiveLabel = (control: 'reset' | 'remove') =>
+    isArmed(armed, definition.id, control, clock) ? `Press again to ${control}` : control === 'reset' ? 'Reset' : 'Remove';
 
   const uid = $props.id();
   let collapseButton = $state<HTMLElement>();
@@ -74,6 +91,12 @@
       oncollapse();
       return;
     }
+    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement;
+    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !typing && !menuOpen) {
+      event.preventDefault();
+      onstep(event.key === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
     // Space on a focused button presses that button.
     if (event.key === ' ' && event.target instanceof HTMLButtonElement) return;
     const control = keyControl(event, table);
@@ -102,6 +125,22 @@
     />
     {#if table.skip !== 'hidden'}
       <IconButton icon={SkipForwardIcon} weight="fill" size="lg" label="Skip" hint="Skip (S)" disabled={table.skip === 'disabled' || busy} onclick={() => act('skip')} />
+    {/if}
+    {#if table.reset !== 'hidden'}
+      <Button
+        icon={ArrowCounterClockwiseIcon}
+        class="reset-control"
+        variant={isArmed(armed, definition.id, 'reset', clock) ? 'danger' : 'secondary'}
+        disabled={table.reset === 'disabled' || busy}
+        onclick={() => act('reset')}
+      >
+        {destructiveLabel('reset')}
+      </Button>
+    {/if}
+    {#if table.remove !== 'hidden'}
+      <Menu icon={DotsThreeIcon} label="More actions for {definition.name}" placement="above" bind:open={menuOpen}>
+        <MenuItem icon={TrashIcon} tone="danger" disabled={busy} onclick={() => act('remove')}>{destructiveLabel('remove')}</MenuItem>
+      </Menu>
     {/if}
   </div>
 {/snippet}
@@ -158,9 +197,13 @@
       <h3 id="{uid}-name">{definition.name}</h3>
       <p class="sub">{subtitle}</p>
     </div>
-    <span bind:this={collapseButton}>
-      <IconButton icon={ArrowsInSimpleIcon} label="Back to all timers" hint="Back to all timers (Esc)" variant="ghost" onclick={oncollapse} />
-    </span>
+    <div class="nav">
+      <IconButton icon={CaretLeftIcon} label="Previous timer" hint="Previous timer (←)" variant="ghost" disabled={!hasPrevious} onclick={() => onstep(-1)} />
+      <IconButton icon={CaretRightIcon} label="Next timer" hint="Next timer (→)" variant="ghost" disabled={!hasNext} onclick={() => onstep(1)} />
+      <span bind:this={collapseButton}>
+        <IconButton icon={ArrowsInSimpleIcon} label="Back to all timers" hint="Back to all timers (Esc)" variant="ghost" onclick={oncollapse} />
+      </span>
+    </div>
   </header>
 
   {#if timerStyle === 'meter'}
@@ -240,6 +283,7 @@
   .focus:not(.style-display)[data-status='paused'] .time { color: var(--ui-color-text-muted); }
   .focus[data-status='paused'] .arc { opacity: 0.55; }
   header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ui-space-3); }
+  .nav { display: flex; align-items: center; gap: var(--ui-space-1); }
   h3 { margin: 0; font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
   .sub { margin: 2px 0 0; color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
   p { margin: 0; }
@@ -250,6 +294,8 @@
   .controls { display: flex; align-items: center; gap: var(--ui-space-3); }
   .controls :global(.phase-button) { background: var(--phase); border-color: var(--phase); color: var(--on-phase); }
   .controls :global(.primary-control) { width: 4.5rem; height: 4.5rem; }
+  .controls :global(.reset-control) { height: 3rem; border-radius: var(--ui-radius-panel); }
+  .style-display .controls :global(.reset-control) { background: color-mix(in srgb, currentColor 14%, transparent); border-color: transparent; color: inherit; }
   .caption { font-size: var(--ui-font-size-xs); font-weight: var(--ui-font-weight-medium); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-color-text-secondary); }
 
   .strip { display: flex; gap: 3px; height: 0.625rem; }
