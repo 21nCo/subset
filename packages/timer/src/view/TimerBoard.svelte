@@ -44,6 +44,7 @@
   let busy = $state<Record<string, boolean>>({});
   let armed = $state<Armed>(null);
   let listElement = $state<HTMLElement>();
+  let boardElement = $state<HTMLElement>();
   // The timer shown across the whole board, if any; it returns to the grid when that timer is removed.
   let expandedId = $state<string | null>(null);
   const expanded = $derived(expandedId === null ? null : (projected.find((timer) => timer.definition.id === expandedId) ?? null));
@@ -88,17 +89,40 @@
    * Arrow keys move focus between cards: Left and Right to the previous and next card, Up and Down a row at a time,
    * Home and End to the first and last. Only when a card itself has focus, so controls and menus keep their keys.
    */
-  function onlistkeydown(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey || !listElement) return;
-    const target = event.target as HTMLElement | null;
-    if (!target?.matches('[data-timer-id]')) return;
+  // The card that last had focus, so the arrows pick up where the person left off.
+  let lastCardId: string | null = null;
+
+  /**
+   * Arrow keys anywhere on the page move between cards, as long as focus is on a card, on the board itself or
+   * nowhere in particular (the page after a load or a mouse click). Fields, buttons, menus and dialogs keep their
+   * own keys. The first press with no card focused picks the last card used, else the first.
+   */
+  function onwindowkeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !listElement || expandedId !== null) return;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    const active = document.activeElement as HTMLElement | null;
+    const onCard = Boolean(active?.matches('[data-timer-id]') && listElement.contains(active));
+    const idle = !active || active === document.body || active === document.documentElement || active === listElement || active === boardElement;
+    if (!onCard && !idle) return;
     const cards = [...listElement.querySelectorAll<HTMLElement>('[data-timer-id]')];
-    const index = cards.indexOf(target);
+    if (!cards.length) return;
+    event.preventDefault();
+    if (!onCard) {
+      const remembered = cards.find((card) => card.dataset.timerId === lastCardId);
+      const start = remembered ?? (event.key === 'End' ? cards[cards.length - 1] : cards[0]);
+      start.focus();
+      start.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    moveFrom(cards, cards.indexOf(active as HTMLElement), event.key);
+  }
+
+  function moveFrom(cards: HTMLElement[], index: number, key: string) {
+    if (!listElement) return;
     const columns = Math.max(1, getComputedStyle(listElement).gridTemplateColumns.split(' ').filter(Boolean).length);
     const moves: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - columns, ArrowDown: index + columns, Home: 0, End: cards.length - 1 };
-    if (!(event.key in moves)) return;
-    event.preventDefault();
-    const next = cards[Math.min(cards.length - 1, Math.max(0, moves[event.key]))];
+    if (!(key in moves)) return;
+    const next = cards[Math.min(cards.length - 1, Math.max(0, moves[key]))];
     next?.focus();
     next?.scrollIntoView({ block: 'nearest' });
   }
@@ -223,7 +247,10 @@
 
 <!-- Cancels a held Enter's repeated clicks and submits on every control (`cancelsRepeat`). -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<svelte:window onkeydown={onwindowkeydown} />
+
 <section
+  bind:this={boardElement}
   class="board ui-root"
   class:compact={density === 'compact'}
   {...appearanceAttributes(appearance)}
@@ -283,9 +310,16 @@
       />
     {/if}
 
-    <!-- The arrow keys come from the focusable cards inside; the list only moves focus between them. -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="list" class:hidden={expanded !== null} bind:this={listElement} tabindex="-1" onkeydown={onlistkeydown}>
+    <div
+      class="list"
+      class:hidden={expanded !== null}
+      bind:this={listElement}
+      tabindex="-1"
+      onfocusin={(event) => {
+        const card = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-timer-id]');
+        if (card) lastCardId = card.dataset.timerId ?? null;
+      }}
+    >
       {#each projected as snapshot (snapshot.definition.id)}
         <TimerCard
           {snapshot}
