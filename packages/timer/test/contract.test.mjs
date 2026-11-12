@@ -190,6 +190,9 @@ test('view props may carry an appearance with known modes and timer styles, and 
   for (const appearance of [{}, { mode: 'dark' }, { timerStyle: 'ring' }, { family: 'graphite', mode: 'system', timerStyle: 'display' }, { family: 'from-a-newer-version' }]) {
     assert.equal(valid({ ...props, appearance }), true, JSON.stringify(appearance));
   }
+  assert.equal(valid({ ...props, pageKeys: true }), true);
+  assert.equal(valid({ ...props, pageKeys: false }), true);
+  assert.equal(valid({ ...props, pageKeys: 'yes' }), false);
   for (const appearance of [{ mode: 'sepia' }, { timerStyle: 'flip' }, { family: '' }, { family: 'x'.repeat(41) }, { colour: 'red' }, 'dark']) {
     assert.equal(valid({ ...props, appearance }), false, JSON.stringify(appearance));
   }

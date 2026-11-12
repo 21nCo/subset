@@ -178,7 +178,9 @@ const viewProps = z.strictObject({
     family: z.string().min(1).max(40).optional(),
     mode: z.enum(['system', 'light', 'dark']).optional(),
     timerStyle: z.enum(TIMER_STYLES).optional()
-  }).optional()
+  }).optional(),
+  // The board owns the whole page (the standalone page, an MCP App): page-wide keys.
+  pageKeys: z.boolean().optional()
 });
 
 const exactlyOne = (keys: string[]) => (value: Record<string, unknown>) => keys.filter((key) => value[key] !== undefined).length === 1;

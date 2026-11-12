@@ -44,9 +44,11 @@
     /** Whether the board has a timer before and after this one. */
     hasPrevious: boolean;
     hasNext: boolean;
+    /** The board owns the page (TimerBoardProps.pageKeys): keys count with focus on the page itself too. */
+    pageKeys: boolean;
   }
 
-  let { snapshot, timerStyle, capabilities, clock, busy, failure, armed, oncontrol, oncollapse, onstep, hasPrevious, hasNext }: Props = $props();
+  let { snapshot, timerStyle, capabilities, clock, busy, failure, armed, oncontrol, oncollapse, onstep, hasPrevious, hasNext, pageKeys }: Props = $props();
   let menuOpen = $state(false);
   const destructiveLabel = (control: 'reset' | 'remove') =>
     isArmed(armed, definition.id, control, clock) ? `Press again to ${control}` : control === 'reset' ? 'Reset' : 'Remove';
@@ -111,6 +113,11 @@
    */
   function onkeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    // Keys belong to the view when focus is in it, or, where the board owns the page, on the page itself; an
+    // embedding page keeps them otherwise.
+    const active = document.activeElement;
+    const onPage = !active || active === document.body || active === document.documentElement;
+    if (!view?.contains(active) && !(pageKeys && onPage)) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (target?.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
     if (event.key === 'Escape') {
@@ -330,11 +337,12 @@
   .label { font-weight: var(--ui-font-weight-bold); color: var(--ui-color-text-secondary); overflow-wrap: anywhere; }
   .label.step { color: var(--phase-text); }
   .detail { color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
-  .controls { display: flex; align-items: center; gap: var(--ui-space-3); }
+  .controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--ui-space-3); }
   .controls :global(.phase-button) { background: var(--phase); border-color: var(--phase); color: var(--on-phase); }
   .controls :global(.primary-control) { width: 4.5rem; height: 4.5rem; }
   .controls :global(.reset-control) { height: 3rem; border-radius: var(--ui-radius-panel); }
-  .style-display .controls :global(.reset-control) { background: color-mix(in srgb, currentColor 14%, transparent); border-color: transparent; color: inherit; }
+  /* On the phase fill the label keeps --on-phase at full contrast: outlined, not tinted. */
+  .style-display .controls :global(.reset-control) { background: transparent; border: 2px solid currentColor; color: inherit; }
   .caption { font-size: var(--ui-font-size-xs); font-weight: var(--ui-font-weight-medium); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-color-text-secondary); }
 
   .strip { display: flex; gap: 3px; height: 0.625rem; }

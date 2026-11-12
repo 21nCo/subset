@@ -333,6 +333,7 @@
         oncontrol={(name) => control(expanded.definition.id, name)}
         oncollapse={collapse}
         onstep={step}
+        {pageKeys}
         hasPrevious={projected[0]?.definition.id !== expanded.definition.id}
         hasNext={projected.at(-1)?.definition.id !== expanded.definition.id}
       />
