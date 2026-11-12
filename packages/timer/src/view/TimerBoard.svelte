@@ -304,7 +304,7 @@
           <dt><kbd>Space</kbd></dt><dd>Start, pause or resume the focused timer</dd>
           <dt><kbd>S</kbd></dt><dd>Skip to the next step</dd>
           <dt><kbd>L</kbd></dt><dd>Take a lap (stopwatches and lap countdowns)</dd>
-          <dt><kbd>F</kbd></dt><dd>Expand the timer to fill the board</dd>
+          <dt><kbd>Enter</kbd> <kbd>F</kbd></dt><dd>Expand the timer to fill the board (or click the card)</dd>
           <dt><kbd>Esc</kbd></dt><dd>Back to all timers, or close a menu or dialog</dd>
         </dl>
         <p>Reset and Remove ask for a second press within 3 seconds. Timers keep running when this page is closed.</p>

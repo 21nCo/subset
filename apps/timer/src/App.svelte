@@ -46,7 +46,6 @@
 
 <div class="ui-root page" {...appearanceAttributes(appearance)}>
   <main>
-    <h1>Timer</h1>
     <p class="status" class:unavailable={connection === 'unavailable'} role="status">
       {#if connection === 'unavailable'}Daemon unavailable — retrying…{:else if connection === 'connecting'}Connecting to the Timer daemon…{/if}
     </p>
@@ -68,14 +67,11 @@
     margin: 0 auto;
     padding: var(--ui-space-3) var(--ui-space-2) var(--ui-space-6);
   }
-  h1 {
-    margin: var(--ui-space-2) var(--ui-space-5) 0;
-    font-size: var(--ui-font-size-xl);
-    font-weight: var(--ui-font-weight-bold);
+  .status:empty {
+    display: none;
   }
   .status {
-    margin: 2px var(--ui-space-5) 0;
-    min-height: 1.4em;
+    margin: 0 var(--ui-space-5);
     color: var(--ui-color-text-secondary);
   }
   .unavailable {

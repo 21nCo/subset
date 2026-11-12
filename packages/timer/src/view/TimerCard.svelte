@@ -60,10 +60,30 @@
   const RADIUS = 45;
   const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-  const shortcuts = $derived([primary && 'Space', table.lap === 'enabled' && 'L', table.skip === 'enabled' && 'S', 'F'].filter(Boolean).join(' '));
+  const shortcuts = $derived([primary && 'Space', table.lap === 'enabled' && 'L', table.skip === 'enabled' && 'S', 'Enter', 'F'].filter(Boolean).join(' '));
   const shortcutHelp = $derived(
-    [primary && `Space to ${primary}`, table.lap === 'enabled' && 'L for a lap', table.skip === 'enabled' && 'S to skip', 'F to expand'].filter(Boolean).join(', ')
+    [primary && `Space to ${primary}`, table.lap === 'enabled' && 'L for a lap', table.skip === 'enabled' && 'S to skip', 'Enter or F to expand'].filter(Boolean).join(', ')
   );
+
+  /**
+   * A click anywhere on the card outside its controls row expands it, unless it ended a text selection or landed
+   * on another control.
+   */
+  function onclick(event: MouseEvent) {
+    if (event.defaultPrevented || event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest('.controls, button, a, input, select, textarea, summary')) return;
+    if (window.getSelection()?.toString()) return;
+    onexpand();
+  }
+
+  /** Places the "Click to expand" hint just below the pointer, so it never covers what is being pointed at. */
+  function onpointermove(event: PointerEvent) {
+    if (!card || event.pointerType !== 'mouse') return;
+    const box = card.getBoundingClientRect();
+    card.style.setProperty('--hint-x', `${Math.min(event.clientX - box.left, box.width - 8)}px`);
+    card.style.setProperty('--hint-y', `${event.clientY - box.top}px`);
+  }
   // Paused and finished timers show Reset on the card (beside Resume, or in place of controls a finished timer
   // cannot use); otherwise it waits in the ⋯ menu with Remove.
   const inlineReset = $derived(table.reset !== 'hidden' && (projection.status === 'paused' || projection.status === 'finished'));
@@ -95,7 +115,7 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.target !== card) return;
-    if ((event.key === 'f' || event.key === 'F') && !event.repeat) {
+    if ((event.key === 'f' || event.key === 'F' || event.key === 'Enter') && !event.repeat) {
       event.preventDefault();
       onexpand();
       return;
@@ -175,7 +195,6 @@
     {:else}
       <Pill tone={projection.status === 'finished' ? 'success' : 'neutral'}>{STATUS_LABELS[projection.status]}</Pill>
     {/if}
-    <IconButton icon={ArrowsOutSimpleIcon} label="Expand {definition.name}" hint="Expand (F)" variant="ghost" size="sm" class="expand-button" onclick={onexpand} />
   </header>
 {/snippet}
 
@@ -188,7 +207,7 @@
 {/snippet}
 
 <!-- The card takes focus and its own shortcuts (Space, L, S, F), as the board's keyboard contract requires. -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
 <article
   bind:this={card}
   class="card style-{timerStyle}"
@@ -203,6 +222,8 @@
   aria-keyshortcuts={shortcuts || undefined}
   aria-busy={busy}
   {onkeydown}
+  {onclick}
+  {onpointermove}
 >
   {#if timerStyle === 'meter'}
     {@render header()}
@@ -278,13 +299,38 @@
   .card[data-status='paused'] .arc { opacity: 0.55; }
   .compact { padding: var(--ui-space-3); gap: var(--ui-space-2); }
   header { display: flex; align-items: center; gap: var(--ui-space-2); min-height: 1.875rem; }
-  /* The expand button shows on hover, and while focus is in the card so keyboard users can reach it; on touch
-     screens, which cannot hover, it always shows. The ⋯ menu and F also expand. */
-  .card :global(.expand-button) { opacity: 0; transition: opacity 120ms ease; }
-  .card:hover :global(.expand-button),
-  .card:focus-within :global(.expand-button) { opacity: 1; }
+  /* The whole card expands on click (its controls row aside), shown by a full-screen cursor (Phosphor's
+     ArrowsOutSimple; zoom-in where a host blocks data: images). The ⋯ menu, Enter and F also expand. */
+  .card { cursor: url(data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2724%27%20height%3D%2724%27%20viewBox%3D%270%200%20256%20256%27%3E%3Cpath%20d%3D%27M216%2C48V96a8%2C8%2C0%2C0%2C1-16%2C0V67.31l-50.34%2C50.35a8%2C8%2C0%2C0%2C1-11.32-11.32L188.69%2C56H160a8%2C8%2C0%2C0%2C1%2C0-16h48A8%2C8%2C0%2C0%2C1%2C216%2C48ZM106.34%2C138.34%2C56%2C188.69V160a8%2C8%2C0%2C0%2C0-16%2C0v48a8%2C8%2C0%2C0%2C0%2C8%2C8H96a8%2C8%2C0%2C0%2C0%2C0-16H67.31l50.35-50.34a8%2C8%2C0%2C0%2C0-11.32-11.32Z%27%20fill%3D%27black%27%20stroke%3D%27white%27%20stroke-width%3D%2724%27%20paint-order%3D%27stroke%27%20stroke-linejoin%3D%27round%27%2F%3E%3C%2Fsvg%3E) 12 12, zoom-in; }
+  .controls { cursor: default; }
+  /* A "Click to expand" hint after a short hover anywhere but the controls row (decorative: the keyboard help
+     names Enter and F, and the ⋯ menu has Expand). */
+  .card::after {
+    content: 'Click to expand';
+    position: absolute;
+    top: calc(var(--hint-y, 0px) + 22px);
+    left: var(--hint-x, 50%);
+    transform: translate(-50%, -2px);
+    z-index: 1;
+    padding: 0.25rem 0.5rem;
+    font-size: var(--ui-font-size-xs);
+    font-weight: var(--ui-font-weight-medium);
+    white-space: nowrap;
+    color: var(--ui-color-surface-raised);
+    background: var(--ui-color-text-primary);
+    border-radius: var(--ui-radius-control);
+    box-shadow: var(--ui-shadow-raised);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+  .card:hover:not(:has(.controls:hover))::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 700ms;
+  }
   @media (hover: none) {
-    .card :global(.expand-button) { opacity: 1; }
+    .card::after { display: none; }
   }
   h3 { flex: 1; margin: 0; font-size: var(--ui-font-size-md); font-weight: var(--ui-font-weight-medium); overflow-wrap: anywhere; }
   .time { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
