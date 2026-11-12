@@ -33,6 +33,8 @@ export interface BridgeState {
   refreshError: string | null;
   /** The host's theme; null follows `prefers-color-scheme`. */
   theme: Theme | null;
+  /** The display modes the host says it can show the view in (`availableDisplayModes`), such as `fullscreen`. */
+  displayModes: string[];
   /** The host tore the view down: nothing more is sent or read. */
   closed: boolean;
 }
@@ -69,6 +71,11 @@ export interface Bridge {
   setVisible(visible: boolean): void;
   /** Tells the host the view's size, once connected and only when it changed. */
   sizeChanged(width: number, height: number): void;
+  /**
+   * Asks the host to show the view `inline` or `fullscreen` (`ui/request-display-mode`). Resolves to whether the
+   * host accepted; a mode the host does not list, or a request before connecting, is not sent.
+   */
+  requestDisplayMode(mode: 'inline' | 'fullscreen'): Promise<boolean>;
   close(): void;
 }
 
@@ -191,7 +198,7 @@ export function createBridge({
   setTimeout: after = globalThis.setTimeout,
   clearTimeout: cancel = globalThis.clearTimeout as (handle: unknown) => void
 }: BridgeOptions): Bridge {
-  let current: BridgeState = { result: null, toolError: null, refreshError: null, theme: null, closed: false };
+  let current: BridgeState = { result: null, toolError: null, refreshError: null, theme: null, displayModes: [], closed: false };
   const listeners = new Set<(state: BridgeState) => void>();
   const update = (change: Partial<BridgeState>) => {
     current = { ...current, ...change };
@@ -270,8 +277,14 @@ export function createBridge({
   }
 
   function readHostContext(context: unknown) {
-    if (!isObject(context) || !('theme' in context)) return;
-    update({ theme: context.theme === 'light' || context.theme === 'dark' ? context.theme : null });
+    if (!isObject(context)) return;
+    const next: Partial<BridgeState> = {};
+    if ('theme' in context) next.theme = context.theme === 'light' || context.theme === 'dark' ? context.theme : null;
+    if ('availableDisplayModes' in context) {
+      const modes = context.availableDisplayModes;
+      next.displayModes = Array.isArray(modes) ? modes.filter((mode): mode is string => typeof mode === 'string') : [];
+    }
+    if (Object.keys(next).length) update(next);
   }
 
   /**
@@ -389,6 +402,15 @@ export function createBridge({
     sizeChanged(width, height) {
       size = { width, height };
       sendSize();
+    },
+    async requestDisplayMode(mode) {
+      if (!ready || current.closed || !current.displayModes.includes(mode)) return false;
+      try {
+        await request('ui/request-display-mode', { mode }, { ms: 5_000, message: 'The host did not answer the display mode request.' });
+        return true;
+      } catch {
+        return false;
+      }
     },
     close
   };

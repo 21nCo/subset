@@ -19,9 +19,13 @@
     loadPresets: () => Promise<Preset[] | null>;
     /** Runs `create`; resolves to whether it succeeded. */
     oncreate: (input: Record<string, unknown>) => Promise<boolean>;
+    /** `dialog`: the form is always open and the dialog supplies the title; `inline` (default) has its own toggle. */
+    variant?: 'inline' | 'dialog';
+    /** Called after a timer was created. */
+    oncreated?: () => void;
   }
 
-  let { density, busy, loadPresets, oncreate }: Props = $props();
+  let { density, busy, loadPresets, oncreate, variant = 'inline', oncreated }: Props = $props();
   const uid = $props.id();
 
   const MODES: { id: CreateMode; label: string }[] = [
@@ -32,7 +36,7 @@
   ];
 
   // Compact boards, such as an inline chat card, start with the form closed.
-  let open = $state(untrack(() => density === 'full'));
+  let open = $state(untrack(() => variant === 'dialog' || density === 'full'));
   let mode = $state<CreateMode>('preset');
   let name = $state('');
   // The built-ins show at once; the host's list, with any saved presets, replaces them once it loads.
@@ -74,15 +78,18 @@
       submitted = false;
       errors = {};
       name = '';
+      oncreated?.();
     }
   }
 
 </script>
 
-<section class="create" aria-labelledby="{uid}-title">
-  <h3 id="{uid}-title">
-    <button type="button" class="toggle" aria-expanded={open} aria-controls={open ? `${uid}-form` : undefined} onclick={() => (open = !open)}>New timer</button>
-  </h3>
+<section class="create" class:dialog={variant === 'dialog'} aria-labelledby={variant === 'inline' ? `${uid}-title` : undefined}>
+  {#if variant === 'inline'}
+    <h3 id="{uid}-title">
+      <button type="button" class="toggle" aria-expanded={open} aria-controls={open ? `${uid}-form` : undefined} onclick={() => (open = !open)}>New timer</button>
+    </h3>
+  {/if}
   {#if open}
     <form id="{uid}-form" onsubmit={submit} novalidate>
       <fieldset class="modes">
@@ -135,8 +142,12 @@
 
 <style>
   .create {
-    border-top: 1px solid var(--timer-border);
+    border-top: 1px solid var(--ui-color-border-default);
     padding-top: 8px;
+  }
+  .create.dialog {
+    border-top: none;
+    padding-top: 0;
   }
   h3 {
     margin: 0;
@@ -156,7 +167,7 @@
     gap: 10px;
   }
   legend {
-    color: var(--timer-muted);
+    color: var(--ui-color-text-secondary);
     margin-bottom: 4px;
   }
   .mode,
@@ -165,10 +176,47 @@
     align-items: center;
     gap: 4px;
   }
+  .dialog .modes {
+    gap: 4px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--ui-color-surface-sunken);
+  }
+  .dialog legend {
+    float: left;
+    width: 100%;
+    margin-bottom: 6px;
+  }
+  .dialog .mode {
+    position: relative;
+    flex: 1;
+    justify-content: center;
+    padding: 6px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    color: var(--ui-color-text-secondary);
+  }
+  .dialog .mode input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+  .dialog .mode:has(input:checked) {
+    background: var(--ui-color-surface-raised);
+    color: var(--ui-color-text-primary);
+    font-weight: 600;
+    box-shadow: var(--ui-shadow-raised);
+  }
+  .dialog .mode:has(input:focus-visible) {
+    outline: 2px solid var(--ui-color-accent-solid);
+    outline-offset: 1px;
+  }
   .field {
     display: grid;
     gap: 2px;
-    color: var(--timer-muted);
+    color: var(--ui-color-text-secondary);
   }
   .row {
     display: flex;
@@ -179,36 +227,51 @@
   select,
   button {
     font: inherit;
-    color: var(--timer-text);
-    background: var(--timer-bg);
-    border: 1px solid var(--timer-border);
-    border-radius: 6px;
+    color: var(--ui-color-text-primary);
+    background: var(--ui-color-surface-raised);
+    border: 1px solid var(--ui-color-border-default);
+    border-radius: var(--ui-radius-control);
     padding: 4px 8px;
   }
   input[aria-invalid='true'],
   select[aria-invalid='true'] {
-    border-color: var(--timer-danger);
+    border-color: var(--ui-color-danger-text);
   }
   input:focus-visible,
   select:focus-visible,
   button:focus-visible {
-    outline: 2px solid var(--timer-accent);
+    outline: 2px solid var(--ui-color-accent-solid);
     outline-offset: 1px;
   }
   .toggle {
     font-weight: 600;
   }
+  .dialog input[type='text'],
+  .dialog select {
+    padding: 8px 10px;
+    border-radius: var(--ui-radius-control);
+  }
+  .dialog form {
+    gap: 14px;
+    margin-top: 0;
+  }
+  .dialog .submit {
+    justify-self: end;
+    padding: 8px 18px;
+    border-radius: 999px;
+    color: var(--ui-color-accent-contrast);
+  }
   .submit {
     justify-self: start;
-    background: var(--timer-accent);
-    border-color: var(--timer-accent);
-    color: var(--timer-bg);
+    background: var(--ui-color-accent-solid);
+    border-color: var(--ui-color-accent-solid);
+    color: var(--ui-color-accent-contrast);
     font-weight: 600;
   }
   .submit:disabled {
     opacity: 0.5;
   }
   .error {
-    color: var(--timer-danger);
+    color: var(--ui-color-danger-text);
   }
 </style>

@@ -1,0 +1,309 @@
+<!--
+  One timer across the whole board, in the board's timer style:
+  - meter: a large readout beside the whole step list;
+  - display: the current phase's colour fills the view, with very large digits and what comes next;
+  - ring: a large ring with the step and time inside, beside an "Up next" list.
+  Escape or the collapse button returns to the board. Space starts, pauses or resumes, L takes a lap and S skips,
+  wherever focus is inside the view. A previous-step control appears once the timer supports it (SET-222).
+-->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import ArrowsInSimpleIcon from 'phosphor-svelte/lib/ArrowsInSimpleIcon';
+  import FlagIcon from 'phosphor-svelte/lib/FlagIcon';
+  import PauseIcon from 'phosphor-svelte/lib/PauseIcon';
+  import PlayIcon from 'phosphor-svelte/lib/PlayIcon';
+  import SkipForwardIcon from 'phosphor-svelte/lib/SkipForwardIcon';
+  import IconButton from '@subset.dev/ui/components/IconButton.svelte';
+  import type { TimerSnapshot } from '../agent.js';
+  import {
+    cardModel, controlStates, focusView, formatRemaining, keyControl, primaryControl,
+    type ControlName, type TimerBoardCapabilities, type TimerStyle
+  } from './view-model.js';
+
+  interface Props {
+    /** Already re-projected at `clock`. */
+    snapshot: TimerSnapshot;
+    timerStyle: TimerStyle;
+    capabilities: TimerBoardCapabilities;
+    clock: number;
+    busy: boolean;
+    failure: string | null;
+    oncontrol: (control: ControlName) => Promise<void>;
+    oncollapse: () => void;
+  }
+
+  let { snapshot, timerStyle, capabilities, clock, busy, failure, oncontrol, oncollapse }: Props = $props();
+
+  const uid = $props.id();
+  let collapseButton = $state<HTMLElement>();
+
+  const definition = $derived(snapshot.definition);
+  const projection = $derived(snapshot.projection);
+  const table = $derived(controlStates(definition, projection.status, capabilities, clock));
+  const primary = $derived(primaryControl(table));
+  const model = $derived(cardModel(snapshot));
+  const focus = $derived(focusView(snapshot));
+  const STATUS_LABELS = { idle: 'Ready', running: 'Running', paused: 'Paused', finished: 'Finished' } as const;
+  const PRIMARY_LABELS = { start: 'Start', pause: 'Pause', resume: 'Resume' } as const;
+  const subtitle = $derived([STATUS_LABELS[projection.status], model.position, model.totalRemaining && `${model.totalRemaining} left`].filter(Boolean).join(' · '));
+  const RADIUS = 47;
+  const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+
+  onMount(() => {
+    collapseButton?.querySelector('button')?.focus();
+  });
+
+  function act(control: ControlName) {
+    if (busy || table[control] !== 'enabled') return;
+    void oncontrol(control);
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      oncollapse();
+      return;
+    }
+    // Space on a focused button presses that button.
+    if (event.key === ' ' && event.target instanceof HTMLButtonElement) return;
+    const control = keyControl(event, table);
+    if (event.key === ' ') event.preventDefault();
+    if (!control) return;
+    event.preventDefault();
+    act(control);
+  }
+</script>
+
+{#snippet controls()}
+  <div class="controls" role="group" aria-label="{definition.name} controls">
+    {#if table.lap !== 'hidden'}
+      <IconButton icon={FlagIcon} size="lg" label="Lap" hint="Lap (L)" disabled={table.lap === 'disabled' || busy} onclick={() => act('lap')} />
+    {/if}
+    <IconButton
+      icon={primary === 'pause' ? PauseIcon : PlayIcon}
+      weight="fill"
+      variant="primary"
+      size="lg"
+      class="phase-button primary-control"
+      label={primary ? PRIMARY_LABELS[primary] : 'Start'}
+      hint={primary ? `${PRIMARY_LABELS[primary]} (Space)` : undefined}
+      disabled={!primary || busy}
+      onclick={() => primary && act(primary)}
+    />
+    {#if table.skip !== 'hidden'}
+      <IconButton icon={SkipForwardIcon} weight="fill" size="lg" label="Skip" hint="Skip (S)" disabled={table.skip === 'disabled' || busy} onclick={() => act('skip')} />
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet stepList(caption: string, entries: typeof focus.list)}
+  <div class="steps">
+    <span class="caption">{caption}</span>
+    <ol>
+      {#each entries as entry (entry.index)}
+        <li class={entry.mark} data-phase={entry.phase}>
+          <span class="dot" aria-hidden="true"></span>
+          <span class="name">{entry.label}</span>
+          <span class="len">{formatRemaining(entry.durationMs)}</span>
+          {#if entry.mark === 'current'}<span class="sr-only">(now)</span>{:else if entry.mark === 'done'}<span class="sr-only">(done)</span>{/if}
+        </li>
+      {/each}
+    </ol>
+  </div>
+{/snippet}
+
+{#snippet strip()}
+  {#if focus.strip}
+    <div class="strip" aria-hidden="true">
+      {#each focus.strip as mark (mark.index)}<span class={mark.mark} data-phase={mark.phase}></span>{/each}
+    </div>
+  {:else if focus.overall !== null}
+    <div class="bar" aria-hidden="true"><span style:width="{focus.overall * 100}%"></span></div>
+  {/if}
+{/snippet}
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section
+  class="focus style-{timerStyle}"
+  data-phase={model.phase}
+  data-status={projection.status}
+  aria-labelledby="{uid}-name"
+  aria-busy={busy}
+  {onkeydown}
+>
+  <header>
+    <div>
+      <h3 id="{uid}-name">{definition.name}</h3>
+      <p class="sub">{subtitle}</p>
+    </div>
+    <span bind:this={collapseButton}>
+      <IconButton icon={ArrowsInSimpleIcon} label="Back to all timers" hint="Back to all timers (Esc)" variant="ghost" onclick={oncollapse} />
+    </span>
+  </header>
+
+  {#if timerStyle === 'meter'}
+    <div class="meter-body">
+      <div class="readout-panel">
+        <p class="label" class:step={model.isStep}>{model.label}</p>
+        <p class="time" role="timer">{model.time}</p>
+        {#if model.detail}<p class="detail">{model.detail}</p>{/if}
+        <div class="bottom">
+          {@render strip()}
+          {@render controls()}
+        </div>
+      </div>
+      {#if focus.list.length}{@render stepList('Workout', focus.list)}{/if}
+    </div>
+  {:else if timerStyle === 'display'}
+    <div class="display-body">
+      <div class="display-readout">
+        <!-- The phase above the step's own name, unless the name is just the phase ("Rest"). -->
+        {#if model.isStep && model.label.toLowerCase() !== model.phase}<p class="label">{model.phase}</p>{/if}
+        <p class="step-name">{model.label}</p>
+        <p class="time" role="timer">{model.time}</p>
+      </div>
+      <div class="display-foot">
+        {@render controls()}
+        <div class="grow">{@render strip()}</div>
+        {#if focus.upcoming.length}
+          <div class="upnext">
+            <span class="caption">Up next</span>
+            <span class="first">{focus.upcoming[0].label} <span class="len">{formatRemaining(focus.upcoming[0].durationMs)}</span></span>
+            {#if focus.upcoming[1]}<span class="then">then {focus.upcoming[1].label} {formatRemaining(focus.upcoming[1].durationMs)}</span>{/if}
+          </div>
+        {/if}
+      </div>
+    </div>
+  {:else}
+    <div class="ring-body">
+      <div class="ring-stage">
+        <div class="dial">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="track" cx="50" cy="50" r={RADIUS} />
+            {#if model.progress !== null}
+              <circle class="arc" cx="50" cy="50" r={RADIUS} stroke-dasharray={CIRCUMFERENCE} stroke-dashoffset={CIRCUMFERENCE * (1 - model.progress)} />
+            {/if}
+          </svg>
+          <div class="dial-text">
+            <p class="label" class:step={model.isStep}>{model.label}</p>
+            <p class="time" role="timer">{model.time}</p>
+            {#if model.detail}<p class="detail">{model.detail}</p>{/if}
+          </div>
+        </div>
+        {@render controls()}
+      </div>
+      {#if focus.list.length}{@render stepList('Up next', focus.list.filter((entry) => entry.mark !== 'done'))}{/if}
+    </div>
+  {/if}
+
+  {#if failure}<p class="error">{failure}</p>{/if}
+</section>
+
+<style>
+  .focus {
+    position: relative;
+    box-sizing: border-box;
+    min-height: max(28rem, calc(100dvh - 9rem));
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-5);
+    padding: var(--ui-space-6);
+    color: var(--ui-color-text-primary);
+    background: var(--ui-color-surface-raised);
+    border: 1px solid var(--ui-color-border-subtle);
+    border-radius: var(--ui-radius-panel);
+  }
+  .focus[data-status='paused'] .time,
+  .focus[data-status='paused'] .arc { opacity: 0.55; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ui-space-3); }
+  h3 { margin: 0; font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
+  .sub { margin: 2px 0 0; color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
+  p { margin: 0; }
+  .time { font-variant-numeric: tabular-nums; line-height: 0.95; }
+  .label { font-weight: var(--ui-font-weight-bold); color: var(--ui-color-text-secondary); overflow-wrap: anywhere; }
+  .label.step { color: var(--phase-text); }
+  .detail { color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
+  .controls { display: flex; align-items: center; gap: var(--ui-space-3); }
+  .controls :global(.phase-button) { background: var(--phase); border-color: var(--phase); color: var(--on-phase); }
+  .controls :global(.primary-control) { width: 4.5rem; height: 4.5rem; }
+  .caption { font-size: var(--ui-font-size-xs); font-weight: var(--ui-font-weight-medium); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-color-text-secondary); }
+
+  .strip { display: flex; gap: 3px; height: 0.625rem; }
+  .strip span { flex: 1; border-radius: 3px; background: var(--ui-color-surface-sunken); }
+  .strip span[data-phase='rest'] { flex: 0.6; }
+  .strip .done { background: var(--ui-color-border-strong); }
+  .strip .current { background: var(--phase); flex: 2.5; }
+  .bar { height: 0.625rem; border-radius: 3px; background: var(--ui-color-surface-sunken); overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--phase); }
+
+  .steps { display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 0; }
+  .steps ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+  .steps li { display: flex; align-items: center; gap: var(--ui-space-3); padding: var(--ui-space-2) var(--ui-space-3); border-radius: var(--ui-radius-control); font-variant-numeric: tabular-nums; }
+  .steps .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .steps .len { color: var(--ui-color-text-secondary); }
+  .steps .done .name { color: var(--ui-color-text-muted); text-decoration: line-through; }
+  .steps .current { background: var(--phase-tint); }
+  .steps .current .name { font-weight: var(--ui-font-weight-bold); color: var(--phase-text); }
+  .steps li[data-phase='rest']:not(.current) .name { color: var(--ui-color-text-secondary); }
+  .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; flex: none; background: var(--phase); }
+  .done .dot { background: var(--ui-color-border-strong); }
+
+  /* Meter: readout panel beside the whole step list. */
+  .meter-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: var(--ui-space-5); min-height: 0; }
+  .readout-panel { display: flex; flex-direction: column; gap: var(--ui-space-2); padding: var(--ui-space-6); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); }
+  .style-meter .label { font-size: clamp(1.75rem, 4.5vw, 3.5rem); }
+  .style-meter .time { font-size: clamp(5rem, 16vw, 13rem); font-weight: var(--ui-font-weight-light); letter-spacing: -0.04em; }
+  .readout-panel .bottom { margin-top: auto; display: flex; flex-direction: column; gap: var(--ui-space-5); }
+  .style-meter .steps { padding: var(--ui-space-3); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); max-height: calc(100dvh - 14rem); }
+
+  /* Display: the phase colour fills the view. */
+  .style-display { background: var(--phase); color: var(--on-phase); border-color: transparent; }
+  .style-display[data-phase=''],
+  .style-display:not([data-phase]) { background: var(--ui-color-surface-raised); color: var(--ui-color-text-primary); }
+  .style-display .sub,
+  .style-display .caption,
+  .style-display .len,
+  .style-display .then { color: inherit; opacity: 0.8; }
+  .style-display :global(.ui-icon-button) { background: color-mix(in srgb, currentColor 14%, transparent); border-color: transparent; color: inherit; }
+  .style-display .controls :global(.phase-button) { background: var(--on-phase); color: var(--phase); }
+  .display-body { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: var(--ui-space-5); }
+  .display-readout { display: flex; flex-direction: column; gap: var(--ui-space-1); }
+  .style-display .label { color: inherit; font-size: var(--ui-font-size-xl); letter-spacing: 0.16em; text-transform: uppercase; opacity: 0.85; }
+  .step-name { font-size: clamp(2.5rem, 7vw, 5.5rem); font-weight: var(--ui-font-weight-bold); line-height: 1; overflow-wrap: anywhere; }
+  .style-display .time { font-size: clamp(6rem, 22vw, 17rem); font-weight: var(--ui-font-weight-medium); letter-spacing: -0.05em; margin-top: var(--ui-space-3); }
+  .display-foot { display: flex; align-items: center; gap: var(--ui-space-5); flex-wrap: wrap; }
+  .display-foot .grow { flex: 1; min-width: 12rem; }
+  .style-display .strip span { background: color-mix(in srgb, currentColor 22%, transparent); }
+  .style-display .strip .done { background: color-mix(in srgb, currentColor 70%, transparent); }
+  .style-display .strip .current,
+  .style-display .bar span { background: currentColor; }
+  .style-display .bar { background: color-mix(in srgb, currentColor 22%, transparent); }
+  .upnext { display: flex; flex-direction: column; gap: 2px; padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-panel); background: color-mix(in srgb, currentColor 12%, transparent); min-width: 14rem; font-variant-numeric: tabular-nums; }
+  .upnext .first { font-size: var(--ui-font-size-xl); font-weight: var(--ui-font-weight-bold); }
+  .upnext .first .len { font-weight: var(--ui-font-weight-regular); }
+
+  /* Ring: a large ring beside the upcoming steps. */
+  .ring-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: var(--ui-space-6); align-items: center; }
+  .ring-stage { display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-5); }
+  .dial { position: relative; width: min(60vmin, 30rem); aspect-ratio: 1; display: grid; place-items: center; }
+  .dial svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+  .dial circle { fill: none; stroke-width: 2.5; }
+  .track { stroke: var(--ui-color-surface-sunken); }
+  .arc { stroke: var(--phase); stroke-linecap: round; transition: stroke-dashoffset 250ms linear; }
+  .dial-text { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-2); text-align: center; max-width: 75%; }
+  .style-ring .label { font-size: clamp(1.25rem, 3.5vw, 2.25rem); }
+  .style-ring .time { font-size: clamp(3.5rem, 11vmin, 7.5rem); font-weight: var(--ui-font-weight-light); letter-spacing: -0.04em; }
+  .style-ring .steps { align-self: stretch; padding: var(--ui-space-3); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); max-height: calc(100dvh - 14rem); }
+
+  @media (max-width: 760px) {
+    .focus { padding: var(--ui-space-4); }
+    .meter-body,
+    .ring-body { grid-template-columns: 1fr; }
+  }
+  .error { color: var(--ui-color-danger-text); text-align: center; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) {
+    .arc { transition: none; }
+  }
+</style>

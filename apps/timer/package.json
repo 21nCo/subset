@@ -8,7 +8,9 @@
     "build": "vite build && vite build --config vite.mcp-app.config.ts"
   },
   "dependencies": {
+    "@21n/fonts": "1.0.1",
     "@subset.dev/timer-core": "*",
+    "@subset.dev/ui": "*",
     "svelte": "^5.57.1",
     "zod": "4.6.5"
   },

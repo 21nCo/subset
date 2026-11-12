@@ -10,15 +10,24 @@
   import { onMount, tick, untrack } from 'svelte';
   import type { Preset } from '../model.js';
   import type { OperationName } from '../operations.js';
+  import PaletteIcon from 'phosphor-svelte/lib/PaletteIcon';
+  import PlusIcon from 'phosphor-svelte/lib/PlusIcon';
+  import { appearanceAttributes } from '@subset.dev/ui';
+  import AppearancePicker from '@subset.dev/ui/components/AppearancePicker.svelte';
+  import Button from '@subset.dev/ui/components/Button.svelte';
+  import Dialog from '@subset.dev/ui/components/Dialog.svelte';
+  import IconButton from '@subset.dev/ui/components/IconButton.svelte';
+  import SegmentedControl from '@subset.dev/ui/components/SegmentedControl.svelte';
   import CreateTimer from './CreateTimer.svelte';
   import TimerCard from './TimerCard.svelte';
+  import TimerFocus from './TimerFocus.svelte';
   import {
-    REFRESH_MS, actionIssued, boardView, cancelsRepeat, emptyBoardState, failureText, focusDisplaced, formatClockTime, hostArrived,
+    REFRESH_MS, TIMER_STYLES, TIMER_STYLE_LABELS, actionIssued, boardAppearance, boardView, cancelsRepeat, emptyBoardState, failureText, focusDisplaced, hostArrived,
     nextRead, pickAnnouncements, pressDestructive, readBoardResult, readIssued, readPresets, readSettled, readsAfter, replySettled, reproject,
-    type ActionFailure, type AnnouncedStates, type Armed, type ControlName, type TimerBoardProps
+    type ActionFailure, type AnnouncedStates, type Armed, type ControlName, type TimerBoardAppearance, type TimerBoardProps
   } from './view-model.js';
 
-  let { result, actions, now = Date.now, capabilities, density }: TimerBoardProps = $props();
+  let { result, actions, now = Date.now, capabilities, density, appearance: hostAppearance, onappearancechange, onexpandedchange }: TimerBoardProps = $props();
   const uid = $props.id();
   const titleId = `${uid}-title`;
 
@@ -33,6 +42,39 @@
   let busy = $state<Record<string, boolean>>({});
   let armed = $state<Armed>(null);
   let listElement = $state<HTMLElement>();
+  // The timer shown across the whole board, if any; it returns to the grid when that timer is removed.
+  let expandedId = $state<string | null>(null);
+  const expanded = $derived(expandedId === null ? null : (projected.find((timer) => timer.definition.id === expandedId) ?? null));
+  let createOpen = $state(false);
+  let appearanceOpen = $state(false);
+  // The host's appearance, else the defaults; a change made here shows at once and goes to the host to keep.
+  let chosen = $state<TimerBoardAppearance | null>(null);
+  const appearance = $derived(chosen ?? boardAppearance(hostAppearance));
+  function changeAppearance(next: TimerBoardAppearance) {
+    chosen = next;
+    onappearancechange?.(next);
+  }
+
+  async function expand(timerId: string) {
+    armed = null;
+    expandedId = timerId;
+    onexpandedchange?.(true);
+  }
+
+  /** Back to the grid, with focus on the card that was expanded. */
+  async function collapse() {
+    const id = expandedId;
+    expandedId = null;
+    onexpandedchange?.(false);
+    await tick();
+    const card = id ? listElement?.querySelector<HTMLElement>(`[data-timer-id="${CSS.escape(id)}"]`) : null;
+    (card ?? listElement)?.focus();
+  }
+
+  $effect(() => {
+    // The expanded timer was removed (here or elsewhere): show the grid again.
+    if (expandedId !== null && board && !expanded) untrack(() => void collapse());
+  });
 
   onMount(() => {
     const interval = setInterval(() => (clock = now()), REFRESH_MS);
@@ -150,18 +192,23 @@
 <!-- Cancels a held Enter's repeated clicks and submits on every control (`cancelsRepeat`). -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
-  class="board"
+  class="board ui-root"
   class:compact={density === 'compact'}
+  {...appearanceAttributes(appearance)}
+  data-timer-style={appearance.timerStyle}
   aria-labelledby={titleId}
   onkeydown={(event) => {
     if (cancelsRepeat(event)) event.preventDefault();
   }}
 >
-  <header class="board-header">
+  <header class="board-header" class:hidden={expanded !== null}>
     <h2 id={titleId}>Timers</h2>
-    {#if board}
-      <p class="observed">Observed <time datetime={new Date(board.observedAt).toISOString()}>{formatClockTime(board.observedAt)}</time></p>
-    {/if}
+    <div class="actions">
+      <IconButton icon={PaletteIcon} label="Appearance" variant="ghost" onclick={() => (appearanceOpen = true)} />
+      {#if capabilities.create && read.ok && density === 'full'}
+        <Button variant="primary" icon={PlusIcon} onclick={() => (createOpen = true)}>New timer</Button>
+      {/if}
+    </div>
   </header>
 
   <div class="sr-only" aria-live="polite" aria-atomic="true">
@@ -175,10 +222,24 @@
       <p class="error">{failureText(boardFailure)}</p>
     {/if}
 
-    <div class="list" bind:this={listElement} tabindex="-1">
+    {#if expanded}
+      <TimerFocus
+        snapshot={expanded}
+        timerStyle={appearance.timerStyle}
+        {capabilities}
+        {clock}
+        busy={busy[expanded.definition.id] ?? false}
+        failure={failure?.timerId === expanded.definition.id ? failureText(failure) : null}
+        oncontrol={(name) => control(expanded.definition.id, name)}
+        oncollapse={collapse}
+      />
+    {/if}
+
+    <div class="list" class:hidden={expanded !== null} bind:this={listElement} tabindex="-1">
       {#each projected as snapshot (snapshot.definition.id)}
         <TimerCard
           {snapshot}
+          timerStyle={appearance.timerStyle}
           {capabilities}
           {density}
           {armed}
@@ -186,13 +247,30 @@
           busy={busy[snapshot.definition.id] ?? false}
           failure={failure?.timerId === snapshot.definition.id ? failureText(failure) : null}
           oncontrol={(name) => control(snapshot.definition.id, name)}
+          onexpand={() => expand(snapshot.definition.id)}
         />
       {:else}
-        <p class="empty">No timers yet.</p>
+        <div class="empty">
+          <p>No timers yet.</p>
+          {#if capabilities.create && density === 'full'}
+            <Button variant="primary" icon={PlusIcon} onclick={() => (createOpen = true)}>New timer</Button>
+          {/if}
+        </div>
       {/each}
     </div>
 
-    {#if capabilities.create}
+    {#if capabilities.create && density === 'full'}
+      <Dialog title="New timer" bind:open={createOpen}>
+        <CreateTimer
+          {density}
+          variant="dialog"
+          busy={busy.create ?? false}
+          {loadPresets}
+          oncreate={async (input) => (await run('create', input, null)) !== null}
+          oncreated={() => (createOpen = false)}
+        />
+      </Dialog>
+    {:else if capabilities.create}
       <CreateTimer
         {density}
         busy={busy.create ?? false}
@@ -201,100 +279,76 @@
       />
     {/if}
   {/if}
+
+  <Dialog title="Appearance" bind:open={appearanceOpen}>
+    <div class="appearance">
+      <SegmentedControl
+        label="Timer style"
+        options={TIMER_STYLES.map((style) => ({ value: style, label: TIMER_STYLE_LABELS[style] }))}
+        value={appearance.timerStyle}
+        onchange={(timerStyle) => changeAppearance({ ...appearance, timerStyle })}
+      />
+      <AppearancePicker
+        appearance={{ family: appearance.family, mode: appearance.mode }}
+        onchange={(next) => changeAppearance({ ...appearance, ...next })}
+      />
+    </div>
+  </Dialog>
 </section>
 
 <style>
   .board {
-    --timer-bg: #ffffff;
-    --timer-surface: #f5f6f8;
-    --timer-border: #d9dce1;
-    --timer-text: #16181d;
-    --timer-muted: #5c6370;
-    --timer-accent: #2459d6;
-    --timer-danger: #b3261e;
-    --phase-prep: #8a5a00;
-    --phase-work: #c2410c;
-    --phase-rest: #15803d;
-    --phase-cooldown: #1d4ed8;
-    color: var(--timer-text);
-    background: var(--timer-bg);
-    font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
-    padding: 16px;
-    display: grid;
-    gap: 12px;
-  }
-  /* The system's dark scheme, unless the host sets data-theme="light" on the page's root element. */
-  @media (prefers-color-scheme: dark) {
-    :global(:root:not([data-theme='light'])) .board {
-      --timer-bg: #121418;
-      --timer-surface: #1c1f25;
-      --timer-border: #343943;
-      --timer-text: #eceef2;
-      --timer-muted: #a3aab6;
-      --timer-accent: #7aa2ff;
-      --timer-danger: #ff8a80;
-      --phase-prep: #f2c14e;
-      --phase-work: #fb923c;
-      --phase-rest: #4ade80;
-      --phase-cooldown: #93c5fd;
-    }
-  }
-  /* A host that sets data-theme="dark" (the MCP App, from the host's theme) gets it whatever the system's. */
-  :global(:root[data-theme='dark']) .board {
-    --timer-bg: #121418;
-    --timer-surface: #1c1f25;
-    --timer-border: #343943;
-    --timer-text: #eceef2;
-    --timer-muted: #a3aab6;
-    --timer-accent: #7aa2ff;
-    --timer-danger: #ff8a80;
-    --phase-prep: #f2c14e;
-    --phase-work: #fb923c;
-    --phase-rest: #4ade80;
-    --phase-cooldown: #93c5fd;
-  }
-  .compact {
-    padding: 8px;
-    gap: 8px;
-    font-size: 13px;
-  }
-  .board-header {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
+    flex-direction: column;
+    gap: var(--ui-space-4);
+    padding: var(--ui-space-5);
+    border-radius: var(--ui-radius-panel);
   }
-  h2 {
-    margin: 0;
-    font-size: 1.15em;
+  .compact { padding: var(--ui-space-2); gap: var(--ui-space-2); }
+  /*
+    Phase colours come from the scheme: work in the accent, rest in the success tone, prep and cooldown in the
+    secondary tone. --phase fills, --phase-text is phase-coloured text, --on-phase is text on a --phase fill and
+    --phase-tint a light wash. Cards, the expanded view and their parts set data-phase.
+  */
+  /* Countdowns and stopwatches have no phase: they use the accent. A finished workout ('done') is muted. */
+  .board {
+    --phase: var(--ui-color-accent-solid);
+    --phase-text: var(--ui-color-accent-text);
+    --on-phase: var(--ui-color-accent-contrast);
+    --phase-tint: var(--ui-color-accent-soft);
   }
-  .observed,
+  .board :global([data-phase='done']) {
+    --phase: var(--ui-color-text-muted);
+    --phase-text: var(--ui-color-text-secondary);
+    --on-phase: var(--ui-color-surface-raised);
+    --phase-tint: var(--ui-color-surface-sunken);
+  }
+  .board :global([data-phase='work']) { --phase: var(--ui-color-accent-solid); --phase-text: var(--ui-color-accent-text); --on-phase: var(--ui-color-accent-contrast); --phase-tint: var(--ui-color-accent-soft); }
+  .board :global([data-phase='rest']) { --phase: var(--ui-color-success-solid); --phase-text: var(--ui-color-success-text); --on-phase: var(--ui-color-success-contrast); --phase-tint: var(--ui-color-success-subtle); }
+  .board :global([data-phase='prep']),
+  .board :global([data-phase='cooldown']) { --phase: var(--ui-color-secondary-solid); --phase-text: var(--ui-color-secondary-text); --on-phase: var(--ui-color-secondary-contrast); --phase-tint: var(--ui-color-secondary-subtle); }
+  .board-header { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
+  h2 { margin: 0; font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
+  .actions { display: flex; align-items: center; gap: var(--ui-space-2); }
+  .hidden { display: none !important; }
   .empty {
-    margin: 0;
-    color: var(--timer-muted);
-  }
-  .list {
+    grid-column: 1 / -1;
     display: grid;
-    gap: 8px;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    justify-items: center;
+    gap: var(--ui-space-3);
+    padding: var(--ui-space-8) var(--ui-space-4);
+    color: var(--ui-color-text-secondary);
+    border: 1px dashed var(--ui-color-border-default);
+    border-radius: var(--ui-radius-panel);
   }
-  .compact .list {
-    grid-template-columns: 1fr;
-  }
-  .list:focus-visible {
-    outline: 2px solid var(--timer-accent);
-    outline-offset: 2px;
-  }
-  .error {
-    margin: 0;
-    color: var(--timer-danger);
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+  .empty p { margin: 0; }
+  /* Every card is as tall as the tallest: rows share one height and cards stretch to fill them. */
+  .list { display: grid; gap: var(--ui-space-3); align-items: stretch; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+  [data-timer-style='display'] .list { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); grid-auto-flow: dense; }
+  [data-timer-style='ring'] .list { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); }
+  .compact .list { grid-template-columns: 1fr; grid-auto-rows: auto; }
+  .list:focus-visible { outline: 2px solid transparent; box-shadow: var(--ui-focus-ring); }
+  .appearance { display: grid; gap: var(--ui-space-5); }
+  .error { margin: 0; color: var(--ui-color-danger-text); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

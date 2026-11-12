@@ -6,10 +6,13 @@ import { project } from '../engine.js';
 import { TIMER_LIMITS, type Phase, type Preset, type PresetTimerSpec, type TimerDefinition, type TimerSpec, type TimerStatus } from '../model.js';
 import type { OperationName, TimerError } from '../operations.js';
 import { validators } from '../schemas.js';
+import { familyOrDefault, modeOrDefault, type Appearance } from '@subset.dev/ui';
 import { parseDurationText, durationText } from './format.js';
+import { timerStyleOrDefault, type TimerStyle } from './focus.js';
 
 export * from './format.js';
 export * from './announce.js';
+export * from './focus.js';
 
 /** What `actions.invoke` resolves to: the operation's result, or `{ error }` when it failed. */
 export type TimerActionOutcome = Record<string, unknown> | { error: TimerError };
@@ -43,6 +46,32 @@ export interface TimerBoardProps {
   now?: () => number;
   capabilities: TimerBoardCapabilities;
   density: TimerBoardDensity;
+  /** The timer style, colour scheme family and mode; anything missing or unknown takes its default. */
+  appearance?: Partial<TimerBoardAppearance>;
+  /** Called when the person changes the appearance on the board, for the host to keep (per browser). */
+  onappearancechange?: (appearance: TimerBoardAppearance) => void;
+  /** Called when a timer is expanded across the board or the board returns to the grid (the MCP App asks its host for fullscreen). */
+  onexpandedchange?: (expanded: boolean) => void;
+}
+
+/** What the board's Appearance dialog chooses: Subset's scheme family and mode, plus the timer style. */
+export interface TimerBoardAppearance extends Appearance {
+  timerStyle: TimerStyle;
+}
+
+/** `value` (a host's prop, or a stored value parsed as JSON) with every unknown or missing field defaulted. */
+export function boardAppearance(value: unknown): TimerBoardAppearance {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  return { family: familyOrDefault(record.family), mode: modeOrDefault(record.mode), timerStyle: timerStyleOrDefault(record.timerStyle) };
+}
+
+/** A board appearance stored as JSON text, as the standalone host keeps it; malformed text gives the defaults. */
+export function parseBoardAppearance(text: string | null | undefined): TimerBoardAppearance {
+  try {
+    return boardAppearance(text ? JSON.parse(text) : null);
+  } catch {
+    return boardAppearance(null);
+  }
 }
 
 /** How often the board re-projects every timer from its timestamps. */

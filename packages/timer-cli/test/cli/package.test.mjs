@@ -151,7 +151,8 @@ test('npm pack ships dist/ (the CLI, its MCP server, their common chunk and the 
   const web = files.filter((file) => file.startsWith('web/'));
   assert.deepEqual(files.filter((file) => !file.startsWith('web/')), ['README.md', 'dist/THIRD_PARTY_NOTICES.md', 'dist/cli.mjs', 'dist/common.mjs', 'dist/mcp-server.mjs', 'mcp-app/board.html', 'package.json', 'skills/subset-timer/SKILL.md']);
   assert.ok(web.includes('web/index.html') && web.includes('web/favicon.svg'), web.join(', '));
-  assert.ok(web.every((file) => /^web\/(?:index\.html|favicon\.svg|assets\/index-[\w-]+\.(?:js|css))$/.test(file)), web.join(', '));
+  // The board's hashed script and stylesheet, and the bundled Twenty One Native font files the stylesheet names.
+  assert.ok(web.every((file) => /^web\/(?:index\.html|favicon\.svg|assets\/index-[\w-]+\.(?:js|css)|assets\/TwentyOneNative[A-Za-z]*-[\w-]+\.woff2)$/.test(file)), web.join(', '));
   assert.equal(packed.name, '@subset.dev/timer');
   assert.equal(packed.version, '0.1.0');
 });

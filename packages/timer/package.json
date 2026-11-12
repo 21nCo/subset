@@ -23,6 +23,8 @@
     "fixtures": "npm run build && node scripts/contract-fixtures.mjs"
   },
   "dependencies": {
+    "@subset.dev/ui": "*",
+    "phosphor-svelte": "3.1.0",
     "zod": "4.6.5"
   },
   "devDependencies": {
