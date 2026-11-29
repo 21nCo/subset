@@ -1,8 +1,8 @@
 # subset.dev
 
 [Subset](https://github.com/21nCo/subset) is a growing directory of small, focused apps from 21n: a local AI usage
-dashboard, multi-timers, a meeting notetaker and more, each usable on its own, inside 21n products, or by an AI
-agent. Subset is in alpha.
+dashboard, multi-timers, a meeting notetaker and more. Each app is useful on its own; some can also be embedded in
+21n products or used by an AI agent, depending on the app and its release. Subset is in alpha.
 
 `subset.dev` is Subset's front door on npm: a launcher for the Subset command-line tools. `npx subset.dev usage` runs
 `@subset.dev/usage`, so you do not have to type the scoped package name. Installed, its command is `subset`.
@@ -27,8 +27,8 @@ With `npm install -g subset.dev`, the same commands are `subset usage`, `subset 
 | `timer` | `subset-timer` from `@subset.dev/timer`: multi-timers and interval workouts with sound and notifications |
 | `minutes` | `subset-minutes` from `@subset.dev/minutes`: a notetaker bot for Google Meet or Zoom that keeps the audio locally |
 
-`usage` is on npm today; `timer` and `minutes` are listed ahead of their first npm release, so running them fails
-until they are published.
+`usage` is on npm today; `timer` and `minutes` are listed ahead of their first npm release, so running them from the
+public registry fails until they are published.
 
 `subset --help` and `subset --version` show the launcher's own help and version.
 
@@ -48,7 +48,7 @@ To add a tool, add the published package and its bin to `src/tools.mjs`. `npm ru
 package with a `bin` is missing from the list, or if an entry names a package or bin that does not exist.
 
 The launcher uses no Superfunctions packages: it is a dispatcher with no auth, storage, MCP or UI. Source:
-[packages/subset-dev](https://github.com/21nCo/subset/tree/dev/packages/subset-dev).
+[packages/subset-dev](https://github.com/21nCo/subset/tree/subset-dev-v0.1.2/packages/subset-dev) (this release).
 
 ## Packages
 
