@@ -1,8 +1,11 @@
 # subset.dev
 
-A launcher for the Subset command-line tools. `npx subset.dev usage` runs `@subset.dev/usage`, so you do not have to type the scoped package name. Installed, its command is `subset`.
+[Subset](https://github.com/21nCo/subset) is a growing directory of small, focused apps from 21n: a local AI usage
+dashboard, multi-timers, a meeting notetaker and more. Each app is useful on its own; some can also be embedded in
+21n products or used by an AI agent, depending on the app and its release. Subset is in alpha.
 
-> Status: 0.1.0 is published on npm. Later versions are released with a `subset-dev-v<version>` tag.
+`subset.dev` is Subset's front door on npm: a launcher for the Subset command-line tools. `npx subset.dev usage` runs
+`@subset.dev/usage`, so you do not have to type the scoped package name. Installed, its command is `subset`.
 
 ## Use
 
@@ -20,9 +23,12 @@ With `npm install -g subset.dev`, the same commands are `subset usage`, `subset 
 
 | Tool | Runs |
 | --- | --- |
-| `usage` | `subset-usage` from [`@subset.dev/usage`](../usage-cli) |
-| `timer` | `subset-timer` from [`@subset.dev/timer`](../timer-cli) |
-| `minutes` | `subset-minutes` from [`@subset.dev/minutes`](../minutes-cli) |
+| `usage` | `subset-usage` from [`@subset.dev/usage`](https://www.npmjs.com/package/@subset.dev/usage): a local dashboard and CLI for AI subscription usage |
+| `timer` | `subset-timer` from `@subset.dev/timer`: multi-timers and interval workouts with sound and notifications |
+| `minutes` | `subset-minutes` from `@subset.dev/minutes`: a notetaker bot for Google Meet or Zoom that keeps the audio locally |
+
+`usage` is on npm today; `timer` and `minutes` are listed ahead of their first npm release, so running them from the
+public registry fails until they are published.
 
 `subset --help` and `subset --version` show the launcher's own help and version.
 
@@ -36,10 +42,25 @@ Because the tool runs in the launcher's own process, there is no second process 
 
 The version is a dist-tag the release workflow publishes (`latest`, `beta`, `next`) or an exact version (`0.2.0`, `0.2.0-beta.3`). The launcher refuses ranges (including tag-like ones such as `x` or `v1`) and other npm specs, so an argument cannot turn into an npm option or a file, URL or git dependency. Unknown tools exit with code 2 without starting npm.
 
-## Adding a tool
+## Development
 
-Add the published package and its bin to `src/tools.mjs`. `npm run check` fails if a published package with a `bin` is missing from the list, or if an entry names a package or bin that does not exist.
+To add a tool, add the published package and its bin to `src/tools.mjs`. `npm run check` fails if a published
+package with a `bin` is missing from the list, or if an entry names a package or bin that does not exist.
 
-## Superfunctions packages evaluated
+The launcher uses no Superfunctions packages: it is a dispatcher with no auth, storage, MCP or UI. Source:
+[packages/subset-dev](https://github.com/21nCo/subset/tree/subset-dev-v0.1.2/packages/subset-dev) (this release).
 
-None apply: the launcher is a dispatcher with no auth, storage, MCP or UI.
+## Packages
+
+`subset.dev` is the launcher only; each tool is its own scoped package, which the launcher runs for you.
+
+| Package | What it is |
+| --- | --- |
+| `subset.dev` | The `subset` launcher |
+| `@subset.dev/usage` | The `subset-usage` command: AI subscription usage dashboard and CLI |
+| `@subset.dev/timer` | The `subset-timer` command (not published yet) |
+| `@subset.dev/minutes` | The `subset-minutes` command (not published yet) |
+
+## License
+
+MIT
