@@ -1,0 +1,23 @@
+package-lock.json
+  s_57956929aa11c2::t_71807996246f63 5765
+packages/subset-dev/README.md
+  s_57956929aa11c2::t_88650729956566 3-5,7-8,26-31,45-51,53-62,64,66
+packages/subset-dev/package.json
+  s_57956929aa11c2::t_55f72141dcbf3e 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9b5600bf0cfca2962fc438fd1649163df3758444",
+  "prompts": {},
+  "sessions": {
+    "s_57956929aa11c2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "687c9f05-d703-4625-9913-8f1b7503c126",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
