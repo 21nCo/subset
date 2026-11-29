@@ -1,0 +1,19 @@
+packages/subset-dev/README.md
+  s_6f2813637a6ada::t_98636d4c6c99a5 4-5,30-31,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3b089a70418ea0a10c0e241bb82037ab9715dd6f",
+  "prompts": {},
+  "sessions": {
+    "s_6f2813637a6ada": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_6f2813637a6ada",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
