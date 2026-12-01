@@ -1,0 +1,19 @@
+cubic.yaml
+  s_ef10a525e91324::t_65be620bd55316 5-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1fd7fb61f1f905c9fc7d504acef0fc16c2347e9",
+  "prompts": {},
+  "sessions": {
+    "s_ef10a525e91324": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a231d2-c5b8-7a60-be22-ce98ac79cf86",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
