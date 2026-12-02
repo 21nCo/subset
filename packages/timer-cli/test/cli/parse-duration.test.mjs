@@ -55,9 +55,8 @@ test('invalid durations are refused with a DurationError', () => {
 
 test('--until chooses the next occurrence across daylight saving transitions', () => {
   const previous = process.env.TZ;
-  process.env.TZ = 'America/New_York';
-  try {
-    const cases = [
+  const cases = {
+    'America/New_York': [
       ['2026-11-01T01:30:00-04:00', '01:15', '2026-11-01T06:15:00.000Z'],
       ['2026-11-01T01:30:00-04:00', '01:45', '2026-11-01T05:45:00.000Z'],
       ['2026-11-01T01:30:00-05:00', '01:45', '2026-11-01T06:45:00.000Z'],
@@ -65,13 +64,27 @@ test('--until chooses the next occurrence across daylight saving transitions', (
       ['2026-11-01T01:15:00-05:00', '01:15', '2026-11-02T06:15:00.000Z'],
       ['2026-11-01T01:30:00-05:00', '01:15', '2026-11-02T06:15:00.000Z'],
       ['2026-11-01T01:30:00-04:00', '01:15:30', '2026-11-01T06:15:30.000Z'],
+      ['2026-11-01T01:30:00-04:00', '00:45', '2026-11-02T05:45:00.000Z'],
+      ['2026-11-01T01:30:00-04:00', '02:15', '2026-11-01T07:15:00.000Z'],
+      ['2026-11-01T01:30:00-05:00', '02:15', '2026-11-01T07:15:00.000Z'],
       ['2026-10-31T01:30:00-04:00', '01:15', '2026-11-01T05:15:00.000Z'],
       ['2026-11-02T01:00:00-05:00', '01:15', '2026-11-02T06:15:00.000Z'],
       ['2026-03-08T01:30:00-05:00', '02:15', '2026-03-08T07:15:00.000Z'],
       ['2026-03-08T03:30:00-04:00', '02:15', '2026-03-09T06:15:00.000Z']
-    ];
-    for (const [now, time, expected] of cases) {
-      assert.equal(parseUntil(time, Date.parse(now)), expected, `${now} until ${time}`);
+    ],
+    'Australia/Lord_Howe': [
+      ['2026-04-05T01:50:00+11:00', '01:40', '2026-04-04T15:10:00.000Z']
+    ],
+    'America/St_Johns': [
+      ['2009-11-01T00:00:00-02:30', '23:30', '2009-11-01T03:00:00.000Z']
+    ]
+  };
+  try {
+    for (const [zone, times] of Object.entries(cases)) {
+      process.env.TZ = zone;
+      for (const [now, time, expected] of times) {
+        assert.equal(parseUntil(time, Date.parse(now)), expected, `${zone}: ${now} until ${time}`);
+      }
     }
   } finally {
     if (previous === undefined) delete process.env.TZ;

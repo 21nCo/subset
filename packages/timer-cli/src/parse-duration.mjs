@@ -52,8 +52,7 @@ const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?
 
 /**
  * The ISO time `--until` counts down to: the next `HH:MM` or `HH:MM:SS` local time after `now`
- * (today, else tomorrow), or an ISO time with an offset as given. The daemon checks it is 1 second
- * to 24 hours ahead.
+ * or an ISO time with an offset as given. The daemon checks it is 1 second to 24 hours ahead.
  */
 export function parseUntil(text, now) {
   const value = String(text ?? '').trim();
@@ -64,10 +63,11 @@ export function parseUntil(text, now) {
       const date = new Date(now);
       date.setDate(date.getDate() + dayOffset);
       date.setHours(Number(hours), Number(minutes), Number(seconds), 0);
+      if (date.getTime() > now) return date;
       const nextDay = new Date(date);
       nextDay.setDate(nextDay.getDate() + 1);
       const offsetChange = nextDay.getTimezoneOffset() - date.getTimezoneOffset();
-      if (offsetChange > 0 && date.getTime() <= now) {
+      if (offsetChange > 0) {
         const later = new Date(date.getTime() + offsetChange * UNIT_MS.m);
         if (later.getDate() === date.getDate()
           && later.getHours() === Number(hours)
@@ -76,6 +76,9 @@ export function parseUntil(text, now) {
       }
       return date;
     };
+    // A fallback shortly after midnight can repeat part of the previous date.
+    const yesterday = at(-1);
+    if (yesterday.getTime() > now) return yesterday.toISOString();
     const today = at(0);
     return (today.getTime() > now ? today : at(1)).toISOString();
   }
