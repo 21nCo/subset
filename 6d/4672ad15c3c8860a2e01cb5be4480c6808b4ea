@@ -1,0 +1,22 @@
+packages/timer-cli/src/parse-duration.mjs
+  s_45aca8d732c821::t_403f42372a005a 66,70,79-81
+  s_45aca8d732c821::t_9db1d54275a5f9 55
+packages/timer-cli/test/cli/parse-duration.test.mjs
+  s_45aca8d732c821::t_403f42372a005a 58-59,67-69,74-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6d4672ad15c3c8860a2e01cb5be4480c6808b4ea",
+  "prompts": {},
+  "sessions": {
+    "s_45aca8d732c821": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2372f-5742-7162-965b-8d0ae38fd406",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
