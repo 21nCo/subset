@@ -9,7 +9,9 @@ final class AppState: ObservableObject {
     let ocrService = OCRService()
     let cloudService = CloudShareService()
 
-    lazy var regionController = RegionCaptureController(screenCaptureService: captureService)
+    lazy var regionController = RegionCaptureController(screenCaptureService: captureService) { [weak self] in
+        self?.shortcutRecorder?.stop()
+    }
     lazy var scrollingService = ScrollingCaptureService(captureService: captureService)
     lazy var recordingService = ScreenRecordingService()
 
@@ -29,9 +31,7 @@ final class AppState: ObservableObject {
     @Published var uploadProgress: Double?
     /// Global shortcuts that macOS refused to register, usually because another app owns them.
     @Published var unavailableShortcuts: Set<GlobalShortcutAction> = []
-    /// True while Settings records a new shortcut; global shortcuts are unregistered meanwhile
-    /// so the keys being recorded don't trigger a capture.
-    private(set) var globalShortcutsSuspended = false
+    private weak var shortcutRecorder: ShortcutRecorder?
     /// The area being recorded, so Quick Access opens on that display when recording stops.
     private var recordingArea: CGRect?
     /// From the chosen recording area until the recording has started (or failed).
@@ -45,7 +45,7 @@ final class AppState: ObservableObject {
     /// returns the actions macOS refused.
     @discardableResult
     func registerGlobalShortcuts() -> Set<GlobalShortcutAction> {
-        globalShortcutsSuspended = false
+        shortcutRecorder = nil
         let registrations = GlobalShortcutAction.allCases.compactMap { action -> ShortcutRegistration? in
             guard let shortcut = preferences.globalShortcuts.shortcut(for: action) else { return nil }
             return ShortcutRegistration(
@@ -61,8 +61,8 @@ final class AppState: ObservableObject {
         return unavailableShortcuts
     }
 
-    func suspendGlobalShortcuts() {
-        globalShortcutsSuspended = true
+    func suspendGlobalShortcuts(for recorder: ShortcutRecorder) {
+        shortcutRecorder = recorder
         GlobalShortcutMonitor.shared.stop()
     }
 

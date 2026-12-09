@@ -30,9 +30,11 @@ final class RegionCaptureController {
     /// Changes on every cancel, so a finished selection's delayed callback can tell it is stale.
     private var selectionGeneration = 0
     private let screenCaptureService: ScreenCaptureService
+    private let onWillShowSelection: () -> Void
 
-    init(screenCaptureService: ScreenCaptureService) {
+    init(screenCaptureService: ScreenCaptureService, onWillShowSelection: @escaping () -> Void) {
         self.screenCaptureService = screenCaptureService
+        self.onWillShowSelection = onWillShowSelection
     }
 
     func select(mode: Mode, completion: @escaping (CGRect?) -> Void) {
@@ -47,6 +49,7 @@ final class RegionCaptureController {
             return
         }
         self.completion = completion
+        onWillShowSelection()
 
         // Catch Escape for the duration of selection without transferring keyboard focus.
         let escape = ShortcutRegistration(id: 0, name: "Cancel Selection", keyCode: UInt32(kVK_Escape), modifiers: 0) { [weak self] in
