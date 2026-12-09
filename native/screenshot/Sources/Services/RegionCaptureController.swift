@@ -25,6 +25,8 @@ final class RegionCaptureController {
     private var panels: [NSPanel] = []
     private var completion: ((CGRect?) -> Void)?
     private let selectionShortcuts = GlobalShortcutMonitor()
+    private var fullscreenCapturesInProgress = 0
+    private var deferredSelection: (mode: Mode, completion: (CGRect?) -> Void)?
     /// Changes on every cancel, so a finished selection's delayed callback can tell it is stale.
     private var selectionGeneration = 0
     private let screenCaptureService: ScreenCaptureService
@@ -34,6 +36,10 @@ final class RegionCaptureController {
     }
 
     func select(mode: Mode, completion: @escaping (CGRect?) -> Void) {
+        guard fullscreenCapturesInProgress == 0 else {
+            deferredSelection = (mode, completion)
+            return
+        }
         cancel()
         let screens = NSScreen.screens
         guard !screens.isEmpty else {
@@ -96,10 +102,20 @@ final class RegionCaptureController {
         return panel
     }
 
-    func prepareForFullscreenCapture() -> Set<CGWindowID> {
+    func beginFullscreenCapture() -> Set<CGWindowID> {
+        fullscreenCapturesInProgress += 1
+        deferredSelection = nil
         let overlayWindowIDs = Set(panels.compactMap { CGWindowID(exactly: $0.windowNumber) })
         if completion != nil { cancel() }
         return overlayWindowIDs
+    }
+
+    // A selection requested during a fullscreen capture opens after the frame is ready.
+    func endFullscreenCapture() {
+        fullscreenCapturesInProgress -= 1
+        guard fullscreenCapturesInProgress == 0, let deferredSelection else { return }
+        self.deferredSelection = nil
+        select(mode: deferredSelection.mode, completion: deferredSelection.completion)
     }
 
     private func hidePanels() {
