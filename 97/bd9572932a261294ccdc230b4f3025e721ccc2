@@ -1,0 +1,30 @@
+native/screenshot/Sources/Services/RegionCaptureController.swift
+  s_761262c4d2403c::t_dd811b7da98905 28-29,39-42,105-107,113-118
+  s_ebffc50b7a4f92::t_b3a855b552cda0 119-120
+native/screenshot/Sources/Services/AppState.swift
+  s_761262c4d2403c::t_dd811b7da98905 73,114,116,123-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97bd9572932a261294ccdc230b4f3025e721ccc2",
+  "prompts": {},
+  "sessions": {
+    "s_761262c4d2403c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a26-20f3-7e93-9753-ba084bba8a47",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_ebffc50b7a4f92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a31-98c6-75f1-84e5-86e6824d865f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
