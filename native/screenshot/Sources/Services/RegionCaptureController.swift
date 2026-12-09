@@ -46,7 +46,7 @@ final class RegionCaptureController {
         let escape = ShortcutRegistration(id: 0, name: "Cancel Selection", keyCode: UInt32(kVK_Escape), modifiers: 0) { [weak self] in
             self?.finish(nil)
         }
-        let escapeAvailable = selectionShortcuts.start([escape]).isEmpty
+        let escapeAvailable = selectionShortcuts.start([escape], options: OptionBits(kEventHotKeyExclusive)).isEmpty
         let instruction = escapeAvailable ? mode.instruction : "\(mode.instruction) · Right-click to cancel"
 
         for screen in screens {
@@ -96,23 +96,36 @@ final class RegionCaptureController {
         return panel
     }
 
-    func cancel() {
+    func prepareForFullscreenCapture() -> Set<CGWindowID> {
+        let overlayWindowIDs = Set(panels.compactMap { CGWindowID(exactly: $0.windowNumber) })
+        if completion != nil { cancel() }
+        return overlayWindowIDs
+    }
+
+    private func hidePanels() {
         selectionShortcuts.stop()
         panels.forEach { $0.orderOut(nil) }
-        panels = []
         completion = nil
+    }
+
+    private func cancel() {
+        hidePanels()
+        panels = []
         selectionGeneration &+= 1
     }
 
     private func finish(_ rect: CGRect?) {
-        let callback = completion
-        cancel()
+        guard let callback = completion else { return }
+        hidePanels()
+        // Retain the closing panels until the compositor has removed them, so a fullscreen
+        // shortcut during this transition can exclude them without cancelling the selection.
         // A selection started in the meantime cancels this one, so its delayed result is dropped
         // instead of capturing or recording under the new overlay.
         let generation = selectionGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self, self.selectionGeneration == generation else { return }
-            callback?(rect)
+            self.panels = []
+            callback(rect)
         }
     }
 }

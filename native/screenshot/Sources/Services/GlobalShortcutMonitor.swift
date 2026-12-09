@@ -414,7 +414,7 @@ final class GlobalShortcutMonitor {
     /// Registers the shortcuts, replacing any registered earlier, and returns the IDs of any
     /// that could not be registered.
     @discardableResult
-    func start(_ registrations: [ShortcutRegistration]) -> [UInt32] {
+    func start(_ registrations: [ShortcutRegistration], options: OptionBits = 0) -> [UInt32] {
         stop()
         guard !registrations.isEmpty else { return [] }
         let eventSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyPressed))
@@ -463,7 +463,7 @@ final class GlobalShortcutMonitor {
                 registration.modifiers,
                 identifier,
                 GetApplicationEventTarget(),
-                0,
+                options,
                 &ref
             )
             if result == noErr, let ref {

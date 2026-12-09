@@ -71,8 +71,7 @@ final class AppState: ObservableObject {
         case .captureArea: captureArea()
         case .captureWindow: captureWindow()
         case .captureFullscreen:
-            regionController.cancel()
-            captureFullscreen()
+            captureFullscreen(excludingWindowIDs: regionController.prepareForFullscreenCapture())
         // Like the menu item, the shortcut stops a recording that is running.
         case .recordScreen: isRecording ? stopRecording() : startRecording()
         case .captureText: captureText()
@@ -109,14 +108,19 @@ final class AppState: ObservableObject {
         }
     }
 
-    func captureFullscreen(action: AfterCaptureAction? = nil, preferredDirectory: URL? = nil, allowsUpload: Bool = true) {
+    func captureFullscreen(
+        action: AfterCaptureAction? = nil,
+        preferredDirectory: URL? = nil,
+        allowsUpload: Bool = true,
+        excludingWindowIDs: Set<CGWindowID> = []
+    ) {
         let source = captureService.activeApplicationMetadata()
         // Pick the display now, so moving the pointer during the capture changes neither the
         // captured display nor where Quick Access opens.
         let screen = ScreenCaptureService.screenUnderPointer()
         let displayID = screen.flatMap(ScreenCaptureService.displayID(of:))
         Task {
-            guard let image = await captureService.captureFullscreen(displayID: displayID) else {
+            guard let image = await captureService.captureFullscreen(displayID: displayID, excludingWindowIDs: excludingWindowIDs) else {
                 showError("Screen access is required before Screenshot can capture the display.")
                 return
             }
