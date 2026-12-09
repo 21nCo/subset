@@ -29,7 +29,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(action("Capture Area", symbol: "viewfinder", shortcut: .captureArea) { [weak self] in self?.appState.captureArea() })
         menu.addItem(action("Capture Window", symbol: "macwindow", shortcut: .captureWindow) { [weak self] in self?.appState.captureWindow() })
-        menu.addItem(action("Capture Fullscreen", symbol: "rectangle.inset.filled", key: "f") { [weak self] in self?.appState.captureFullscreen() })
+        menu.addItem(action("Capture Fullscreen", symbol: "rectangle.inset.filled", shortcut: .captureFullscreen) { [weak self] in self?.appState.captureFullscreen() })
         menu.addItem(action("Capture Previous Area", symbol: "arrow.counterclockwise", key: "p") { [weak self] in self?.appState.capturePreviousArea() })
         menu.addItem(action("Scrolling Capture", symbol: "arrow.down.to.line.compact", key: "s") { [weak self] in self?.appState.captureScrolling() })
         menu.addItem(action("Self-Timer", symbol: "timer", key: "t") { [weak self] in self?.appState.captureWithTimer() })

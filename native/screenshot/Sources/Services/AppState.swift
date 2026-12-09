@@ -70,6 +70,9 @@ final class AppState: ObservableObject {
         switch action {
         case .captureArea: captureArea()
         case .captureWindow: captureWindow()
+        case .captureFullscreen:
+            regionController.cancel()
+            captureFullscreen()
         // Like the menu item, the shortcut stops a recording that is running.
         case .recordScreen: isRecording ? stopRecording() : startRecording()
         case .captureText: captureText()
@@ -78,7 +81,7 @@ final class AppState: ObservableObject {
     }
 
     func captureArea(action: AfterCaptureAction? = nil, allowsUpload: Bool = true) {
-        // Read the source app before the selection overlay activates Screenshot.
+        // Keep the source metadata from the start of selection.
         let source = captureService.activeApplicationMetadata()
         regionController.select(mode: .area) { [weak self] rect in
             guard let self, let rect else { return }

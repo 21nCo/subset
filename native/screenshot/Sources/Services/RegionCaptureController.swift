@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 
 @MainActor
@@ -23,6 +24,7 @@ final class RegionCaptureController {
 
     private var panels: [NSPanel] = []
     private var completion: ((CGRect?) -> Void)?
+    private let selectionShortcuts = GlobalShortcutMonitor()
     /// Changes on every cancel, so a finished selection's delayed callback can tell it is stale.
     private var selectionGeneration = 0
     private let screenCaptureService: ScreenCaptureService
@@ -33,9 +35,21 @@ final class RegionCaptureController {
 
     func select(mode: Mode, completion: @escaping (CGRect?) -> Void) {
         cancel()
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else {
+            completion(nil)
+            return
+        }
         self.completion = completion
 
-        for screen in NSScreen.screens {
+        // Catch Escape for the duration of selection without transferring keyboard focus.
+        let escape = ShortcutRegistration(id: 0, name: "Cancel Selection", keyCode: UInt32(kVK_Escape), modifiers: 0) { [weak self] in
+            self?.finish(nil)
+        }
+        let escapeAvailable = selectionShortcuts.start([escape]).isEmpty
+        let instruction = escapeAvailable ? mode.instruction : "\(mode.instruction) · Right-click to cancel"
+
+        for screen in screens {
             let panel = Self.makeOverlayPanel(for: screen)
             panel.isOpaque = false
             panel.backgroundColor = .clear
@@ -45,7 +59,7 @@ final class RegionCaptureController {
             panel.ignoresMouseEvents = false
             panel.hidesOnDeactivate = false
 
-            let view = RegionSelectionView(mode: mode, instruction: mode.instruction)
+            let view = RegionSelectionView(mode: mode, instruction: instruction)
             // A capture targets one display, so a window spanning displays is clipped to this one.
             let screenFrame = screen.frame
             view.resolveWindow = { [weak self] point in
@@ -58,12 +72,7 @@ final class RegionCaptureController {
             panel.contentView = view
             panels.append(panel)
             panel.orderFrontRegardless()
-            panel.makeFirstResponder(view)
         }
-        NSApp.activate(ignoringOtherApps: true)
-        // Make the panel under the pointer key so Escape reaches its view.
-        let pointer = NSEvent.mouseLocation
-        (panels.first(where: { $0.frame.contains(pointer) }) ?? panels.first)?.makeKey()
     }
 
     /// An overlay panel covering exactly `screen`. The panel is created without the `screen:`
@@ -88,6 +97,7 @@ final class RegionCaptureController {
     }
 
     func cancel() {
+        selectionShortcuts.stop()
         panels.forEach { $0.orderOut(nil) }
         panels = []
         completion = nil
@@ -96,9 +106,7 @@ final class RegionCaptureController {
 
     private func finish(_ rect: CGRect?) {
         let callback = completion
-        panels.forEach { $0.orderOut(nil) }
-        panels = []
-        completion = nil
+        cancel()
         // A selection started in the meantime cancels this one, so its delayed result is dropped
         // instead of capturing or recording under the new overlay.
         let generation = selectionGeneration
@@ -109,9 +117,10 @@ final class RegionCaptureController {
     }
 }
 
-/// Borderless windows cannot become key by default, which would keep Escape from cancelling.
+/// Keep the foreground app's keyboard focus when the overlay appears or receives a click.
 private final class SelectionPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }
 
 private final class RegionSelectionView: NSView {
@@ -137,9 +146,7 @@ private final class RegionSelectionView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
-    override var acceptsFirstResponder: Bool { true }
-    /// Only the overlay under the pointer starts as key; the first click on another display's
-    /// overlay must start a selection rather than only making that panel key.
+    /// The overlay handles the initial click even though it never becomes key.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func updateTrackingAreas() {
@@ -190,7 +197,6 @@ private final class RegionSelectionView: NSView {
             if let rect = resolveWindow?(global) { onComplete?(rect) }
             return
         }
-        window?.makeKey()
         dragStart = event.locationInWindow
         currentPoint = event.locationInWindow
         needsDisplay = true
@@ -211,9 +217,8 @@ private final class RegionSelectionView: NSView {
         onComplete?(CGRect(origin: origin, size: localRect.size))
     }
 
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { onCancel?() }
-        else { super.keyDown(with: event) }
+    override func rightMouseDown(with event: NSEvent) {
+        onCancel?()
     }
 
     override func draw(_ dirtyRect: NSRect) {
