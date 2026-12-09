@@ -6,6 +6,7 @@ import Foundation
 enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
     case captureArea
     case captureWindow
+    case captureFullscreen
     case recordScreen
     case captureText
     case captureHistory
@@ -16,6 +17,7 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .captureArea: "Capture Area"
         case .captureWindow: "Capture Window"
+        case .captureFullscreen: "Capture Fullscreen"
         case .recordScreen: "Record Screen"
         case .captureText: "Capture Text"
         case .captureHistory: "Capture History"
@@ -27,6 +29,7 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .captureArea: 1
         case .captureWindow: 2
+        case .captureFullscreen: 6
         case .recordScreen: 3
         case .captureText: 4
         case .captureHistory: 5
@@ -39,6 +42,7 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .captureArea: KeyShortcut(keyCode: UInt32(kVK_ANSI_S), modifiers: [.control, .option], key: "S")
         case .captureWindow: KeyShortcut(keyCode: UInt32(kVK_ANSI_S), modifiers: [.control, .option, .shift], key: "S")
+        case .captureFullscreen: KeyShortcut(keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option, .shift], key: "F")
         case .recordScreen: KeyShortcut(keyCode: UInt32(kVK_ANSI_R), modifiers: [.control, .option, .shift], key: "R")
         case .captureText: KeyShortcut(keyCode: UInt32(kVK_ANSI_O), modifiers: [.control, .option, .shift], key: "O")
         case .captureHistory: KeyShortcut(keyCode: UInt32(kVK_ANSI_H), modifiers: [.control, .option, .shift], key: "H")
@@ -396,6 +400,7 @@ struct ShortcutRegistration {
 
 final class GlobalShortcutMonitor {
     static let shared = GlobalShortcutMonitor()
+    private static let signature: OSType = 0x53535043
 
     private var hotKeyRefs: [EventHotKeyRef] = []
     private var handlers: [UInt32: () -> Void] = [:]
@@ -404,10 +409,12 @@ final class GlobalShortcutMonitor {
     /// doesn't run the action now bound to that ID.
     private var generation = 0
 
+    deinit { stop() }
+
     /// Registers the shortcuts, replacing any registered earlier, and returns the IDs of any
     /// that could not be registered.
     @discardableResult
-    func start(_ registrations: [ShortcutRegistration]) -> [UInt32] {
+    func start(_ registrations: [ShortcutRegistration], options: OptionBits = 0) -> [UInt32] {
         stop()
         guard !registrations.isEmpty else { return [] }
         let eventSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyPressed))
@@ -427,6 +434,11 @@ final class GlobalShortcutMonitor {
                 )
                 guard result == noErr else { return result }
                 let monitor = Unmanaged<GlobalShortcutMonitor>.fromOpaque(userData).takeUnretainedValue()
+                // Both monitors are installed on the application target. Leave events belonging
+                // to the other monitor in the handler chain.
+                guard identifier.signature == GlobalShortcutMonitor.signature, monitor.handlers[identifier.id] != nil else {
+                    return OSStatus(eventNotHandledErr)
+                }
                 // Hot-key events arrive on the main thread; the action runs on the next turn.
                 let generation = monitor.generation
                 DispatchQueue.main.async {
@@ -445,13 +457,13 @@ final class GlobalShortcutMonitor {
 
         for registration in registrations {
             var ref: EventHotKeyRef?
-            let identifier = EventHotKeyID(signature: OSType(0x53535043), id: registration.id)
+            let identifier = EventHotKeyID(signature: Self.signature, id: registration.id)
             let result = RegisterEventHotKey(
                 registration.keyCode,
                 registration.modifiers,
                 identifier,
                 GetApplicationEventTarget(),
-                0,
+                options,
                 &ref
             )
             if result == noErr, let ref {
