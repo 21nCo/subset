@@ -1,0 +1,32 @@
+native/screenshot/Sources/Services/GlobalShortcutMonitor.swift
+  s_761262c4d2403c::t_ec112e5679df56 439
+  s_761262c4d2403c::t_7bfc2fcf700c40 9,20,32,45,403,412-413,437-438,440-441,460
+native/screenshot/Tests/ScreenshotTests.swift
+  s_761262c4d2403c::t_ec112e5679df56 569-583
+native/screenshot/Sources/Services/RegionCaptureController.swift
+  s_761262c4d2403c::t_0117bdcad2a14b 2,27,45,47-51,62,100,109,120,122-123,149,220-221
+  s_761262c4d2403c::t_ec112e5679df56 38-42,46,52
+native/screenshot/Sources/Views/StatusMenuController.swift
+  s_761262c4d2403c::t_ec112e5679df56 32
+native/screenshot/README.md
+  s_761262c4d2403c::t_ec112e5679df56 15
+native/screenshot/Sources/Services/AppState.swift
+  s_761262c4d2403c::t_ec112e5679df56 84
+  s_761262c4d2403c::t_e1ee656db3acd8 73-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b727fa8e68a35dc25c619d7b497071e9ee7d4b2d",
+  "prompts": {},
+  "sessions": {
+    "s_761262c4d2403c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a26-20f3-7e93-9753-ba084bba8a47",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
