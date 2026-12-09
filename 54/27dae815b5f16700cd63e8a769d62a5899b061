@@ -1,0 +1,25 @@
+native/screenshot/Sources/Services/ScreenCaptureService.swift
+  s_761262c4d2403c::t_a89c4242a84f1e 19,33-34
+native/screenshot/Sources/Services/GlobalShortcutMonitor.swift
+  s_761262c4d2403c::t_a89c4242a84f1e 417,466
+native/screenshot/Sources/Services/AppState.swift
+  s_761262c4d2403c::t_a89c4242a84f1e 74,111-116,123
+native/screenshot/Sources/Services/RegionCaptureController.swift
+  s_761262c4d2403c::t_a89c4242a84f1e 49,99-105,109-113,118-121,127-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5427dae815b5f16700cd63e8a769d62a5899b061",
+  "prompts": {},
+  "sessions": {
+    "s_761262c4d2403c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a26-20f3-7e93-9753-ba084bba8a47",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
