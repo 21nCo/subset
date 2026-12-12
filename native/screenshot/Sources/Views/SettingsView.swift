@@ -488,7 +488,7 @@ final class ShortcutRecorder: ObservableObject {
         self.action = action
         message = nil
         pendingModifiers = []
-        appState.suspendGlobalShortcuts()
+        appState.suspendGlobalShortcuts(for: self)
         // Local event monitors run on the main thread.
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             nonisolated(unsafe) let event = event
