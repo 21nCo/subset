@@ -153,6 +153,9 @@ test('rounds activity totals without float noise or dropping fine-grained histor
   assert.deepEqual(activityGrid(history, accounts, t + 1_200_000, 1).cells[2][0], { value: 0.1, top: [{ account: 'Work', points: 0 }, { account: 'Work', points: 0 }] });
   const fine = { schemaVersion: 1, series: { a: { primary: Array.from({ length: 21 }, (_, index) => [t + index * 1_000, index * 0.004]) } } };
   assert.equal(activityGrid(fine, accounts, t + 1_200_000, 1).cells[2][0].value, 0.1);
+  const step = (count) => Array.from({ length: count + 1 }, (_, index) => [t + index * 1_000, index % 2 ? 99.99 : 0]);
+  const large = { schemaVersion: 1, series: { a: { primary: step(954) }, b: { primary: step(1316) } } };
+  assert.equal(activityGrid(large, accounts, t + 1_200_000, 1).cells[2][0].value, 113488.7);
 });
 
 test('groups Antigravity buckets and Factory limits into tabs and lists exhausted and low windows', async () => {

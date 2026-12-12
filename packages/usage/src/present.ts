@@ -319,6 +319,8 @@ export interface ActivityCell {
   top: Array<{ account: string; points: number }>;
 }
 
+const MICRO = 1_000_000;
+
 /**
  * Activity for the last `days` days from local history: for each day (column) and part of the
  * day (row), the sum of usage increases across the given accounts' windows.
@@ -333,7 +335,8 @@ export function activityGrid(history: UsageHistory | undefined, accounts: UsageA
   for (const account of accounts) {
     for (const points of Object.values(history?.series[account.id] ?? {})) {
       for (let index = 1; index < points.length; index++) {
-        const increase = points[index][1] - points[index - 1][1];
+        // Whole millionths of a point: exact integer sums, so grouping by account cannot change a rounded total.
+        const increase = Math.round(points[index][1] * MICRO) - Math.round(points[index - 1][1] * MICRO);
         if (increase <= 0) continue;
         const time = points[index][0];
         const day = dayStarts.findIndex((start, index) => time >= start && time < dayEnds[index]);
@@ -344,9 +347,7 @@ export function activityGrid(history: UsageHistory | undefined, accounts: UsageA
       }
     }
   }
-  // Drop floating-point noise (well below any recorded precision) before rounding to tenths, so how increases are
-  // grouped into accounts cannot move a total across a rounding boundary.
-  const tenths = (points: number) => Math.round(Number(points.toFixed(9)) * 10) / 10;
+  const tenths = (micro: number) => Math.round(micro / (MICRO / 10)) / 10;
   const cells = totals.map((row) => row.map((byAccount) => ({
     value: tenths([...byAccount.values()].reduce((sum, value) => sum + value, 0)),
     top: [...byAccount].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, points]) => ({ account: names.get(id)!, points: tenths(points) })),
