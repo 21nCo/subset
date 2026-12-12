@@ -160,7 +160,7 @@
   function jumpTo(accountId: string) {
     alertDialog?.close();
     const card = document.getElementById(`card-${accountId}`);
-    card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
     card?.classList.add('flash');
     setTimeout(() => card?.classList.remove('flash'), 1600);
   }
@@ -368,7 +368,7 @@
               <strong>{dayLong(activity.dayStarts[hovered.day])} · {DAY_PARTS[hovered.part].label} ({hourLabel(DAY_PARTS[hovered.part].from)}–{hourLabel(DAY_PARTS[hovered.part].to)})</strong>
               {#if cell.value > 0}
                 <span>{cell.value} points of usage added across {cell.top.length === 1 ? '1 account' : `${cell.top.length}${cell.top.length === 3 ? '+' : ''} accounts`}</span>
-                {#each cell.top as item (item.account)}<span class="hm-row"><em>{item.account}</em>+{item.points}</span>{/each}
+                {#each cell.top as item}<span class="hm-row"><em>{item.account}</em>+{item.points}</span>{/each}
               {:else}<span>No recorded usage</span>{/if}
             </span>
           {:else if activity.max === 0}
@@ -859,7 +859,7 @@
   .empty { text-align: center; padding: 64px 24px; margin-top: 20px; border: 1px dashed var(--line-strong); border-radius: var(--radius); display: grid; justify-items: center; gap: 12px; }
   .empty h2 { font-size: 1.3rem; font-weight: 600; }
   .empty p { color: var(--text-2); max-width: 440px; line-height: 1.5; }
-  .footnote { margin-top: 24px; font-size: .78rem; color: var(--text-3); line-height: 1.5; }
+  .footnote { margin-top: 24px; font-size: .78rem; color: var(--text-2); line-height: 1.5; }
 
   .resets { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 24px 64px rgb(0 0 0 / .22); }
   .trend-dialog { width: min(880px, calc(100vw - 24px)); }
