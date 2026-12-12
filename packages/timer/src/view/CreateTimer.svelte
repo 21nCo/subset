@@ -147,6 +147,7 @@
   }
   form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     margin-top: 8px;
   }
@@ -170,6 +171,7 @@
   }
   .field {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     color: var(--timer-muted);
   }
@@ -188,9 +190,11 @@
   }
   @container (max-width: 30rem) {
     .modes {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--ui-space-2, 8px) var(--ui-space-3, 12px);
+    }
+    /* Two per row while they fit, one per row when they don't; a label never shrinks below its text. */
+    .mode {
+      flex: 1 1 40%;
     }
     .row > .field {
       flex-basis: 100%;
@@ -201,6 +205,9 @@
       width: 100%;
       min-width: 0;
     }
+  }
+  select {
+    max-width: 100%;
   }
   input[type='text'],
   select,
