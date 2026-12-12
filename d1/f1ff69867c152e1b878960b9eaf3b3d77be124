@@ -1,0 +1,19 @@
+packages/timer/src/view/CreateTimer.svelte
+  s_de8bbc23e6e4b0::t_c403dda40a0b80 150,174,195-198,209-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d1f1ff69867c152e1b878960b9eaf3b3d77be124",
+  "prompts": {},
+  "sessions": {
+    "s_de8bbc23e6e4b0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f1bb8c7-620e-4a3a-90e5-d1a6427acb9e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
