@@ -333,8 +333,7 @@ export function activityGrid(history: UsageHistory | undefined, accounts: UsageA
   for (const account of accounts) {
     for (const points of Object.values(history?.series[account.id] ?? {})) {
       for (let index = 1; index < points.length; index++) {
-        // History stores hundredths of a percent; counting in whole hundredths keeps totals exact however they are grouped.
-        const increase = Math.round((points[index][1] - points[index - 1][1]) * 100);
+        const increase = points[index][1] - points[index - 1][1];
         if (increase <= 0) continue;
         const time = points[index][0];
         const day = dayStarts.findIndex((start, index) => time >= start && time < dayEnds[index]);
@@ -345,9 +344,12 @@ export function activityGrid(history: UsageHistory | undefined, accounts: UsageA
       }
     }
   }
+  // Drop floating-point noise (well below any recorded precision) before rounding to tenths, so how increases are
+  // grouped into accounts cannot move a total across a rounding boundary.
+  const tenths = (points: number) => Math.round(Number(points.toFixed(9)) * 10) / 10;
   const cells = totals.map((row) => row.map((byAccount) => ({
-    value: Math.round([...byAccount.values()].reduce((sum, value) => sum + value, 0) / 10) / 10,
-    top: [...byAccount].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, points]) => ({ account: names.get(id)!, points: Math.round(points / 10) / 10 })),
+    value: tenths([...byAccount.values()].reduce((sum, value) => sum + value, 0)),
+    top: [...byAccount].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, points]) => ({ account: names.get(id)!, points: tenths(points) })),
   })));
   return { cells, max: Math.max(0, ...cells.flat().map((cell) => cell.value)), dayStarts };
 }
