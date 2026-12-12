@@ -141,6 +141,18 @@ test('keeps activity contributors with the same display name separate by account
   assert.deepEqual(activityGrid(undefined, accounts, t, 1).cells[2][0], { value: 0, top: [] });
 });
 
+test('counts activity in whole hundredths so splitting accounts cannot round usage away', async () => {
+  const { activityGrid } = await import('../dist/present.js');
+  const base = new Date(now); base.setHours(13, 5, 0, 0);
+  const t = base.getTime();
+  const accounts = [account({ id: 'a', label: 'Work' }), account({ id: 'b', label: 'Work' })];
+  const history = { schemaVersion: 1, series: {
+    a: { primary: [[t, 0], [t + 600_000, 0.01]] },
+    b: { primary: [[t, 0.05], [t + 600_000, 0.06]], weekly: [[t, 0.02], [t + 600_000, 0.05]] },
+  } };
+  assert.deepEqual(activityGrid(history, accounts, t + 1_200_000, 1).cells[2][0], { value: 0.1, top: [{ account: 'Work', points: 0 }, { account: 'Work', points: 0 }] });
+});
+
 test('groups Antigravity buckets and Factory limits into tabs and lists exhausted and low windows', async () => {
   const { windowGroups, limitAlerts, windowTitle } = await import('../dist/present.js');
   const { antigravitySpan } = await import('../dist/snapshots.js');
