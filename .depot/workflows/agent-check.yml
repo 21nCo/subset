@@ -52,7 +52,6 @@ jobs:
             let text;
             try {
               if (!fs.fstatSync(fd).isFile()) throw new Error(file + " must be a regular file");
-              // Reads at most one byte past the cap, so a file that grows after the check is still refused.
               const buffer = Buffer.alloc(cap + 1);
               let length = 0, read;
               while (length < buffer.length && (read = fs.readSync(fd, buffer, length, buffer.length - length, null)) > 0) length += read;
@@ -65,14 +64,12 @@ jobs:
             try {
               parsed = JSON.parse(text);
             } catch {
-              // A fixed message: the parse error can quote the raw input, newlines and all, into the log.
+              // Keep raw command input out of parse errors.
               throw new Error(file + " is not valid JSON");
             }
             const { nonce, tree, argv } = parsed ?? {};
             if (typeof nonce !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(nonce)) throw new Error("bad nonce");
-            // The tree of the commit remote-check screened (SHA-1 or SHA-256): the source must match it before the command runs.
             if (typeof tree !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(tree)) throw new Error("bad tree");
-            // Limits: 1 to 200 arguments, each a well-formed string of 1 to 4096 characters with no NUL.
             if (!Array.isArray(argv) || !argv.length || argv.length > 200) throw new Error("argv must hold 1 to 200 arguments");
             argv.forEach((arg, index) => {
               if (typeof arg !== "string" || !arg.length || arg.length > 4096) throw new Error(`argument ${index} must be a string of 1 to 4096 characters`);
@@ -80,7 +77,6 @@ jobs:
             });
             const payload = JSON.stringify({ nonce, tree, argv });
             fs.writeFileSync(require("node:path").join(process.env.RUNNER_TEMP, "agent-check-command.json"), payload, { flag: "wx" });
-            // The run step executes the copy only if it still has these bytes.
             out("digest=" + require("node:crypto").createHash("sha256").update(payload).digest("hex"));
             out("present=true");
           '
@@ -179,14 +175,13 @@ jobs:
             const path = require("node:path");
             const crypto = require("node:crypto");
             const { spawn, spawnSync } = require("node:child_process");
-            // Every credential value (and its encodings) found below; any message printed has them replaced by their names.
             let needles = [];
             const redact = (text) => needles.reduce((out, needle) => out.split(needle.text).join(`[${needle.name}]`), String(text));
             const fail = (message) => {
               console.log(`::error::${redact(message)}`);
               process.exit(1);
             };
-            // Every sudo, tar and git call below gets this environment and nothing else, so none of them ever holds a credential.
+            // Privileged subprocesses use a clean environment.
             const SYSTEM = { PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", LANG: "C.UTF-8" };
             const user = process.env.AGENT_CHECK_USER ?? "";
             if (!/^[a-z][a-z0-9-]{0,30}$/.test(user)) fail("AGENT_CHECK_USER must be a plain user name");
@@ -194,8 +189,7 @@ jobs:
             const managerBin = `${tools}/manager-bin`, corepackHome = `${tools}/corepack`;
             const workspace = process.env.GITHUB_WORKSPACE;
 
-            // Depot writes client credentials into the runner home before the job starts.
-            // Keep the whole home private before creating the unprivileged account.
+            // Close the runner home before creating the isolated account.
             const runnerHome = process.env.HOME;
             if (!runnerHome || !path.isAbsolute(runnerHome) || path.resolve(runnerHome) === "/") fail("the runner home is invalid");
             const runnerHomeInfo = fs.lstatSync(runnerHome);
@@ -211,7 +205,6 @@ jobs:
             };
             const sudo = (args, what) => system("sudo", ["-n", ...args], what);
 
-            // The command the first step validated, only if it still has the bytes that step recorded.
             const fd = fs.openSync(path.join(process.env.RUNNER_TEMP, "agent-check-command.json"), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
             let payload;
             try {
@@ -225,41 +218,32 @@ jobs:
               fs.closeSync(fd);
             }
             if (crypto.createHash("sha256").update(payload).digest("hex") !== process.env.DIGEST) fail("the validated command changed before it ran");
-            // The stop marker of this run only (see asUser): one left by another run on the machine changes nothing here.
             const stop = `${base}.stop-${process.env.DIGEST}`;
             const { nonce, tree, argv } = JSON.parse(payload.toString("utf8"));
 
-            // The credentials to keep out: every value of eight or more characters in the environment of this step whose name looks
-            // like that of a credential (DEPOT_TOKEN, the checkout token, the runtime and OIDC request tokens). Only their names are
-            // ever printed.
+            // The probe keeps credential values outside the isolated account.
             const credentialName = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|KEY$/i;
             const credentials = Object.entries(process.env).filter(([name, value]) => credentialName.test(name) && value && value.length >= 8);
             if (!credentials.some(([name]) => name === "DEPOT_TOKEN")) fail("DEPOT_TOKEN is not in the environment of this step, so the probe cannot show that the isolated user cannot reach it");
-            // Base64 of a value inside a longer string (an HTTP basic or Docker registry login, user:value, say) depends on where
-            // the value starts within a group of three bytes. For each of the three offsets, the characters that encode the value
-            // alone (whole groups, none shared with the bytes around it) are searched, in the standard and the URL-safe alphabet.
+            // Check base64 groups at each alignment, including embedded credentials.
             const embedded = (value) => [0, 1, 2].flatMap((shift) => {
               const bytes = Buffer.concat([Buffer.alloc(shift), Buffer.from(value)]);
               const text = bytes.toString("base64").slice(shift ? 4 : 0, Math.floor(bytes.length / 3) * 4);
               return [text, text.replace(/\+/g, "-").replace(/\//g, "_")];
             });
             needles = credentials.flatMap(([name, value]) =>
-              // The whole forms come first, so a message has them replaced in full.
               [...new Set([Buffer.from(`x-access-token:${value}`).toString("base64"), Buffer.from(value).toString("base64"), value, ...embedded(value)])]
                 .map((text) => ({ name, text, bytes: Buffer.from(text) })));
             if (argv.some((arg) => needles.some((needle) => arg.includes(needle.text)))) fail("the submitted command contains a protected value");
             needles.push({ name: "command confirmation nonce", text: nonce, bytes: Buffer.from(nonce) });
-            // The probe reads large files in chunks that overlap by at least the longest form of any credential, so no value can
-            // straddle two chunks unseen, however long it is.
+            // Retain overlap so a credential cannot straddle two reads unseen.
             const OVERLAP = Math.max(4096, ...needles.map((needle) => needle.bytes.length));
             const names = [...new Set(credentials.map(([name]) => name))].sort();
 
-            // A user that exists only for this run, with no sudo rights and no groups but its own.
             if (spawnSync("id", ["-u", user], { cwd: "/", env: SYSTEM, stdio: "ignore" }).status === 0) fail(`the user ${user} already exists, so it could hold files from before this run`);
             if (fs.existsSync(base)) fail(`${base} already exists`);
             if (fs.existsSync(stop)) fail(`${stop} already exists`);
             sudo(["useradd", "--system", "--user-group", "--no-create-home", "--home-dir", home, "--shell", "/usr/sbin/nologin", user], "creating the isolated user");
-            // The step shell stops the processes of this user only once this run has created it.
             fs.writeFileSync(path.join(process.env.RUNNER_TEMP, "agent-check-user-created"), user, { flag: "wx" });
             const gid = Number(system("id", ["-g", user], "reading the isolated user").trim());
             sudo(["install", "-d", "-m", "0755", "-o", "root", "-g", "root", base, tools], "creating the tool directory");
@@ -269,7 +253,7 @@ jobs:
             sudo(["install", "-d", "-m", "0555", "-o", "root", "-g", "root", `${tools}/config`], "creating the empty user configuration directory");
             sudo(["install", "-m", "0444", "-o", "root", "-g", "root", "/dev/null", `${tools}/npmrc`], "creating the empty npm configuration");
 
-            // Toolchains are mounted read-only, so the user can run them but not change them for later steps or runs.
+            // Mount the platform toolchain read-only.
             const readOnly = (from, to) => {
               if (from !== to) sudo(["install", "-d", "-m", "0755", "-o", "root", "-g", "root", to], `creating ${to}`);
               sudo(["mount", "--bind", from, to], `mounting ${from}`);
@@ -278,7 +262,7 @@ jobs:
             readOnly(path.dirname(path.dirname(fs.realpathSync(process.execPath))), `${tools}/node`);
             const format = { 40: "sha1", 64: "sha256" }[tree.length];
 
-            // The whole environment of the isolated user: an allowlist, never inherited.
+            // Use an explicit environment for isolated subprocesses.
             const env = {
               HOME: home, USER: user, LOGNAME: user, SHELL: "/bin/sh", LANG: "C.UTF-8", GIT_OPTIONAL_LOCKS: "0", CI: "true", TMPDIR: `${home}/tmp`,
               PATH: [managerBin, `${tools}/node/bin`, SYSTEM.PATH].join(":"),
@@ -287,8 +271,7 @@ jobs:
               XDG_CONFIG_HOME: `${tools}/config`, PNPM_CONFIG_HOME: `${tools}/config`,
               GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1",
             };
-            // Every process started as the isolated user first checks for the stop marker that the step shell writes as root, next
-            // to the user directory, when the step ends: once it is there, nothing new can start as that user.
+            // The protected stop marker prevents new isolated processes during cleanup.
             const asUser = (args) => ["sudo", "-n", "-u", user, "--", "env", "-i", `--chdir=${src}`, ...Object.entries(env).map(([name, value]) => `${name}=${value}`),
               "/bin/sh", "-c", "test ! -e \"$0\" || exit 125; exec \"$@\"", stop, ...args];
             const runAsUser = (args, what) => {
@@ -296,16 +279,13 @@ jobs:
               return system(command, rest, what);
             };
 
-            // No checkout credentials persisted in the checkout this copy comes from (persist-credentials: false). Only the kinds
-            // of setting are printed: a key can hold a URL with a credential in it.
+            // Check Git credential settings without printing their names or values.
             const gitConfig = path.join(workspace, ".git", "config");
             if (!fs.lstatSync(path.join(workspace, ".git"), { throwIfNoEntry: false })?.isDirectory()) fail("the checkout has no .git directory");
             const persisted = spawnSync("git", ["config", "--file", gitConfig, "--name-only", "--get-regexp", "^(include|includeif)\\.|^credential\\.|^http\\..*extraheader$|^url\\..*\\.(push)?insteadof$"], { cwd: "/", env: SYSTEM, stdio: ["ignore", "pipe", "pipe"] });
             const kinds = (keys) => [...new Set(keys.split("\n").filter(Boolean).map((key) => key.startsWith("http.") ? "http.<url>.extraheader" : key.startsWith("url.") ? `url.<base>.${key.split(".").at(-1)}` : key.split(".")[0]))];
             if (persisted.status === 0) fail(`the checkout persisted credentials in .git/config (${kinds(persisted.stdout.toString()).join(", ")})`);
             if (persisted.status !== 1) fail(`cannot read .git/config in the checkout: ${lastLine(persisted.stderr) || `exit ${persisted.status}`}`);
-            // Nor a URL with user info in any setting, in its name or its value (a remote or push URL, also in the remote helper
-            // syntax, a proxy, a URL-scoped setting): a token can be the user name or the password.
             const settings = spawnSync("git", ["config", "--file", gitConfig, "--null", "--list"], { cwd: "/", env: SYSTEM, stdio: ["ignore", "pipe", "pipe"] });
             if (settings.status !== 0) fail(`cannot read .git/config in the checkout: ${lastLine(settings.stderr) || `exit ${settings.status}`}`);
             const userInfo = settings.stdout.toString().split("\0").filter(Boolean).map((entry) => entry.split("\n"))
@@ -313,12 +293,10 @@ jobs:
               .map(([key]) => key.split(".").length > 2 ? `${key.split(".")[0]}.<name>.${key.split(".").at(-1)}` : key);
             if (userInfo.length) fail(`the checkout persisted credentials in .git/config (${[...new Set(userInfo)].join(", ")})`);
 
-            // The checkout itself, .git included, is closed to the isolated user, which gets a copy instead.
             const checkoutGit = path.join(workspace, ".git");
             sudo(["chmod", "0700", checkoutGit], "closing .git in the checkout");
 
-            // The private copy the check runs in: the checkout as Depot patched it, without the command file and without .git.
-            // Keep the private destination mode and leave all fetched Git objects behind.
+            // Copy screened source without the command file or fetched Git objects.
             system("bash", ["-c", [
               "set -euo pipefail",
               "from=$1 user=$2 to=$3 stop=$4",
@@ -326,9 +304,7 @@ jobs:
               "  sudo -n -u \"$user\" -- env -i PATH=/usr/bin:/bin sh -c \"test ! -e \\\"\\$0\\\" || exit 125; exec tar --no-overwrite-dir -C \\\"\\$1\\\" -xf -\" \"$stop\" \"$to\"",
             ].join("\n"), "copy", workspace, user, src, stop], "copying the source");
 
-            // The copy must be exactly the screened commit: a skipped patch, a partial one or another checkout gives another tree.
-            // The tree is hashed from the bytes, modes and link targets as they are on disk, without git, so no attribute, filter
-            // or setting in the copy can change what is hashed or run anything.
+            // Hash raw file modes, bytes and link targets before Git can apply filters.
             function hashTree(root, algorithm) {
               const fs = require("node:fs");
               const crypto = require("node:crypto");
@@ -351,7 +327,6 @@ jobs:
                     throw new Error(`${file} is not a file, a directory or a symbolic link`);
                   }
                 }
-                // Git leaves out empty directories, and sorts a directory as its name followed by a slash.
                 if (!entries.length) return undefined;
                 entries.sort((a, b) => Buffer.compare(a.key, b.key));
                 return object("tree", Buffer.concat(entries.flatMap((entry) => [Buffer.from(`${entry.mode} `), entry.name, Buffer.from("\0"), entry.id])));
@@ -359,7 +334,6 @@ jobs:
               try {
                 process.stdout.write((walk(Buffer.from(root), true) ?? object("tree", Buffer.alloc(0))).toString("hex"));
               } catch (error) {
-                // One line that names the cause, which is the line the step reports.
                 process.stderr.write(`${String(error.message).replace(/\s+/g, " ")}\n`);
                 process.exit(1);
               }
@@ -367,8 +341,7 @@ jobs:
             const actual = runAsUser(["node", "-e", `(${hashTree})(...JSON.parse(process.argv[1]))`, JSON.stringify([src, format])], "hashing the source").trim();
             if (actual !== tree) fail(`the source the check would run on (tree ${actual}) is not the screened commit (tree ${tree}): the upload was not applied as sent, or another checkout replaced it`);
             console.log(`agent-check source: tree ${actual}, as screened`);
-            // Build Git metadata from the screened source alone. A synthetic root commit supports
-            // checks that use ls-files, status or HEAD without exposing unscreened history or refs.
+            // Create one private Git commit from the verified tree for checks that need Git.
             const indexed = runAsUser(["sh", "-c", [
               "set -eu",
               "export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1",
@@ -385,14 +358,10 @@ jobs:
               "g rev-parse HEAD^{tree}",
             ].join("\n"), "index-screened-source", format, tree], "building the private Git snapshot").trim();
             if (indexed !== tree) fail(`the index of the copy (tree ${indexed}) is not the screened tree (tree ${tree})`);
-            // A bind mount also prevents replacing the Git directory from its writable parent.
+            // Prevent replacement of the protected Git directory from its writable parent.
             readOnly(`${src}/.git`, `${src}/.git`);
 
-            // What the isolated user can reach, found in two parts. As root, a lister walks the whole file system (the kernel views
-            // aside) and sends every path back here, where its name is searched; regular files go on to the probe, which runs as
-            // the isolated user, in its environment, and opens each one itself, so its own permissions decide what it can read,
-            // including files in directories it can enter but not list and the read-only toolchain mounts. It sends back what it
-            // read, and this side searches that for the credential values, which never reach the isolated user.
+            // List paths as root, then have the isolated user open them with its own permissions.
             function list(roots, prune, keep) {
               const fs = require("node:fs");
               const slash = Buffer.from("/");
@@ -409,8 +378,6 @@ jobs:
                 pending = [];
                 size = 0;
               };
-              // A record: f (a regular file to read), l (a symbolic link, whose target the isolated user reads where it can reach
-              // the link) or n (any other entry, for its name), the path, then a NUL byte.
               const emit = (type, file) => {
                 pending.push(Buffer.from(type), file, Buffer.from([0]));
                 size += file.length + 2;
@@ -469,11 +436,9 @@ jobs:
                 }
               };
               const stats = { files: 0, links: 0, unreadable: 0, processes: 0 };
-              // The child reports fixed messages because an exceptional path could itself contain a credential.
+              // Report fixed errors because filesystem names can contain credentials.
               const ignoredRead = (error) => ["ENOENT", "EACCES", "EPERM"].includes(error.code);
-              // One buffer for every file: each read starts again at its beginning, and send writes a chunk out before the next.
               const buffer = Buffer.alloc(overlap + chunk);
-              // Every byte of a file, in chunks that overlap, so a value never falls between two of them.
               const scan = (file, kind, retried = false) => {
                 let fd;
                 try {
@@ -489,16 +454,14 @@ jobs:
                   while ((read = fs.readSync(fd, buffer, kept, chunk, null)) > 0) {
                     const end = kept + read;
                     send("F", file, buffer.subarray(0, end));
-                    // The last bytes of this chunk start the next one.
                     kept = Math.min(overlap, end);
                     buffer.copy(buffer, 0, end - kept, end);
                   }
                   stats.files += 1;
                 } catch (error) {
-                  // A system service can replace a path between listing and probing it.
                   const changedType = fd === undefined && (kind === "l" ? error.code === "EINVAL" : error.code === "ELOOP");
                   if (changedType && !retried) return scan(file, kind === "l" ? "f" : "l", true);
-                  // Linux namespace handles have a regular mode but cannot be read as byte streams.
+                  // Namespace handles cannot be read as byte streams.
                   const namespace = error.code === "EINVAL" && fd !== undefined &&
                     fs.statfsSync(`/proc/self/fd/${fd}`).type === 0x6e736673; // NSFS_MAGIC
                   if (error.code === "CHANGED_TYPE") throw error;
@@ -554,16 +517,13 @@ jobs:
             if (!Number.isInteger(budget) || budget < 1) fail("AGENT_CHECK_PROBE_SECONDS must be a whole number of seconds");
             const budgetMs = budget * 1000;
             const deadline = performance.now() + budgetMs;
-            // The lister runs as root, so it carries its own time limit (coreutils timeout, as root, started before the probe
-            // timer) rather than being signalled later by a saved process number.
+            // Give the privileged lister its own timeout.
             const lister = spawn("sudo", ["-n", "--", "timeout", "-k", "5", String(budget), process.execPath, "-e", `(${list})(...JSON.parse(process.argv[1]))`,
               JSON.stringify([["/", "/dev/shm"], ["/proc", "/sys", "/dev"], ["/dev/shm"]])], { cwd: "/", env: SYSTEM, stdio: ["ignore", "pipe", "inherit"] });
             const [probeCommand, ...probeArgs] = asUser(["node", "-e", `(${probe})(...JSON.parse(process.argv[1]))`, JSON.stringify([4 * 1024 * 1024, OVERLAP])]);
             const child = spawn(probeCommand, probeArgs, { cwd: "/", env: SYSTEM, stdio: ["pipe", "pipe", "inherit"] });
-            // A probe that stops early fails the step when it closes, not with a broken pipe here.
             child.stdin.on("error", () => {});
-            // Ends every process of the isolated user: kill -1 from that user reaches all of them at once (its real user id is
-            // enough), so a process that keeps forking cannot outrun it. -> whether none is left, by real or effective user id.
+            // Sweep processes by both real and effective user ID.
             const stopUser = () => {
               const left = () => ["-u", "-U"].some((flag) => spawnSync("pgrep", [flag, user], { cwd: "/", env: SYSTEM, stdio: "ignore" }).status !== 1);
               for (let attempt = 0; attempt < 20 && left(); attempt += 1) {
@@ -578,7 +538,6 @@ jobs:
             };
             const timer = setTimeout(timedOut, Math.max(0, deadline - performance.now()));
             const found = new Map();
-            // -> whether any credential turned up.
             const look = (credential, where) => {
               let hit = false;
               for (const needle of needles) {
@@ -589,8 +548,6 @@ jobs:
               return hit;
             };
             let listed = 0, listing, listerCode, records = Buffer.alloc(0);
-            // Records from the lister: every name is searched, and regular files and links go on to the probe (paused while it
-            // catches up).
             lister.stdout.on("data", (data) => {
               const all = records.length ? Buffer.concat([records, data]) : data;
               const forward = [];
@@ -604,7 +561,6 @@ jobs:
                   continue;
                 }
                 listed += 1;
-                // A path that holds a credential never reaches the isolated user, which may not be able to list its directory.
                 if (look(file, `the name ${file.toString("utf8")}`)) continue;
                 if (type === "f" || type === "l") forward.push(Buffer.from(type), file, Buffer.from([0]));
               }
@@ -619,8 +575,7 @@ jobs:
               child.stdin.end();
             });
             let access, chunks = [], buffered = 0;
-            // Frames from the probe: a type byte, the label and data lengths (32-bit big-endian), the label, the data. Chunks are
-            // joined only once a whole frame has arrived.
+            // Decode length-prefixed probe frames after receiving each complete frame.
             let needed = 9;
             child.stdout.on("data", (chunk) => {
               chunks.push(chunk);
@@ -644,7 +599,6 @@ jobs:
             });
             child.on("close", (code, signal) => {
               clearTimeout(timer);
-              // timeout exits 124 when the lister ran out of time.
               if (listerCode === "exit 124" || performance.now() >= deadline) timedOut();
               if (code !== 0 || buffered || !access) fail(`the credential probe did not finish (${signal ?? `exit ${code}`})`);
               if (listerCode !== 0) fail(`the file listing for the credential probe did not finish (${listerCode ?? "still running"})`);
@@ -666,9 +620,7 @@ jobs:
               } catch {}
               if (!Array.isArray(setup) || !setup.every((step) => Array.isArray(step) && step.length && step.every((arg) => typeof arg === "string"))) fail("AGENT_CHECK_SETUP must be a JSON array of argv arrays");
               if (!Array.isArray(outputs) || !outputs.every((entry) => typeof entry === "string" && /^(?:[\w.-]+\/)*[\w.-]+\/?$/.test(entry) && !entry.split("/").some((part) => part === "." || part === ".." || part === ".git" || part === ".npmrc"))) fail("AGENT_CHECK_OUTPUTS must list relative generated paths");
-              // The setup and the argv reach the user in a file it can read but not change (an argv can be longer than one
-              // argument may be), and the launcher reads it before the setup runs any code from the checkout.
-              // Record the raw names and object IDs outside the writable source directory.
+              // Store setup and arguments outside the writable checkout in a protected launch file.
               function recordPaths() {
                 try {
                   const { execFileSync } = require("node:child_process");
@@ -687,7 +639,6 @@ jobs:
                 const { spawnSync } = require("node:child_process");
                 const fs = require("node:fs");
                 const { setup, argv } = JSON.parse(fs.readFileSync(file, "utf8"));
-                // A command killed by a signal reports 128 + the signal number, as a shell would.
                 const status = (result) => result.status ?? (result.signal ? 128 + (require("node:os").constants.signals[result.signal] ?? 0) : 1);
                 const env = { ...process.env };
                 const runStep = (step) => {
@@ -715,7 +666,6 @@ jobs:
                       }
                       runStep([path.join(path.dirname(process.execPath), "corepack"), "install", "--global", declared]);
                       runStep([path.join(path.dirname(process.execPath), "corepack"), "enable", "--install-directory", managerBin, manager]);
-                      // Some pnpm releases initialize their platform executable on first use.
                       runStep([path.join(managerBin, manager), "--version"]);
                     }
                     return;
@@ -727,7 +677,7 @@ jobs:
                   } else if (manager) {
                     throw new Error("the declared package manager needs a supported matching lockfile");
                   }
-                  // Direct tests bypass the package scripts that prepare these artifacts.
+                  // Prepare generated artifacts required by direct tests.
                   const directTestBuilds = [
                     ["scripts/catalog-feed.test.mjs", ["npm", "run", "build", "--workspace=@subset.dev/catalog"]],
                     ["packages/usage-cli/test", ["npm", "run", "build:usage"]],
@@ -783,13 +733,10 @@ jobs:
                   for (const step of [...install, ...setup]) runStep(step);
                   return;
                 }
-                // Resolve Node and the package managers from the toolchain and its shims.
-                // Bare check tools such as vitest come from the installed packages.
                 let executable = argv[0];
                 const localBins = path.resolve("node_modules/.bin");
                 if (executable === "node") {
                   executable = process.execPath;
-                  // Node scripts can start project tools without shadowing the platform toolchain.
                   env.PATH = [env.PATH, localBins].join(path.delimiter);
                 } else if (["npm", "npx", "pnpm", "yarn", "bun", "corepack", "git"].includes(executable)) {
                   const shim = path.join(managerBin, executable);
@@ -801,7 +748,6 @@ jobs:
                   if (!executable.includes("/") && fs.existsSync(installed)) executable = installed;
                   env.PATH = [env.PATH, localBins].join(path.delimiter);
                 }
-                // Check-time dependency verification may fail, but it cannot reinstall from a script invocation.
                 const result = spawnSync(executable, argv.slice(1), { stdio: "inherit", env: {
                   ...env, npm_config_yes: "false", pnpm_config_verify_deps_before_run: "error",
                 } });
@@ -851,7 +797,7 @@ jobs:
                     const actual = crypto.createHash(algorithm).update(`blob ${content.length}\0`).update(content).digest("hex");
                     if (actual !== expected) throw new Error("dependency setup changed bytes in a screened path");
                   }
-                  // Additional configuration or a nested Git repository can change how the check discovers screened files.
+                  // Keep newly generated Git and package configuration out of the launch tree.
                   for (const directory of directories) {
                     checkDependencyBins(directory);
                     const entries = fs.readdirSync(Buffer.concat([rootPrefix, directory]), { encoding: "buffer" });
@@ -872,7 +818,6 @@ jobs:
                           directories.push(Buffer.concat([relative, Buffer.from("/")]));
                           continue;
                         }
-                        // The timer build links its staged runtime to a versioned directory in the approved output tree.
                         if (name === "packages/timer-cli/app-runtime" && info.isSymbolicLink() &&
                             fs.realpathSync(added).startsWith(root + "/packages/timer-cli/.app-runtime/")) continue;
                       }
@@ -907,10 +852,9 @@ jobs:
               runAsUser(["node", "-e", `(${verifyInstalledSource})(...process.argv.slice(1))`,
                 launchFile, src, format], "rechecking the screened paths after dependency setup");
               const [command, ...args] = launcher("check");
-              // The confirmation follows the secured setup and tracked-source verification.
+              // Confirm the exact command only after setup and source verification.
               process.stdout.write(`REMOTE_CHECK_COMMAND nonce=${nonce} tree=${actual} isolation=checked argv=${JSON.stringify(argv)}\n`, () => {
                 const result = spawnSync(command, args, { cwd: "/", env: SYSTEM, stdio: "inherit" });
-                // Nothing the check started outlives it.
                 if (!stopUser()) {
                   console.log("::error::a process of the isolated user is still running after the check");
                   process.exitCode = 1;
