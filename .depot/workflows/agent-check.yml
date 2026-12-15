@@ -769,7 +769,7 @@ jobs:
                   for (const dependency of dependencies) setup.push(["npm", "run", "build", `--workspace=${dependency}`]);
                   const shareWorker = "native/screenshot/share-worker";
                   const shareWorkerConfig = shareWorker + "/tsconfig.json";
-                  const shareWorkerTest = targets.some((target) => target.startsWith(shareWorker + "/test/"));
+                  const shareWorkerTest = targets.some((target) => target === shareWorker + "/test" || target.startsWith(shareWorker + "/test/"));
                   if (shareWorkerTest || configs.has(shareWorkerConfig)) {
                     setup.push(["npm", "ci", "--prefix", shareWorker, "--no-audit", "--no-fund"]);
                   }
