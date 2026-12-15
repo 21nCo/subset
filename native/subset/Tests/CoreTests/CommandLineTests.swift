@@ -69,12 +69,22 @@ final class CommandLineTests: XCTestCase {
 
     /// The text of each ATX heading GitHub renders (one to six `#`, then a space or tab, outside fenced code blocks).
     static func headings(_ markdown: String) -> [String] {
-        var inFence = false
+        // The open fence's character and length: only a fence of the same character, at least as long and with nothing
+        // after it, closes it.
+        var fence: (mark: Character, length: Int)?
         var found: [String] = []
         for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
             let text = line.drop { $0 == " " }
-            if line.count - text.count < 4, text.hasPrefix("```") || text.hasPrefix("~~~") { inFence.toggle(); continue }
-            guard !inFence, line.count - text.count < 4 else { continue }
+            guard line.count - text.count < 4 else { continue }
+            if let mark = text.first, mark == "`" || mark == "~" {
+                let run = text.prefix { $0 == mark }.count
+                if let open = fence {
+                    if mark == open.mark, run >= open.length, text.dropFirst(run).allSatisfy({ $0 == " " || $0 == "\t" }) { fence = nil }
+                    continue
+                }
+                if run >= 3, mark == "~" || !text.dropFirst(run).contains("`") { fence = (mark, run); continue }
+            }
+            guard fence == nil else { continue }
             let marks = text.prefix { $0 == "#" }
             guard (1...6).contains(marks.count), let next = text.dropFirst(marks.count).first, next == " " || next == "\t" else { continue }
             var title = text.dropFirst(marks.count).trimmingCharacters(in: .whitespaces)
@@ -87,6 +97,9 @@ final class CommandLineTests: XCTestCase {
     func testOnlyRenderedHeadingsCount() {
         let markdown = "# Title\n##Not a heading\n    ## Indented code\n```\n## In a fence\n```\n### Agent helper ###\n####### Too deep"
         XCTAssertEqual(Self.headings(markdown), ["Title", "Agent helper"])
+        // A shorter fence, another fence character or a fence with text after it does not close a longer one.
+        let nested = "````md\n```\n## Inside\n~~~~\n```` text\n## Still inside\n````\n## After"
+        XCTAssertEqual(Self.headings(nested), ["After"])
     }
 
     private func app(_ id: String, _ name: String, helpers: [CatalogHelper]) -> CatalogApp {
