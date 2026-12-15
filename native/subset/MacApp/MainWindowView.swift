@@ -8,8 +8,6 @@ import SwiftUI
 struct MainWindowView: View {
     @ObservedObject var model: AppListModel
     @ObservedObject var actions: AppActions
-    let commandLine: CommandLineModel
-    let helpers: HelperExamplesModel
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,7 +23,7 @@ struct MainWindowView: View {
             }
             content
             Divider()
-            CommandLineSection(model: commandLine, helpers: helpers)
+            CommandLineSection(model: model)
         }
         .frame(minWidth: 560, minHeight: 360)
         .toolbar {
