@@ -18,10 +18,11 @@ struct CommandLineSection: View {
             copyLine("Set up:", HelperExamples.setupCommand, help: "Installs the subset command with npm (needs Node.js)")
             ForEach(examples) { example in
                 HStack(spacing: 8) {
-                    copyLine("\(example.appName):", example.example, help: "subset runs the command \(example.appName) bundles once it has checked its signature")
+                    copyLine("\(example.appName):", example.example, help: "An example of the command \(example.appName) declares in the catalog")
                     Link("Agent instructions", destination: example.guide)
                         .font(.caption)
                         .help("Open the instructions for agents in the README")
+                        .accessibilityLabel("Agent instructions for subset \(example.command)")
                 }
             }
         }

@@ -58,13 +58,35 @@ final class CommandLineTests: XCTestCase {
         for guide in HelperExamples.known.values.map(\.guide) + [HelperExamples.fallbackGuide] {
             let parts = guide.split(separator: "#").map(String.init)
             let readme = try String(contentsOf: root.appendingPathComponent(parts[0]), encoding: .utf8)
-            let anchors = readme.split(separator: "\n").filter { $0.hasPrefix("#") }.map { heading in
-                heading.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces).lowercased()
+            let anchors = Self.headings(readme).map { heading in
+                heading.lowercased()
                     .filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" }
                     .replacingOccurrences(of: " ", with: "-")
             }
             XCTAssertTrue(anchors.contains(parts[1]), "\(guide) is not a heading of \(parts[0])")
         }
+    }
+
+    /// The text of each ATX heading GitHub renders (one to six `#`, then a space or tab, outside fenced code blocks).
+    static func headings(_ markdown: String) -> [String] {
+        var inFence = false
+        var found: [String] = []
+        for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+            let text = line.drop { $0 == " " }
+            if line.count - text.count < 4, text.hasPrefix("```") || text.hasPrefix("~~~") { inFence.toggle(); continue }
+            guard !inFence, line.count - text.count < 4 else { continue }
+            let marks = text.prefix { $0 == "#" }
+            guard (1...6).contains(marks.count), let next = text.dropFirst(marks.count).first, next == " " || next == "\t" else { continue }
+            var title = text.dropFirst(marks.count).trimmingCharacters(in: .whitespaces)
+            while title.hasSuffix("#") { title.removeLast() }
+            found.append(title.trimmingCharacters(in: .whitespaces))
+        }
+        return found
+    }
+
+    func testOnlyRenderedHeadingsCount() {
+        let markdown = "# Title\n##Not a heading\n    ## Indented code\n```\n## In a fence\n```\n### Agent helper ###\n####### Too deep"
+        XCTAssertEqual(Self.headings(markdown), ["Title", "Agent helper"])
     }
 
     private func app(_ id: String, _ name: String, helpers: [CatalogHelper]) -> CatalogApp {
