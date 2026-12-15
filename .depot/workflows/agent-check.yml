@@ -221,7 +221,7 @@ jobs:
             const stop = `${base}.stop-${process.env.DIGEST}`;
             const { nonce, tree, argv } = JSON.parse(payload.toString("utf8"));
 
-            // The probe keeps credential values outside the isolated account.
+            // Start the probe with credential-free arguments and environment.
             const credentialName = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|KEY$/i;
             const credentials = Object.entries(process.env).filter(([name, value]) => credentialName.test(name) && value && value.length >= 8);
             if (!credentials.some(([name]) => name === "DEPOT_TOKEN")) fail("DEPOT_TOKEN is not in the environment of this step, so the probe cannot show that the isolated user cannot reach it");
@@ -279,7 +279,7 @@ jobs:
               return system(command, rest, what);
             };
 
-            // Check Git credential settings without printing their names or values.
+            // Report generalized Git setting kinds in errors.
             const gitConfig = path.join(workspace, ".git", "config");
             if (!fs.lstatSync(path.join(workspace, ".git"), { throwIfNoEntry: false })?.isDirectory()) fail("the checkout has no .git directory");
             const persisted = spawnSync("git", ["config", "--file", gitConfig, "--name-only", "--get-regexp", "^(include|includeif)\\.|^credential\\.|^http\\..*extraheader$|^url\\..*\\.(push)?insteadof$"], { cwd: "/", env: SYSTEM, stdio: ["ignore", "pipe", "pipe"] });
