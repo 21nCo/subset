@@ -4,7 +4,8 @@ import SwiftUI
 
 /// The Subset manager: a menu bar item whose menu opens the main window. There is no Dock icon (LSUIElement in
 /// Info.plist), so the menu is how the window is opened and reopened after it is closed. The window lists the catalog's
-/// apps (SET-246), and installs, updates and moves them to the Trash (SET-247).
+/// apps (SET-246), installs, updates and moves them to the Trash (SET-247), and shows the commands the installed apps
+/// bundle (SET-248).
 @main
 struct SubsetApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
