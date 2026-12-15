@@ -33,6 +33,7 @@
   type Connection = { id: string; authUrl: string | null; state: string; error?: string | null };
 
   const embedded = new URLSearchParams(window.location.search).get('embedded') === '1';
+  const claudeUsageUrl = 'https://claude.ai/settings/usage';
   // usage.subset.dev is not deployed yet; per AGENTS.md it stays plain text until the site works.
   const USAGE_SITE_LIVE = false;
   const providers: Array<{ id: UsageProvider; title: string; detail: string }> = [
@@ -504,7 +505,7 @@
 
 <main>
   {#if embedded}
-    <UsageDashboard {status} notice={statusError ? notice : undefined} />
+    <UsageDashboard {status} {claudeUsageUrl} notice={statusError ? notice : undefined} />
   {:else}
     <div class="appbar-wrap">
     <header class="appbar">
@@ -525,7 +526,7 @@
     </header>
     </div>
     {#if page === 'usage'}
-      <UsageDashboard {status} {busy} header={false} loading={!loaded && !statusError} {redeemReset} {percentMode} {openAccount} {notice} {emptyAction} history={usageHistory} {accountHint} {accountTag} {showTrends} {pinned} {togglePin} {sortMode} {setSortMode} {setShowTrends} {showCredits} {setShowCredits} />
+      <UsageDashboard {status} {busy} header={false} loading={!loaded && !statusError} {redeemReset} {claudeUsageUrl} {percentMode} {openAccount} {notice} {emptyAction} history={usageHistory} {accountHint} {accountTag} {showTrends} {pinned} {togglePin} {sortMode} {setSortMode} {setShowTrends} {showCredits} {setShowCredits} />
     {:else}
       <section class="settings" aria-labelledby="settings-title">
         <h1 id="settings-title">Settings</h1>
@@ -850,8 +851,8 @@
   /* Reserve the scrollbar's space so switching between short and long pages does not shift the layout. */
   :global(html) { scrollbar-gutter: stable; }
   .btn.icon-only { width: 36px; padding: 0; }
-  .site-footer { max-width: 1140px; width: calc(100% - 40px); margin: 0 auto; padding: 18px 0 32px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; font-size: .82rem; color: var(--text-3); box-sizing: border-box; }
-  .site-footer a { color: var(--text-2); text-decoration: none; }
+  .site-footer { max-width: 1140px; width: calc(100% - 40px); margin: 0 auto; padding: 18px 0 32px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; font-size: .82rem; color: var(--text-2); box-sizing: border-box; }
+  .site-footer a { color: var(--text); text-decoration: underline; }
   .site-footer a:hover { color: var(--text); text-decoration: underline; }
   .site-footer a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   .site-footer .star { display: inline-flex; align-items: center; gap: 6px; }

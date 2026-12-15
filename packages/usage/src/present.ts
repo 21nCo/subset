@@ -157,11 +157,10 @@ export function summarize(status: UsageStatus, now: number): UsageSummary {
   }
   const upcoming = status.accounts.flatMap((account) => {
     const groups = windowGroups(account);
-    return account.windows.filter((window) => window.resetsAt && Date.parse(window.resetsAt) > now).map((window) => {
-      const group = groups?.find((item) => item.windows.includes(window));
-      return { accountId: account.id, key: `${account.id}\u0000${historyWindowKey(window)}`, account: accountName(account), provider: providerMeta[account.provider].name,
-        window: group ? `${group.label} · ${windowTitle(account, window)}` : windowTitle(account, window), at: window.resetsAt! };
-    });
+    return account.windows.filter((window) => window.resetsAt && Date.parse(window.resetsAt) > now).map((window) => ({
+      accountId: account.id, key: `${account.id}\u0000${historyWindowKey(window)}`, account: accountName(account), provider: providerMeta[account.provider].name,
+      window: groupedWindowTitle(account, window, groups), at: window.resetsAt!,
+    }));
   }).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(0, 3);
   return { total: status.accounts.length, attention: status.accounts.filter((account) => needsAttention(account, now)).length, nextReset, nextResets: upcoming, highest };
 }
@@ -319,6 +318,8 @@ export interface ActivityCell {
   top: Array<{ account: string; points: number }>;
 }
 
+const MICRO = 1_000_000;
+
 /**
  * Activity for the last `days` days from local history: for each day (column) and part of the
  * day (row), the sum of usage increases across the given accounts' windows.
@@ -329,24 +330,26 @@ export function activityGrid(history: UsageHistory | undefined, accounts: UsageA
   const dayStarts = Array.from({ length: days }, (_, index) => midnight(index - (days - 1)));
   const dayEnds = [...dayStarts.slice(1), midnight(1)];
   const totals = DAY_PARTS.map(() => dayStarts.map(() => new Map<string, number>()));
+  const names = new Map(accounts.map((account) => [account.id, accountName(account)]));
   for (const account of accounts) {
-    const name = accountName(account);
     for (const points of Object.values(history?.series[account.id] ?? {})) {
       for (let index = 1; index < points.length; index++) {
-        const increase = points[index][1] - points[index - 1][1];
+        // Whole millionths of a point: exact integer sums, so grouping by account cannot change a rounded total.
+        const increase = Math.round(points[index][1] * MICRO) - Math.round(points[index - 1][1] * MICRO);
         if (increase <= 0) continue;
         const time = points[index][0];
         const day = dayStarts.findIndex((start, index) => time >= start && time < dayEnds[index]);
         const hour = new Date(time).getHours();
         const part = DAY_PARTS.findIndex((item) => hour >= item.from && hour < item.to);
         if (day < 0 || part < 0) continue;
-        totals[part][day].set(name, (totals[part][day].get(name) ?? 0) + increase);
+        totals[part][day].set(account.id, (totals[part][day].get(account.id) ?? 0) + increase);
       }
     }
   }
+  const tenths = (micro: number) => Math.round(micro / (MICRO / 10)) / 10;
   const cells = totals.map((row) => row.map((byAccount) => ({
-    value: Math.round([...byAccount.values()].reduce((sum, value) => sum + value, 0) * 10) / 10,
-    top: [...byAccount].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([account, points]) => ({ account, points: Math.round(points * 10) / 10 })),
+    value: tenths([...byAccount.values()].reduce((sum, value) => sum + value, 0)),
+    top: [...byAccount].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, points]) => ({ account: names.get(id)!, points: tenths(points) })),
   })));
   return { cells, max: Math.max(0, ...cells.flat().map((cell) => cell.value)), dayStarts };
 }
@@ -376,6 +379,12 @@ export function windowGroups(account: UsageAccount): WindowGroup[] | null {
   return [...groups].sort((a, b) => (order.has(b[0]) ? 1 : 0) - (order.has(a[0]) ? 1 : 0)).map(([id, windows]) => ({ id, label: GROUP_LABELS[id] ?? `${id.charAt(0).toUpperCase()}${id.slice(1)}`, windows }));
 }
 
+export function groupedWindowTitle(account: UsageAccount, window: UsageWindow, groups: WindowGroup[] | null): string {
+  const title = windowTitle(account, window);
+  const group = groups?.find((item) => item.windows.includes(window));
+  return group ? `${group.label} · ${title}` : title;
+}
+
 export interface LimitItem { accountId: string; key: string; account: string; provider: string; window: string; used: number; resetsAt: string | null; providerId: UsageProvider }
 
 /** Windows with no quota left, and windows at 85% or more, across the given accounts. */
@@ -387,9 +396,8 @@ export function limitAlerts(accounts: UsageAccount[]): { exhausted: LimitItem[];
     for (const window of account.windows) {
       const used = usedOf(window);
       if (used === null) continue;
-      const group = groups?.find((item) => item.windows.includes(window));
       const item = { accountId: account.id, key: historyWindowKey(window), providerId: account.provider, account: accountName(account), provider: providerMeta[account.provider].name,
-        window: group ? `${group.label} · ${windowTitle(account, window)}` : windowTitle(account, window), used, resetsAt: window.resetsAt };
+        window: groupedWindowTitle(account, window, groups), used, resetsAt: window.resetsAt };
       if (used >= 100) exhausted.push(item); else if (used >= 85) low.push(item);
     }
   }

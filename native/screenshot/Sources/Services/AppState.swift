@@ -9,7 +9,9 @@ final class AppState: ObservableObject {
     let ocrService = OCRService()
     let cloudService = CloudShareService()
 
-    lazy var regionController = RegionCaptureController(screenCaptureService: captureService)
+    lazy var regionController = RegionCaptureController(screenCaptureService: captureService) { [weak self] in
+        self?.shortcutRecorder?.stop()
+    }
     lazy var scrollingService = ScrollingCaptureService(captureService: captureService)
     lazy var recordingService = ScreenRecordingService()
 
@@ -29,9 +31,7 @@ final class AppState: ObservableObject {
     @Published var uploadProgress: Double?
     /// Global shortcuts that macOS refused to register, usually because another app owns them.
     @Published var unavailableShortcuts: Set<GlobalShortcutAction> = []
-    /// True while Settings records a new shortcut; global shortcuts are unregistered meanwhile
-    /// so the keys being recorded don't trigger a capture.
-    private(set) var globalShortcutsSuspended = false
+    private weak var shortcutRecorder: ShortcutRecorder?
     /// The area being recorded, so Quick Access opens on that display when recording stops.
     private var recordingArea: CGRect?
     /// From the chosen recording area until the recording has started (or failed).
@@ -45,7 +45,7 @@ final class AppState: ObservableObject {
     /// returns the actions macOS refused.
     @discardableResult
     func registerGlobalShortcuts() -> Set<GlobalShortcutAction> {
-        globalShortcutsSuspended = false
+        shortcutRecorder = nil
         let registrations = GlobalShortcutAction.allCases.compactMap { action -> ShortcutRegistration? in
             guard let shortcut = preferences.globalShortcuts.shortcut(for: action) else { return nil }
             return ShortcutRegistration(
@@ -61,8 +61,8 @@ final class AppState: ObservableObject {
         return unavailableShortcuts
     }
 
-    func suspendGlobalShortcuts() {
-        globalShortcutsSuspended = true
+    func suspendGlobalShortcuts(for recorder: ShortcutRecorder) {
+        shortcutRecorder = recorder
         GlobalShortcutMonitor.shared.stop()
     }
 
@@ -70,6 +70,7 @@ final class AppState: ObservableObject {
         switch action {
         case .captureArea: captureArea()
         case .captureWindow: captureWindow()
+        case .captureFullscreen: captureFullscreen(fromShortcut: true)
         // Like the menu item, the shortcut stops a recording that is running.
         case .recordScreen: isRecording ? stopRecording() : startRecording()
         case .captureText: captureText()
@@ -78,7 +79,7 @@ final class AppState: ObservableObject {
     }
 
     func captureArea(action: AfterCaptureAction? = nil, allowsUpload: Bool = true) {
-        // Read the source app before the selection overlay activates Screenshot.
+        // Keep the source metadata from the start of selection.
         let source = captureService.activeApplicationMetadata()
         regionController.select(mode: .area) { [weak self] rect in
             guard let self, let rect else { return }
@@ -106,14 +107,23 @@ final class AppState: ObservableObject {
         }
     }
 
-    func captureFullscreen(action: AfterCaptureAction? = nil, preferredDirectory: URL? = nil, allowsUpload: Bool = true) {
+    func captureFullscreen(
+        action: AfterCaptureAction? = nil,
+        preferredDirectory: URL? = nil,
+        allowsUpload: Bool = true,
+        fromShortcut: Bool = false
+    ) {
+        let excludingWindowIDs = fromShortcut ? regionController.beginFullscreenCapture() : []
         let source = captureService.activeApplicationMetadata()
         // Pick the display now, so moving the pointer during the capture changes neither the
         // captured display nor where Quick Access opens.
         let screen = ScreenCaptureService.screenUnderPointer()
         let displayID = screen.flatMap(ScreenCaptureService.displayID(of:))
         Task {
-            guard let image = await captureService.captureFullscreen(displayID: displayID) else {
+            defer {
+                if fromShortcut { regionController.endFullscreenCapture() }
+            }
+            guard let image = await captureService.captureFullscreen(displayID: displayID, excludingWindowIDs: excludingWindowIDs) else {
                 showError("Screen access is required before Screenshot can capture the display.")
                 return
             }

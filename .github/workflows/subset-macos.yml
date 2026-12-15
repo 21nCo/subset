@@ -7,12 +7,20 @@ on:
     paths:
       - 'native/subset/**'
       - 'packages/catalog/feed/**'
+      # The Command Line section's drift test reads every app's helpers and the READMEs its links open.
+      - 'native/*/macos-release.json'
+      - 'native/*/README.md'
+      - 'packages/*/README.md'
       - '.github/workflows/subset-macos.yml'
   push:
     branches: [dev, main]
     paths:
       - 'native/subset/**'
       - 'packages/catalog/feed/**'
+      # The Command Line section's drift test reads every app's helpers and the READMEs its links open.
+      - 'native/*/macos-release.json'
+      - 'native/*/README.md'
+      - 'packages/*/README.md'
       - '.github/workflows/subset-macos.yml'
 
 permissions:

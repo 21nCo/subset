@@ -566,6 +566,21 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(recorded?.displayString, "⌃⌥F5")
     }
 
+    func testSelectionOverlayCannotTakeFocus() {
+        let panel = RegionCaptureController.makeOverlayPanel(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        XCTAssertFalse(panel.canBecomeKey)
+        XCTAssertFalse(panel.canBecomeMain)
+    }
+
+    func testFullscreenDefaultLeavesExistingCustomBindingInPlace() throws {
+        let fullscreen = GlobalShortcutAction.captureFullscreen.defaultShortcut
+        let saved = GlobalShortcutBindings(overrides: [.captureArea: fullscreen])
+        let decoded = try JSONDecoder().decode(GlobalShortcutBindings.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(decoded.shortcut(for: .captureArea), fullscreen)
+        XCTAssertNil(decoded.shortcut(for: .captureFullscreen))
+    }
+
     func testOverlayPanelsCoverTheirOwnScreen() throws {
         // Displays left of, above and right of a 1440×900 main display: each overlay must sit
         // exactly on its display's global frame, with the origin applied once.

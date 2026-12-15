@@ -16,7 +16,7 @@ final class ScreenCaptureService {
         hasScreenCaptureAccess || CGRequestScreenCaptureAccess()
     }
 
-    func captureFullscreen(displayID: CGDirectDisplayID? = nil) async -> NSImage? {
+    func captureFullscreen(displayID: CGDirectDisplayID? = nil, excludingWindowIDs: Set<CGWindowID> = []) async -> NSImage? {
         guard requestScreenCaptureAccess() else { return nil }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -30,7 +30,8 @@ final class ScreenCaptureService {
             configuration.width = Int(CGFloat(display.width) * scale)
             configuration.height = Int(CGFloat(display.height) * scale)
             configuration.showsCursor = AppPreferences.shared.includeCursor
-            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let excludedWindows = content.windows.filter { excludingWindowIDs.contains($0.windowID) }
+            let filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
             return NSImage(cgImage: image, size: .zero)
         } catch {

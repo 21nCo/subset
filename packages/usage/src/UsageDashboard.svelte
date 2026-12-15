@@ -2,6 +2,7 @@
   import { onMount, tick, type Snippet } from 'svelte';
   import ArrowClockwiseIcon from 'phosphor-svelte/lib/ArrowClockwiseIcon';
   import ArrowRightIcon from 'phosphor-svelte/lib/ArrowRightIcon';
+  import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon';
   import ArrowsOutSimpleIcon from 'phosphor-svelte/lib/ArrowsOutSimpleIcon';
   import ClockIcon from 'phosphor-svelte/lib/ClockIcon';
   import ClockCountdownIcon from 'phosphor-svelte/lib/ClockCountdownIcon';
@@ -21,7 +22,7 @@
   import { createUsageStatus, usageFreshness, type UsageAccount, type UsageProvider, type UsageStatus, type UsageWindow } from './index.js';
   import {
     accountBadge, accountName, accountService, activityGrid, agoText, DAY_PARTS, limitAlerts, windowGroups, type LimitItem, compactDuration, displayPercent, planName, providerMeta, resetDetails, spanLabel, summarize,
-    paceText, sortAccounts, usedTone, windowPace, windowResetText, windowTitle, type PercentMode, type SortMode,
+    groupedWindowTitle, paceText, sortAccounts, usedTone, windowPace, windowResetText, windowTitle, type PercentMode, type SortMode,
     clipSeries, DEFAULT_TREND_RANGE, TREND_RANGES, trendRange, trendReady, trendSpanText, type TrendRange, type TrendRangeId,
   } from './present.js';
 
@@ -57,6 +58,8 @@
     loading?: boolean;
     /** Redeems a banked reset for an account; resolves to a message for the user. */
     redeemReset?: (accountId: string) => Promise<string>;
+    /** Claude usage settings URL, supplied by hosts that can open external links. */
+    claudeUsageUrl?: string;
     /** Pinned account IDs, shown under the Pinned filter. */
     pinned?: string[];
     togglePin?: (accountId: string) => void;
@@ -70,7 +73,7 @@
 
   let {
     status, busy = false, refresh, header = true, percentMode = 'used', openAccount, manageAccounts, toolbar, notice, emptyAction, history, accountHint,
-    accountTag, showTrends = true, loading = false, redeemReset, pinned = [], togglePin, sortMode = 'default', setSortMode,
+    accountTag, showTrends = true, loading = false, redeemReset, claudeUsageUrl, pinned = [], togglePin, sortMode = 'default', setSortMode,
     setShowTrends, showCredits = true, setShowCredits,
   }: Props = $props();
 
@@ -157,7 +160,7 @@
   function jumpTo(accountId: string) {
     alertDialog?.close();
     const card = document.getElementById(`card-${accountId}`);
-    card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
     card?.classList.add('flash');
     setTimeout(() => card?.classList.remove('flash'), 1600);
   }
@@ -365,7 +368,7 @@
               <strong>{dayLong(activity.dayStarts[hovered.day])} · {DAY_PARTS[hovered.part].label} ({hourLabel(DAY_PARTS[hovered.part].from)}–{hourLabel(DAY_PARTS[hovered.part].to)})</strong>
               {#if cell.value > 0}
                 <span>{cell.value} points of usage added across {cell.top.length === 1 ? '1 account' : `${cell.top.length}${cell.top.length === 3 ? '+' : ''} accounts`}</span>
-                {#each cell.top as item (item.account)}<span class="hm-row"><em>{item.account}</em>+{item.points}</span>{/each}
+                {#each cell.top as item}<span class="hm-row"><em>{item.account}</em>+{item.points}</span>{/each}
               {:else}<span>No recorded usage</span>{/if}
             </span>
           {:else if activity.max === 0}
@@ -566,6 +569,9 @@
                 {#if account.resetCredits}
                   <button type="button" class="reset" onclick={() => showResets(account)}>{account.resetCredits.availableCount} banked reset{account.resetCredits.availableCount === 1 ? '' : 's'}</button>
                 {/if}
+                {#if claudeUsageUrl && account.provider === 'claude-code'}
+                  <a class="reset" href={claudeUsageUrl} target="_blank" rel="noopener noreferrer">Limit resets on claude.ai (browser sign-in) <ArrowSquareOutIcon size={12} weight="bold" aria-hidden="true" /></a>
+                {/if}
               </span>
               <time class:stale datetime={account.observedAt ?? undefined} title={account.observedAt ? `Refreshed ${exactTime(account.observedAt)} (${agoText(account.observedAt, now)}${stale ? ', older than 5 minutes' : ''})` : 'Not refreshed yet'}>
                 <ClockCountdownIcon size={13} weight="bold" />{stamp(account.observedAt)}
@@ -582,6 +588,7 @@
   <dialog bind:this={resetDialog} class="resets" aria-labelledby="reset-title" onclose={() => { resetFocus = null; confirmReset = false; resetMessage = ''; }}
     onclick={(event) => { if (event.target === resetDialog) resetDialog?.close(); }}>
     {#if resetAccount}
+      {@const groups = resetAccount.provider === 'antigravity' ? windowGroups(resetAccount) : null}
       <div class="sheet">
         <header>
           <ProviderIcon provider={resetAccount.provider} size={34} />
@@ -595,7 +602,7 @@
           {@const details = resetDetails(window, now)}
           {@const pace = windowPace(window, now)}
           <section class="reset-window" class:focus={resetFocus?.key === historyWindowKey(window)}>
-            <h3>{windowTitle(resetAccount, window)}</h3>
+            <h3>{groupedWindowTitle(resetAccount, window, groups)}</h3>
             <dl>
               <div><dt>Resets</dt><dd>{exactTime(details.resetsAt)}{details.remainingMs !== null ? ` · ${details.remainingMs > 0 ? `in ${compactDuration(details.remainingMs)}` : 'due'}` : ''}</dd></div>
               <div><dt>Window started</dt><dd>{details.windowStart ? exactTime(details.windowStart) : 'Unavailable'}</dd></div>
@@ -739,7 +746,7 @@
   ul { list-style: none; }
   button { font: inherit; color: inherit; cursor: pointer; }
   button:disabled { cursor: progress; opacity: .65; }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 6px 0 18px; border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 10px; }
@@ -803,6 +810,7 @@
   .pace { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); }
   .pace.tone-bad { color: var(--bad); }
   .reset { border: 0; background: none; padding: 0; color: var(--text-3); font-size: .78rem; text-decoration: underline dotted; text-underline-offset: 3px; }
+  a.reset { color: var(--text-2); }
   .reset:hover { color: var(--text); }
   .trend-block { display: grid; gap: 2px; }
   .trend-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -851,7 +859,7 @@
   .empty { text-align: center; padding: 64px 24px; margin-top: 20px; border: 1px dashed var(--line-strong); border-radius: var(--radius); display: grid; justify-items: center; gap: 12px; }
   .empty h2 { font-size: 1.3rem; font-weight: 600; }
   .empty p { color: var(--text-2); max-width: 440px; line-height: 1.5; }
-  .footnote { margin-top: 24px; font-size: .78rem; color: var(--text-3); line-height: 1.5; }
+  .footnote { margin-top: 24px; font-size: .78rem; color: var(--text-2); line-height: 1.5; }
 
   .resets { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 24px 64px rgb(0 0 0 / .22); }
   .trend-dialog { width: min(880px, calc(100vw - 24px)); }
