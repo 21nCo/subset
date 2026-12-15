@@ -40,3 +40,8 @@ jobs:
             [["npm","ci","--no-audit","--no-fund"],["npm","run","build"],["npm","ci","--prefix","native/screenshot/share-worker","--no-audit","--no-fund"],["node","native/screenshot/share-worker/node_modules/typescript/bin/tsc","--project","native/screenshot/share-worker/tsconfig.json","--noEmit","false","--outDir","native/screenshot/share-worker/.test-build"]]
           CHECKOUT_TOKEN: ${{ github.token }}
         run: exec bash "$SHARED_SCRIPT" run
+      - name: Require an automatic remote-check command
+        if: steps.exact.outputs.present != 'true'
+        run: |
+          echo "::error::this workflow requires an automatic remote-check command; select Depot through the runner configuration"
+          exit 1
