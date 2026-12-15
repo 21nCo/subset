@@ -67,14 +67,24 @@ final class CommandLineTests: XCTestCase {
         }
     }
 
-    /// The text of each ATX heading GitHub renders (one to six `#`, then a space or tab, outside fenced code blocks).
+    /// The text of each ATX heading GitHub renders (one to six `#`, then a space or tab), outside fenced code blocks and
+    /// HTML comments. Other forms (setext headings, HTML headings or anchors) are not used by the linked READMEs.
     static func headings(_ markdown: String) -> [String] {
         // The open fence's character and length: only a fence of the same character, at least as long and with nothing
         // after it, closes it.
         var fence: (mark: Character, length: Int)?
+        var inComment = false
         var found: [String] = []
         for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
             let text = line.drop { $0 == " " }
+            if inComment {
+                if line.contains("-->") { inComment = false }
+                continue
+            }
+            if fence == nil, line.count - text.count < 4, text.hasPrefix("<!--") {
+                inComment = !text.dropFirst(4).contains("-->")
+                continue
+            }
             guard line.count - text.count < 4 else { continue }
             if let mark = text.first, mark == "`" || mark == "~" {
                 let run = text.prefix { $0 == mark }.count
@@ -100,6 +110,8 @@ final class CommandLineTests: XCTestCase {
         // A shorter fence, another fence character or a fence with text after it does not close a longer one.
         let nested = "````md\n```\n## Inside\n~~~~\n```` text\n## Still inside\n````\n## After"
         XCTAssertEqual(Self.headings(nested), ["After"])
+        let commented = "<!--\n## Commented out\n-->\n<!-- ## One line -->\n## Shown"
+        XCTAssertEqual(Self.headings(commented), ["Shown"])
     }
 
     private func app(_ id: String, _ name: String, helpers: [CatalogHelper]) -> CatalogApp {
