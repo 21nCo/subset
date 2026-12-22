@@ -44,6 +44,7 @@ reviews:
       - '**/*.spec.tsx'
       - '**/*.spec.js'
       - '**/*.spec.mjs'
+      - '**/test_*.py'
       # Folders that hold only tests and their helpers
       - '**/test/**'
       - '**/Tests/**'
