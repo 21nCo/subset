@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 import XCTest
 // Mac only: the BreaksMacTests bundle compiles the Mac app's sources directly and hosts its real views off screen.
@@ -19,6 +20,9 @@ extension RemindersSettingsTab: DynamicProperty {}
 extension HardStopEditor: DynamicProperty {}
 
 private final class Counter { var count = 0 }
+
+@Observable
+private final class Observed { var value = 0 }
 
 /// Shows a view and counts how often SwiftUI evaluates its body.
 private struct Counted<Content: View & DynamicProperty>: View {
@@ -161,7 +165,12 @@ final class SettingsMemoryTests: XCTestCase {
         let controller = makeController()
         hostPopUpViews(controller)
         tick(controller, times: 500)
+        // One registration of the test's own shows that heap's report is read correctly.
+        let unobserved = try liveRegistrations()
+        let observed = Observed()
+        withObservationTracking { _ = observed.value } onChange: {}
         let before = try liveRegistrations()
+        XCTAssertGreaterThan(before, unobserved)
         tick(controller, times: 10_000)
         XCTAssertLessThanOrEqual(try liveRegistrations() - before, 10)
     }
@@ -363,6 +372,8 @@ final class SettingsMemoryTests: XCTestCase {
         once.repeatKind = .once
         once.date = clock
         (once.hour, once.minute, once.lengthMinutes) = (12, 10, 15)
+        // Already not valid, so Save stays disabled and only the message about the passed time changes the editor.
+        once.warningMinutes = [HardStop.warningRange.upperBound + 1]
         let views = [
             ("row", host(ScheduleSettingsTab(), controller)),
             ("editor note", host(HardStopEditor(draft: HardStopDraft(lunch, now: clock, calendar: controller.calendar)), controller)),
