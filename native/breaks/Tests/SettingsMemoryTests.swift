@@ -1,0 +1,364 @@
+import AppKit
+import SwiftUI
+import XCTest
+// Mac only: the BreaksMacTests bundle compiles the Mac app's sources directly and hosts its real views off screen.
+
+/// Keeps values in memory, so no test reads or writes the app's settings.
+private final class MemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func data(forKey key: String) -> Data? { values[key] as? Data }
+    override func string(forKey key: String) -> String? { values[key] as? String }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func removeObject(forKey key: String) { values[key] = nil }
+}
+
+// As dynamic properties, the real views can sit inside `Counted`, which then observes exactly what they observe.
+extension GeneralSettingsTab: DynamicProperty {}
+extension RemindersSettingsTab: DynamicProperty {}
+extension HardStopEditor: DynamicProperty {}
+
+private final class Counter { var count = 0 }
+
+/// Shows a view and counts how often SwiftUI evaluates its body.
+private struct Counted<Content: View & DynamicProperty>: View {
+    let counter: Counter
+    var content: Content
+
+    var body: some View {
+        counter.count += 1
+        return content.body
+    }
+}
+
+@MainActor
+final class SettingsMemoryTests: XCTestCase {
+    private var windows: [NSWindow] = []
+    private var clock = Date.now
+
+    override func tearDown() async throws {
+        windows.forEach { $0.orderOut(nil) }
+        windows.removeAll()
+    }
+
+    // MARK: - Helpers
+
+    /// A controller whose timer is not running and whose schedule starts nothing by itself.
+    private func makeController(
+        _ change: (inout BreakSettings) -> Void = { _ in },
+        snapshot changeSnapshot: (inout EngineSnapshot) -> Void = { _ in }
+    ) -> MacBreakController {
+        var settings = BreakSettings()
+        settings.officeHours.isEnabled = false
+        settings.plannedBreaks = []
+        settings.workInterval = 24 * 3600
+        settings.wellness.blinkEnabled = false
+        settings.wellness.postureEnabled = false
+        settings.smartPause = SmartPauseSettings(meetingsAndCalls: false, mediaPlayback: false, deepFocusApps: false, games: false)
+        settings.desktop.idle.isEnabled = false
+        change(&settings)
+        let repository = BreakRepository(defaults: MemoryDefaults())
+        var snapshot = EngineSnapshot(phase: .focusing, focusStartedAt: clock, nextBreakAt: clock.addingTimeInterval(settings.workInterval))
+        changeSnapshot(&snapshot)
+        repository.save(settings: settings, snapshot: snapshot, records: [])
+        return MacBreakController(repository: repository)
+    }
+
+    @discardableResult
+    private func host(_ view: some View, _ controller: MacBreakController) -> NSView {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 560, height: 1300), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let hosting = NSHostingView(rootView: view.environmentObject(controller).environmentObject(controller.settingsModel))
+        window.contentView = hosting
+        window.orderBack(nil)
+        windows.append(window)
+        settle()
+        return hosting
+    }
+
+    private func turnRunLoop() {
+        autoreleasepool {
+            windows.forEach { $0.contentView?.layoutSubtreeIfNeeded() }
+            _ = RunLoop.main.run(mode: .default, before: .distantPast)
+        }
+    }
+
+    private func settle() {
+        for _ in 0..<20 { turnRunLoop() }
+    }
+
+    private func tick(_ controller: MacBreakController, times: Int = 1) {
+        for _ in 0..<times {
+            autoreleasepool {
+                clock.addTimeInterval(1)
+                controller.tick(at: clock)
+            }
+            turnRunLoop()
+        }
+    }
+
+    private func heapBytes() -> Int {
+        var statistics = malloc_statistics_t()
+        malloc_zone_statistics(nil, &statistics)
+        return Int(statistics.size_in_use)
+    }
+
+    /// The live Observation registrations of this process, counted by `/usr/bin/heap`.
+    private func liveRegistrations() throws -> Int {
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("breaks-heap-\(UUID().uuidString).txt")
+        XCTAssertTrue(FileManager.default.createFile(atPath: output.path, contents: nil))
+        defer { try? FileManager.default.removeItem(at: output) }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/heap")
+        process.arguments = ["\(ProcessInfo.processInfo.processIdentifier)"]
+        process.standardOutput = try FileHandle(forWritingTo: output)
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        let lines = try String(contentsOf: output, encoding: .utf8).split(separator: "\n")
+        XCTAssertTrue(lines.contains { $0.hasPrefix("All zones:") }, "heap did not read this process")
+        return lines.filter { $0.contains("ObservationTracking.State>") }
+            .compactMap { $0.split(separator: " ").first.flatMap { Int($0) } }
+            .reduce(0, +)
+    }
+
+    private func hostPopUpViews(_ controller: MacBreakController) {
+        host(GeneralSettingsTab(), controller)
+        host(RemindersSettingsTab(), controller)
+        host(HardStopEditor(draft: .new(now: clock)), controller)
+    }
+
+    // MARK: - Views with pop-up pickers
+
+    func testTicksDoNotRedrawViewsWithPopUpPickers() {
+        assertNotRedrawnByTicks(GeneralSettingsTab(), "General")
+        assertNotRedrawnByTicks(RemindersSettingsTab(), "Reminders")
+        assertNotRedrawnByTicks(HardStopEditor(draft: .new(now: clock)), "Hard-stop editor")
+    }
+
+    private func assertNotRedrawnByTicks(_ view: some View & DynamicProperty, _ name: String) {
+        let controller = makeController()
+        let counter = Counter()
+        host(Counted(counter: counter, content: view), controller)
+        XCTAssertGreaterThan(counter.count, 0, "\(name) was not drawn")
+
+        counter.count = 0
+        tick(controller, times: 100)
+        XCTAssertEqual(counter.count, 0, "\(name) was redrawn by the clock")
+
+        controller.settings.snoozesAllowedPerDay += 1
+        settle()
+        XCTAssertGreaterThan(counter.count, 0, "\(name) was not redrawn by a settings change")
+    }
+
+    func testObservationRegistrationsStayConstant() throws {
+        let controller = makeController()
+        hostPopUpViews(controller)
+        tick(controller, times: 500)
+        let before = try liveRegistrations()
+        tick(controller, times: 10_000)
+        XCTAssertLessThanOrEqual(try liveRegistrations() - before, 10)
+    }
+
+    func testMemoryStaysFlatOverALongRun() {
+        let controller = makeController()
+        hostPopUpViews(controller)
+        tick(controller, times: 1_000)
+        let before = heapBytes()
+        tick(controller, times: 20_000)
+        XCTAssertLessThan(heapBytes() - before, 5_000_000)
+    }
+
+    // MARK: - What still updates
+
+    private func image(_ view: NSView) -> Data? {
+        settle()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return bitmap.tiffRepresentation
+    }
+
+    /// The values of the controls, for a switch, whose slide an off-screen picture does not capture.
+    private func controlValues(_ view: NSView) -> [Double] {
+        ((view as? NSControl).map { [$0.doubleValue] } ?? []) + view.subviews.flatMap(controlValues)
+    }
+
+    /// Moves the clock on by `interval` in one tick.
+    private func advance(_ controller: MacBreakController, by interval: TimeInterval) {
+        clock.addTimeInterval(interval)
+        controller.tick(at: clock)
+    }
+
+    func testSettingsModelPublishesOnlyChangedValues() {
+        let calendar = Calendar.current
+        let expiring = HardStop(name: "Once", hour: 9, minute: 0, end: .after(60), repeats: .weekdays([1]), duringCalls: .startAnyway)
+        let controller = makeController { $0.hardStops = [expiring] }
+        let model = controller.settingsModel
+        var published = 0
+        let subscription = model.objectWillChange.sink { published += 1 }
+        defer { subscription.cancel() }
+
+        func assertPublishes(_ name: String, _ change: () -> Void) {
+            published = 0
+            change()
+            XCTAssertGreaterThan(published, 0, name)
+            XCTAssertEqual(model.settings, controller.settings, name)
+        }
+
+        tick(controller, times: 100)
+        XCTAssertEqual(published, 0)
+
+        assertPublishes("A change made in the views") { model.settings.workInterval = 1_800 }
+        XCTAssertEqual(controller.settings.workInterval, 1_800)
+        assertPublishes("A value brought back into range") { model.settings.workInterval = 1 }
+        XCTAssertEqual(model.settings.workInterval, 60)
+        model.settings.workInterval = 24 * 3600
+        assertPublishes("Turning a hard stop off") { controller.setHardStop(id: expiring.id, isEnabled: false) }
+        assertPublishes("Deleting a hard stop") { controller.deleteHardStop(id: expiring.id) }
+        assertPublishes("Saving a hard stop") {
+            var draft = HardStopDraft.new(now: clock)
+            draft.name = "New"
+            XCTAssertEqual(controller.saveHardStop(draft.stop(calendar: calendar), isNew: true), [])
+        }
+        published = 0
+        tick(controller, times: 10)
+        XCTAssertEqual(published, 0)
+
+        let timeZone = ProcessInfo.processInfo.environment["TZ"]
+        defer {
+            if let timeZone { setenv("TZ", timeZone, 1) } else { unsetenv("TZ") }
+            NSTimeZone.resetSystemTimeZone()
+        }
+        setenv("TZ", TimeZone.current.identifier == "Pacific/Auckland" ? "Asia/Tokyo" : "Pacific/Auckland", 1)
+        NSTimeZone.resetSystemTimeZone()
+        assertPublishes("A new time zone, which moves the time pickers") { tick(controller) }
+    }
+
+    func testSettingsChangesShowAtOnce() {
+        typealias Change = (name: String, apply: (inout BreakSettings) -> Void)
+        let tabs: [(view: AnyView, changes: [Change])] = [
+            (AnyView(GeneralSettingsTab()), [
+                ("work interval", { $0.workInterval = 3600 }),
+                ("short break", { $0.shortBreakDuration = 90 }),
+                ("long breaks", { $0.longBreakEnabled = true }),
+                ("long break", { $0.longBreakDuration = 1_200 }),
+                ("long break frequency", { $0.longBreakFrequency = 7 }),
+                ("discipline", { $0.discipline = $0.discipline == .hardcore ? .casual : .hardcore }),
+                ("snoozes", { $0.snoozesAllowedPerDay += 4 }),
+                ("early end", { $0.allowEarlyEnd.toggle() }),
+                ("background", { $0.desktop.overlayStyle = OverlayStyle.allCases.first { [old = $0.desktop.overlayStyle] in $0 != old }! }),
+                ("sound", { $0.customization.soundName = "Forest tone" }),
+                ("volume", { $0.customization.soundVolume = $0.customization.soundVolume > 0.5 ? 0.1 : 0.9 }),
+                ("menu bar countdown", { $0.desktop.showsMenuBarCountdown.toggle() })
+            ]),
+            (AnyView(RemindersSettingsTab()), [
+                ("lead time", { $0.reminder.headsUpLeadTime = 285 }),
+                ("position", { $0.reminder.position = ReminderPosition.allCases.first { [old = $0.reminder.position] in $0 != old }! }),
+                ("heads-up", { $0.reminder.headsUpEnabled.toggle() }),
+                ("blink", { $0.wellness.blinkEnabled.toggle() }),
+                ("posture", { $0.wellness.postureEnabled.toggle() }),
+                ("larger reminders", { $0.wellness.largePresentation.toggle() }),
+                ("message", { $0.customization.messages[0] = "Another message" })
+            ]),
+            (AnyView(SmartPauseSettingsTab()), [
+                ("grace period", { $0.smartPause.gracePeriod = 570 }),
+                ("pause apps", { $0.desktop.pauseApps.append(PauseApp(bundleID: "com.example.app", name: "Example")) })
+            ]),
+            (AnyView(ScheduleSettingsTab()), [
+                ("hard stop", { $0.hardStops.append(HardStop(name: "Lunch", hour: 12, minute: 30)) }),
+                ("hard stop name", { $0.hardStops[0].name = "Dinner" }),
+                ("office hours", { $0.officeHours.isEnabled = true }),
+                ("office hours start", { $0.officeHours.startHour = 5 })
+            ])
+        ]
+        for (view, changes) in tabs {
+            let controller = makeController { $0.longBreakEnabled = false }
+            let hosted = host(view, controller)
+            for change in changes {
+                let shown = (image(hosted), controlValues(hosted))
+                change.apply(&controller.settings)
+                let next = (image(hosted), controlValues(hosted))
+                XCTAssertTrue(next != shown, "The \(change.name) did not show")
+            }
+        }
+    }
+
+    func testClockTextStillFollowsTheClock() {
+        // A break: the menu bar, and the values the overlay's countdown and progress show.
+        let breaking = makeController { $0.desktop.showsMenuBarCountdown = true } snapshot: {
+            $0.phase = .breaking
+            $0.activeKind = .short
+            $0.breakStartedAt = self.clock
+            $0.breakEndsAt = self.clock.addingTimeInterval(600)
+        }
+        tick(breaking)
+        let label = host(MenuBarLabel(), breaking)
+        var published = 0
+        let subscription = breaking.objectWillChange.sink { published += 1 }
+        defer { subscription.cancel() }
+        for _ in 0..<3 {
+            let shown = (image(label), breaking.menuBarText, breaking.breakRemaining, breaking.breakProgress)
+            published = 0
+            tick(breaking)
+            XCTAssertGreaterThan(published, 0)
+            XCTAssertNotEqual(image(label), shown.0)
+            XCTAssertNotEqual(breaking.menuBarText, shown.1)
+            XCTAssertEqual(breaking.breakRemaining, shown.2 - 1, accuracy: 0.001)
+            XCTAssertGreaterThan(breaking.breakProgress, shown.3)
+        }
+
+        // Before a break: the heads-up notice each second, and Stats each minute.
+        let focusing = makeController()
+        tick(focusing)
+        let notice = host(HeadsUpNoticeView(), focusing)
+        let stats = host(StatsSettingsTab(), focusing)
+        let shown = (image(notice), image(stats), focusing.stats.focusTime)
+        tick(focusing)
+        XCTAssertNotEqual(image(notice), shown.0)
+        tick(focusing, times: 60)
+        XCTAssertGreaterThan(focusing.stats.focusTime, shown.2)
+        XCTAssertNotEqual(image(stats), shown.1)
+    }
+
+    func testHardStopTextStillFollowsTheClock() {
+        clock = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: clock)!
+        let calendar = Calendar.current
+        let today = calendar.dateComponents([.year, .month, .day], from: clock)
+        let lunch = HardStop(name: "Lunch", hour: 11, minute: 30, end: .after(3600), repeats: .weekdays(Set(1...7)), warningMinutes: [],
+                             escapeHatch: .extend(minutes: 15, times: 3), duringCalls: .startAnyway)
+        // The stop is hidden by an extension, so its overlay is not shown.
+        let controller = makeController {
+            $0.hardStops = [lunch]
+            $0.customization.soundName = "None"
+        } snapshot: {
+            $0.activeHardStop = ActiveHardStop(
+                id: lunch.id, name: lunch.name, occurrence: self.clock.addingTimeInterval(-1_800),
+                occurrenceKey: HardStop.Occurrence.key(year: today.year!, month: today.month!, day: today.day!, hour: 11, minute: 30),
+                startedAt: self.clock.addingTimeInterval(-1_800), endsAt: self.clock.addingTimeInterval(1_800),
+                escapeHatch: lunch.escapeHatch, extensionsUsed: 1, extendedUntil: self.clock.addingTimeInterval(1_200)
+            )
+        }
+        tick(controller)
+        XCTAssertNotNil(controller.runningHardStop(containing: lunch.id))
+        var once = HardStopDraft.new(now: clock)
+        once.repeatKind = .once
+        once.date = clock
+        (once.hour, once.minute, once.lengthMinutes) = (12, 10, 15)
+        let views = [
+            ("row", host(ScheduleSettingsTab(), controller)),
+            ("editor note", host(HardStopEditor(draft: HardStopDraft(lunch, now: clock, calendar: controller.calendar)), controller)),
+            ("editor error", host(HardStopEditor(draft: once), controller))
+        ]
+        let shown = views.map { image($0.1) }
+        tick(controller)
+        XCTAssertEqual(views.map { image($0.1) }, shown)
+
+        // Lunch ends, and the time of the new stop passes.
+        advance(controller, by: 3_600)
+        XCTAssertNil(controller.runningHardStop(containing: lunch.id))
+        for (view, before) in zip(views, shown) {
+            XCTAssertNotEqual(image(view.1), before, "The \(view.0) did not follow the clock")
+        }
+    }
+}

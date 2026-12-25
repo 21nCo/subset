@@ -2,17 +2,52 @@ import AppKit
 import Combine
 import ServiceManagement
 
+/// What the settings views and the hard-stop editor observe instead of `MacBreakController`, which publishes on every
+/// tick. This publishes only when a value those views show changes, so the clock does not redraw them. See "Views and
+/// the clock" in the README.
+@MainActor
+final class MacSettingsModel: ObservableObject {
+    /// The time zone and locale the time pickers and day names are shown in.
+    struct Region: Equatable {
+        var timeZone = TimeZone.current
+        var locale = Locale.current
+    }
+
+    /// For operations and for the clock at the moment of an action. Reading it does not observe it.
+    unowned let controller: MacBreakController
+    @Published private var current: BreakSettings
+    @Published private var region = Region()
+    @Published fileprivate(set) var launchAtLoginStatus: SMAppService.Status = SMAppService.mainApp.status
+    @Published fileprivate(set) var launchAtLoginError: String?
+
+    fileprivate init(controller: MacBreakController) {
+        self.controller = controller
+        current = controller.settings
+    }
+
+    var settings: BreakSettings {
+        get { current }
+        set { controller.settings = newValue }
+    }
+
+    /// Called after every change to the scheduler, so also on every tick.
+    fileprivate func update(settings: BreakSettings, region: Region = Region()) {
+        if current != settings { current = settings }
+        if self.region != region { self.region = region }
+    }
+}
+
 /// Runs the shared `BreakScheduler` on macOS and performs its effects: the menu bar status, the heads-up
 /// notice, the full-screen overlay on every display, blink and posture nudges, and sounds. Hard stops use the
 /// same notice and overlay, with content from `HardStopPresentation`.
 @MainActor
 final class MacBreakController: ObservableObject {
-    @Published private var core: BreakScheduler
+    @Published private var core: BreakScheduler {
+        didSet { settingsModel.update(settings: core.settings) }
+    }
     @Published private(set) var now = Date()
     @Published private(set) var lastReading = ActivitySignals.Reading(idleSeconds: 0, signals: [], frontmostAppName: nil)
     @Published private(set) var activeMessage: String
-    @Published private(set) var launchAtLoginStatus: SMAppService.Status = SMAppService.mainApp.status
-    @Published private(set) var launchAtLoginError: String?
     /// The hard-stop notices waiting for the panel; the first is shown. Empty when the panel is closed or shows the
     /// regular heads-up.
     @Published private(set) var hardStopNotices = HardStopNoticeQueue()
@@ -22,6 +57,7 @@ final class MacBreakController: ObservableObject {
     /// changes as the sleep notification arrives, before any hold deadline can run after the wake.
     @Published private(set) var sleeps = 0
 
+    private(set) lazy var settingsModel = MacSettingsModel(controller: self)
     private let repository: BreakRepository
     private let signals = ActivitySignals()
     private let sounds = BreakSoundCoordinator()
@@ -291,15 +327,15 @@ final class MacBreakController: ObservableObject {
             } else {
                 try SMAppService.mainApp.unregister()
             }
-            launchAtLoginError = nil
+            settingsModel.launchAtLoginError = nil
         } catch {
-            launchAtLoginError = error.localizedDescription
+            settingsModel.launchAtLoginError = error.localizedDescription
         }
         refreshLaunchAtLogin()
     }
 
     func refreshLaunchAtLogin() {
-        launchAtLoginStatus = SMAppService.mainApp.status
+        settingsModel.launchAtLoginStatus = SMAppService.mainApp.status
     }
 
     // MARK: - Tick and effects
@@ -313,8 +349,9 @@ final class MacBreakController: ObservableObject {
         sleptAt = nil
     }
 
-    private func tick(awayAtLeast away: TimeInterval = 0) {
-        now = .now
+    /// Runs one step of the clock. The timer uses the current time; tests pass their own.
+    func tick(at date: Date = .now, awayAtLeast away: TimeInterval = 0) {
+        now = date
         // Idle time is cheap and read every tick; device and power-assertion signals every few seconds.
         var reading = lastReading
         let readsSignals = now.timeIntervalSince(lastSignalReadAt) >= 3

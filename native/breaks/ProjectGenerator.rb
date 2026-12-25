@@ -155,7 +155,7 @@ shared_files["BreakActivityCoordinator.swift"] = [app_target]
 shared_files["NotificationCoordinator.swift"] = [app_target]
 shared_files["ScreenTimeCoordinator.swift"] = [app_target]
 shared_files["ShortcutAutomationCoordinator.swift"] = [app_target]
-shared_files["BreakSoundCoordinator.swift"] = [app_target, mac_target]
+shared_files["BreakSoundCoordinator.swift"] = [app_target, mac_target, mac_tests_target]
 shared_files["BreakEngine.swift"] = [app_target]
 
 shared_files.each do |name, targets|
@@ -183,14 +183,19 @@ add_sources(widget_group, widget_target, %w[BreakReminderWidgetBundle.swift Brea
   reference = tests_group.new_file(name)
   [tests_target, mac_tests_target].each { |target| target.add_file_references([reference]) }
 end
-add_sources(mac_group, mac_target, %w[
+# The hostless Mac test bundle compiles the app's sources too, so it can host the real settings views off screen.
+%w[
   BreaksMacApp.swift
   MacBreakController.swift
   ActivitySignals.swift
   BreakOverlay.swift
   FloatingPanels.swift
   MacSettingsView.swift
-])
+].each do |name|
+  reference = mac_group.new_file(name)
+  [mac_target, mac_tests_target].each { |target| target.add_file_references([reference]) }
+end
+mac_tests_target.add_file_references([tests_group.new_file("SettingsMemoryTests.swift")])
 # The Mac's hard-stop presentation is pure Foundation, so the hostless Mac test bundle compiles and tests it.
 hard_stop_presentation = mac_group.new_file("HardStopPresentation.swift")
 [mac_target, mac_tests_target].each { |target| target.add_file_references([hard_stop_presentation]) }
