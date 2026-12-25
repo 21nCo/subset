@@ -63,7 +63,10 @@ final class SettingsMemoryTests: XCTestCase {
         var snapshot = EngineSnapshot(phase: .focusing, focusStartedAt: clock, nextBreakAt: clock.addingTimeInterval(settings.workInterval))
         changeSnapshot(&snapshot)
         repository.save(settings: settings, snapshot: snapshot, records: [])
-        return MacBreakController(repository: repository)
+        let controller = MacBreakController(repository: repository)
+        // Moves the controller from the real time to the test's clock.
+        controller.tick(at: clock)
+        return controller
     }
 
     @discardableResult
