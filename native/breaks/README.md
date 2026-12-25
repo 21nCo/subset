@@ -36,7 +36,7 @@ The two platforms share the operations and the data model. They do not share vie
 
 `MacBreakController` publishes on every tick of its 1-second timer, so a view that observes it is redrawn every second. Never put a pop-up `Picker` in such a view: on macOS 27, each redraw of a pop-up picker leaves an Observation registration behind that is never freed, and memory grows for as long as the app runs, also after the window is closed.
 
-- Settings views and the hard-stop editor observe `MacSettingsModel`, which publishes only when a value they show changes (the settings, the login item status and error, and the time zone or locale).
+- Settings views and the hard-stop editor observe `MacSettingsModel`, which publishes only when a value they show changes (the settings, the login item status and error, and the time zone, locale, or day).
 - Text that needs the clock goes into a small child view that observes `MacBreakController` and contains no pop-up `Picker`, such as `FieldError` or `HardStopProgressNote`.
 - The break overlay, the notices, the menu, and Stats follow the clock, so they have no pop-up `Picker`.
 

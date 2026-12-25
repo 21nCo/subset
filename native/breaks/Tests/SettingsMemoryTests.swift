@@ -56,6 +56,7 @@ final class SettingsMemoryTests: XCTestCase {
         settings.wellness.postureEnabled = false
         settings.smartPause = SmartPauseSettings(meetingsAndCalls: false, mediaPlayback: false, deepFocusApps: false, games: false)
         settings.desktop.idle.isEnabled = false
+        settings.customization.soundName = "None"
         change(&settings)
         let repository = BreakRepository(defaults: MemoryDefaults())
         var snapshot = EngineSnapshot(phase: .focusing, focusStartedAt: clock, nextBreakAt: clock.addingTimeInterval(settings.workInterval))
@@ -192,8 +193,10 @@ final class SettingsMemoryTests: XCTestCase {
 
     func testSettingsModelPublishesOnlyChangedValues() {
         let calendar = Calendar.current
-        let expiring = HardStop(name: "Once", hour: 9, minute: 0, end: .after(60), repeats: .weekdays([1]), duringCalls: .startAnyway)
-        let controller = makeController { $0.hardStops = [expiring] }
+        // No enabled stop meets a tick, so none starts or warns, whatever the time of day.
+        var stop = HardStop(name: "Lunch", hour: 12, minute: 30)
+        stop.isEnabled = false
+        let controller = makeController { $0.hardStops = [stop] }
         let model = controller.settingsModel
         var published = 0
         let subscription = model.objectWillChange.sink { published += 1 }
@@ -214,11 +217,12 @@ final class SettingsMemoryTests: XCTestCase {
         assertPublishes("A value brought back into range") { model.settings.workInterval = 1 }
         XCTAssertEqual(model.settings.workInterval, 60)
         model.settings.workInterval = 24 * 3600
-        assertPublishes("Turning a hard stop off") { controller.setHardStop(id: expiring.id, isEnabled: false) }
-        assertPublishes("Deleting a hard stop") { controller.deleteHardStop(id: expiring.id) }
+        assertPublishes("Turning a hard stop on") { controller.setHardStop(id: stop.id, isEnabled: true) }
+        assertPublishes("Deleting a hard stop") { controller.deleteHardStop(id: stop.id) }
         assertPublishes("Saving a hard stop") {
             var draft = HardStopDraft.new(now: clock)
             draft.name = "New"
+            draft.isEnabled = false
             XCTAssertEqual(controller.saveHardStop(draft.stop(calendar: calendar), isNew: true), [])
         }
         published = 0
@@ -330,7 +334,6 @@ final class SettingsMemoryTests: XCTestCase {
         // The stop is hidden by an extension, so its overlay is not shown.
         let controller = makeController {
             $0.hardStops = [lunch]
-            $0.customization.soundName = "None"
         } snapshot: {
             $0.activeHardStop = ActiveHardStop(
                 id: lunch.id, name: lunch.name, occurrence: self.clock.addingTimeInterval(-1_800),

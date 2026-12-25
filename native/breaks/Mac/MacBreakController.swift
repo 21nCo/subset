@@ -7,10 +7,12 @@ import ServiceManagement
 /// the clock" in the README.
 @MainActor
 final class MacSettingsModel: ObservableObject {
-    /// The time zone and locale the time pickers and day names are shown in.
+    /// What the time pickers and day names depend on besides the settings. The pickers show a time on the current day,
+    /// whose clock change can move it.
     struct Region: Equatable {
         var timeZone = TimeZone.current
         var locale = Locale.current
+        var day = Calendar.current.startOfDay(for: .now)
     }
 
     /// For operations and for the clock at the moment of an action. Reading it does not observe it.
@@ -43,9 +45,14 @@ final class MacSettingsModel: ObservableObject {
 @MainActor
 final class MacBreakController: ObservableObject {
     @Published private var core: BreakScheduler {
-        didSet { settingsModel.update(settings: core.settings) }
+        didSet {
+            draftErrors = nil
+            settingsModel.update(settings: core.settings)
+        }
     }
-    @Published private(set) var now = Date()
+    @Published private(set) var now = Date() {
+        didSet { draftErrors = nil }
+    }
     @Published private(set) var lastReading = ActivitySignals.Reading(idleSeconds: 0, signals: [], frontmostAppName: nil)
     @Published private(set) var activeMessage: String
     /// The hard-stop notices waiting for the panel; the first is shown. Empty when the panel is closed or shows the
@@ -58,6 +65,8 @@ final class MacBreakController: ObservableObject {
     @Published private(set) var sleeps = 0
 
     private(set) lazy var settingsModel = MacSettingsModel(controller: self)
+    /// The last draft the editor validated and its errors, until the clock or the scheduler changes.
+    private var draftErrors: (draft: HardStopDraft, errors: [HardStopFieldError])?
     private let repository: BreakRepository
     private let signals = ActivitySignals()
     private let sounds = BreakSoundCoordinator()
@@ -269,6 +278,15 @@ final class MacBreakController: ObservableObject {
     /// The errors saving `stop` now would give; nothing changes.
     func hardStopErrors(saving stop: HardStop, isNew: Bool) -> [HardStopFieldError] {
         core.hardStopErrors(saving: stop, isNew: isNew, now: now)
+    }
+
+    /// The errors saving the editor's draft now would give. Each field's messages and the Save button ask for them, so
+    /// the draft is validated once for all of them.
+    func hardStopErrors(saving draft: HardStopDraft) -> [HardStopFieldError] {
+        if let draftErrors, draftErrors.draft == draft { return draftErrors.errors }
+        let errors = hardStopErrors(saving: draft.stop(calendar: calendar), isNew: draft.isNew)
+        draftErrors = (draft, errors)
+        return errors
     }
 
     /// Saves a new or edited hard stop on the clock `hardStopErrors` uses, unless it has errors, which it returns. A stop

@@ -514,13 +514,6 @@ struct HardStopEditor: View {
     }
 }
 
-private extension MacBreakController {
-    /// The errors saving the draft at this moment would give; the settings do not change.
-    func hardStopErrors(saving draft: HardStopDraft) -> [HardStopFieldError] {
-        hardStopErrors(saving: draft.stop(calendar: calendar), isNew: draft.isNew)
-    }
-}
-
 /// The validation messages for one field of the hard-stop editor. Follows the clock, which some errors depend on.
 private struct FieldError: View {
     @EnvironmentObject private var controller: MacBreakController
