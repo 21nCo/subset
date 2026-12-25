@@ -12,19 +12,22 @@ final class MacSettingsModel: ObservableObject {
     struct Region: Equatable {
         var timeZone = TimeZone.current
         var locale = Locale.current
-        var day = Calendar.current.startOfDay(for: .now)
+        var day: Date
+
+        init(now: Date) { day = Calendar.current.startOfDay(for: now) }
     }
 
     /// For operations and for the clock at the moment of an action. Reading it does not observe it.
     unowned let controller: MacBreakController
     @Published private var current: BreakSettings
-    @Published private var region = Region()
+    @Published private var region: Region
     @Published fileprivate(set) var launchAtLoginStatus: SMAppService.Status = SMAppService.mainApp.status
     @Published fileprivate(set) var launchAtLoginError: String?
 
     fileprivate init(controller: MacBreakController) {
         self.controller = controller
         current = controller.settings
+        region = Region(now: controller.now)
     }
 
     var settings: BreakSettings {
@@ -33,8 +36,9 @@ final class MacSettingsModel: ObservableObject {
     }
 
     /// Called after every change to the scheduler, so also on every tick.
-    fileprivate func update(settings: BreakSettings, region: Region = Region()) {
+    fileprivate func update(settings: BreakSettings, now: Date) {
         if current != settings { current = settings }
+        let region = Region(now: now)
         if self.region != region { self.region = region }
     }
 }
@@ -47,7 +51,7 @@ final class MacBreakController: ObservableObject {
     @Published private var core: BreakScheduler {
         didSet {
             draftErrors = nil
-            settingsModel.update(settings: core.settings)
+            settingsModel.update(settings: core.settings, now: now)
         }
     }
     @Published private(set) var now = Date() {

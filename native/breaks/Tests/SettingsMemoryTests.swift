@@ -34,7 +34,8 @@ private struct Counted<Content: View & DynamicProperty>: View {
 @MainActor
 final class SettingsMemoryTests: XCTestCase {
     private var windows: [NSWindow] = []
-    private var clock = Date.now
+    /// Noon, so no short run of ticks crosses midnight, whatever the time of day.
+    private var clock = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now)!
 
     override func tearDown() async throws {
         windows.forEach { $0.orderOut(nil) }
@@ -239,6 +240,18 @@ final class SettingsMemoryTests: XCTestCase {
         assertPublishes("A new time zone, which moves the time pickers") { tick(controller) }
     }
 
+    func testSettingsModelPublishesOnANewDay() {
+        let controller = makeController()
+        tick(controller)
+        var published = 0
+        let subscription = controller.settingsModel.objectWillChange.sink { published += 1 }
+        defer { subscription.cancel() }
+        advance(controller, by: 11 * 3600)
+        XCTAssertEqual(published, 0)
+        advance(controller, by: 2 * 3600)
+        XCTAssertEqual(published, 1)
+    }
+
     func testSettingsChangesShowAtOnce() {
         typealias Change = (name: String, apply: (inout BreakSettings) -> Void)
         let tabs: [(view: AnyView, changes: [Change])] = [
@@ -326,7 +339,6 @@ final class SettingsMemoryTests: XCTestCase {
     }
 
     func testHardStopTextStillFollowsTheClock() {
-        clock = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: clock)!
         let calendar = Calendar.current
         let today = calendar.dateComponents([.year, .month, .day], from: clock)
         let lunch = HardStop(name: "Lunch", hour: 11, minute: 30, end: .after(3600), repeats: .weekdays(Set(1...7)), warningMinutes: [],
