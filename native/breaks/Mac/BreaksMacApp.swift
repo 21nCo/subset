@@ -18,6 +18,7 @@ struct BreaksMacApp: App {
         Settings {
             MacSettingsView()
                 .environmentObject(appDelegate.controller)
+                .environmentObject(appDelegate.controller.settingsModel)
         }
     }
 }
