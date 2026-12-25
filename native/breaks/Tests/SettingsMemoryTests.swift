@@ -169,7 +169,7 @@ final class SettingsMemoryTests: XCTestCase {
         let unobserved = try liveRegistrations()
         let observed = Observed()
         withObservationTracking { _ = observed.value } onChange: {}
-        let before = try liveRegistrations()
+        let before = try withExtendedLifetime(observed) { try liveRegistrations() }
         XCTAssertGreaterThan(before, unobserved)
         tick(controller, times: 10_000)
         XCTAssertLessThanOrEqual(try liveRegistrations() - before, 10)
