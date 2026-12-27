@@ -1,0 +1,205 @@
+// SET-337: `serve` opens on https://subset-usage.localhost through DevFn. A fake @devfn/proxy/attach stands in for
+// DevFn, so no test starts its proxy, asks for anything or changes this computer.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const hostDirectory = fileURLToPath(new URL('..', import.meta.url));
+const NAME = 'subset-usage.localhost';
+
+// The fake answers as FAKE_DEVFN says and appends each call to FAKE_DEVFN_LOG.
+const FAKE = `
+import { appendFileSync } from 'node:fs';
+const mode = process.env.FAKE_DEVFN;
+const log = (call, options) => appendFileSync(process.env.FAKE_DEVFN_LOG, JSON.stringify({ call, ...options }) + '\\n');
+export async function ensurePlainNames({ signal, ...options }) {
+  log('ensurePlainNames', options);
+  return mode === 'declined' ? { ready: false, reason: 'Plain names are turned off.' } : { ready: true };
+}
+export async function attach({ signal, ...options }) {
+  log('attach', options);
+  const release = async () => log('release');
+  if (mode === 'throws') throw new Error('the proxy broke\\nwith a second line');
+  if (mode === 'pending') {
+    process.stdout.write('attaching\\n');
+    const alive = setInterval(() => {}, 1000);
+    await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+    clearInterval(alive);
+    log('cancelled');
+    throw new Error('cancelled');
+  }
+  const own = 'http://${NAME}:' + options.port;
+  if (!options.plainNames.ready) return { url: own, urls: [own], fallback: true, reason: options.plainNames.reason, release };
+  if (mode === 'held') return { url: own, urls: [own], fallback: true, reason: '${NAME} is not available: ${NAME} is held by attach process pid 4242.', release };
+  const direct = 'https://${NAME}:8443';
+  if (mode === 'no-443') return { url: direct, urls: [direct], reason: "Port 443 does not reach DevFn's proxy.", release };
+  return { url: 'https://${NAME}', urls: ['https://${NAME}', direct], release };
+}
+`;
+const hooks = (fake) => `export async function resolve(specifier, context, next) {
+  if (specifier !== '@devfn/proxy/attach') return next(specifier, context);
+  if (process.env.FAKE_DEVFN === 'missing') throw Object.assign(new Error("Cannot find package '@devfn/proxy'"), { code: 'ERR_MODULE_NOT_FOUND' });
+  return { url: ${JSON.stringify(fake)}, shortCircuit: true };
+}`;
+
+async function sandbox(t, mode) {
+  const root = await mkdtemp(join(tmpdir(), 'subset-usage-plain-name-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const web = join(root, 'web');
+  const home = join(root, 'home');
+  await Promise.all([mkdir(web), mkdir(home)]);
+  await writeFile(join(web, 'index.html'), '<!doctype html><title>Usage</title>');
+  await writeFile(join(root, 'fake.mjs'), FAKE);
+  await writeFile(join(root, 'hooks.mjs'), hooks(pathToFileURL(join(root, 'fake.mjs')).href));
+  await writeFile(join(root, 'preload.mjs'), `import { register } from 'node:module';
+register(${JSON.stringify(pathToFileURL(join(root, 'hooks.mjs')).href)});
+if (process.env.FAKE_TTY) process.stdout.isTTY = true;
+`);
+  const log = join(root, 'devfn.log');
+  await writeFile(log, '');
+  const env = { ...process.env, HOME: home, FAKE_DEVFN: mode, FAKE_DEVFN_LOG: log, SUBSET_USAGE_DATA_DIR: join(root, 'data'), SUBSET_USAGE_PROFILES_FILE: join(root, 'profiles.json'), SUBSET_USAGE_WEB_DIR: web, CLAUDE_CONFIG_DIR: join(root, 'claude') };
+  // The real package is used without a mode; nothing of this computer's DevFn may reach it.
+  for (const key of Object.keys(env)) if (/^(?:DEVFN_|XDG_|SUBSET_USAGE_PORT$|SUBSET_COMMAND$)/.test(key)) delete env[key];
+  const args = mode ? ['--import', pathToFileURL(join(root, 'preload.mjs')).href, 'src/server.mjs'] : ['src/server.mjs'];
+  return { env, home, args, calls: async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line)) };
+}
+
+async function freePort() {
+  const socket = createServer().listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const { port } = socket.address();
+  await new Promise((resolve) => socket.close(resolve));
+  return port;
+}
+
+/** Runs `serve --no-open` until it prints `until`; `stop` ends it and gives its exit code. */
+async function serve(t, mode, { until = 'Press Ctrl-C to stop.', extra = {} } = {}) {
+  const box = await sandbox(t, mode);
+  const port = await freePort();
+  const child = spawn(process.execPath, [...box.args, 'serve', '--no-open', '--port', String(port)], { cwd: hostDirectory, env: { ...box.env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = once(child, 'close');
+  t.after(async () => { child.kill('SIGKILL'); await closed; });
+  const output = { stdout: '', stderr: '' };
+  child.stderr.on('data', (data) => { output.stderr += data; });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`serve did not print ${until}: ${JSON.stringify(output)}`)), 15000);
+    child.stdout.on('data', (data) => { output.stdout += data; if (output.stdout.includes(until)) { clearTimeout(timer); resolve(); } });
+    child.once('close', () => { clearTimeout(timer); reject(new Error(`serve ended early: ${JSON.stringify(output)}`)); });
+  });
+  const ask = (path, { host = `127.0.0.1:${port}`, origin, method = 'GET', body } = {}) => new Promise((resolve, reject) => {
+    const request = httpRequest({ host: '127.0.0.1', port, path, method, headers: { Host: host, 'X-Subset-Request': '1', ...(origin ? { Origin: origin } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) } }, (response) => {
+      response.resume();
+      response.on('end', () => resolve(response));
+    });
+    request.on('error', reject);
+    request.end(body);
+  });
+  return { ...box, port, output, ask, status: async (...args) => (await ask(...args)).statusCode, stop: async (signal = 'SIGTERM') => { child.kill(signal); return (await closed)[0]; } };
+}
+
+test('serve prints the address without a port, passes DevFn its port and releases the name when stopped', async (t) => {
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    const run = await serve(t, 'plain');
+    assert.equal(run.output.stdout, `Subset usage listening on https://${NAME}\nPress Ctrl-C to stop.\n`);
+    const started = [{ call: 'ensurePlainNames', app: 'subset-usage', interactive: false }, { call: 'attach', name: 'subset-usage', port: run.port, plainNames: { ready: true } }];
+    assert.deepEqual(await run.calls(), started);
+    assert.equal(await run.stop(signal), 0);
+    assert.deepEqual(await run.calls(), [...started, { call: 'release' }]);
+  }
+});
+
+test('serve lets DevFn ask only when stdout is a terminal', async (t) => {
+  const run = await serve(t, 'plain', { extra: { FAKE_TTY: '1' } });
+  assert.equal((await run.calls())[0].interactive, true);
+});
+
+test('serve prints the address DevFn falls back to with its reason', async (t) => {
+  const cases = {
+    declined: (port) => `http://${NAME}:${port}\nPlain names are turned off.`,
+    held: (port) => `http://${NAME}:${port}\n${NAME} is not available: ${NAME} is held by attach process pid 4242.`,
+    'no-443': () => `https://${NAME}:8443\nPort 443 does not reach DevFn's proxy.`,
+  };
+  for (const [mode, expected] of Object.entries(cases)) {
+    const run = await serve(t, mode);
+    assert.equal(run.output.stdout, `Subset usage listening on ${expected(run.port)}\nPress Ctrl-C to stop.\n`);
+    const { host, origin } = new URL(expected(run.port).split('\n')[0]);
+    assert.equal(await run.status('/', { host }), 200);
+    assert.equal(await run.status('/api/preferences', { host, origin }), 200);
+    assert.equal(await run.stop(), 0);
+  }
+});
+
+test('serve uses 127.0.0.1 when DevFn throws or is not there', async (t) => {
+  for (const [mode, message] of [['throws', 'the proxy broke'], ['missing', "Cannot find package '@devfn/proxy'"]]) {
+    const run = await serve(t, mode);
+    assert.equal(run.output.stdout, `Subset usage listening on http://127.0.0.1:${run.port}\nhttps://${NAME} is not available: ${message}\nPress Ctrl-C to stop.\n`);
+    assert.equal(await run.status('/'), 200);
+    assert.equal(await run.stop(), 0);
+  }
+});
+
+test('each accepted host goes with its own origin, and every other host is refused', async (t) => {
+  const run = await serve(t, 'plain');
+  const { port } = run;
+  const other = port === 65535 ? port - 1 : port + 1;
+  const pairs = [
+    [`127.0.0.1:${port}`, `http://127.0.0.1:${port}`],
+    [`localhost:${port}`, `http://localhost:${port}`],
+    [NAME, `https://${NAME}`],
+    [`${NAME}:8443`, `https://${NAME}:8443`],
+    [`${NAME}:${port}`, `http://${NAME}:${port}`],
+  ];
+  const rename = (host, origin) => run.status('/api/preferences', { host, origin, method: 'PUT', body: '{"localCredentials":false}' });
+  const foreign = ['http://evil.example', `https://evil.localhost`, `http://${NAME}`, `https://${NAME}:${port}`, `http://${NAME}:8443`, `http://${NAME}:${other}`, 'null'];
+  for (const [host, own] of pairs) {
+    assert.equal(await run.status('/', { host }), 200, host);
+    assert.equal(await run.status('/api/preferences', { host, origin: own }), 200, host);
+    assert.equal(await rename(host, own), 200, host);
+    assert.equal(await rename(host, undefined), 403, `${host} without an origin`);
+    // An accepted origin of another address does not count either.
+    for (const origin of [...foreign, ...pairs.map(([, item]) => item).filter((item) => item !== own)]) {
+      assert.equal(await run.status('/', { host, origin }), 403, `${host} from ${origin}`);
+      assert.equal(await rename(host, origin), 403, `change on ${host} from ${origin}`);
+    }
+  }
+  for (const host of ['evil.localhost', `evil.localhost:${port}`, 'localhost', '127.0.0.1', `localhost:${other}`, `${NAME}:${other}`, `a.${NAME}`, `${NAME}.evil.example`]) {
+    assert.equal(await run.status('/', { host }), 403, host);
+    assert.equal(await run.status('/', { host, origin: `http://${host}` }), 403, host);
+    assert.equal(await run.status('/', { host, origin: `https://${host}` }), 403, host);
+  }
+  const policy = (await run.ask('/', { host: NAME })).headers['content-security-policy'];
+  assert.equal(policy.split('; ').at(-1), `frame-ancestors 'self' http://127.0.0.1:* http://localhost:* https://${NAME}`);
+});
+
+test('stopping serve while DevFn is still attaching cancels the attach and prints no address', async (t) => {
+  const run = await serve(t, 'pending', { until: 'attaching' });
+  assert.equal(await run.status('/'), 200);
+  assert.equal(await run.stop('SIGINT'), 0);
+  assert.equal((await run.calls()).at(-1).call, 'cancelled');
+  assert.equal(run.output.stdout, 'attaching\n');
+});
+
+test('status and collect attach no name', async (t) => {
+  const box = await sandbox(t, 'plain');
+  const run = (...args) => spawnSync(process.execPath, [...box.args, ...args], { cwd: hostDirectory, env: box.env, input: '{}', encoding: 'utf8', timeout: 15000 });
+  assert.ok(Array.isArray(JSON.parse(run('status').stdout).accounts));
+  assert.match(run('collect', '--account', 'none').stderr, /^Could not collect this account quota snapshot/);
+  assert.deepEqual(await box.calls(), []);
+});
+
+test('the published DevFn package asks nothing and changes nothing without a terminal', async (t) => {
+  const run = await serve(t, undefined);
+  const [first, reason] = run.output.stdout.split('\n');
+  assert.equal(first, `Subset usage listening on http://${NAME}:${run.port}`);
+  assert.match(reason, /^Plain names are not /);
+  assert.equal(run.output.stderr, '');
+  assert.equal(await run.stop(), 0);
+  assert.deepEqual(await readdir(run.home), []);
+});

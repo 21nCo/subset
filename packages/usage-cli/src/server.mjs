@@ -372,6 +372,21 @@ function json(response, code, value) {
   response.writeHead(code).end(JSON.stringify(value));
 }
 
+/**
+ * Asks DevFn for https://subset-usage.localhost in front of the dashboard's port. DevFn returns the address to use and,
+ * when it has a port, why. Without DevFn (this file copied out of its package) or when it fails, the address is the
+ * dashboard's own. DevFn asks its one-time setup question only in a terminal.
+ */
+async function attachPlainName(port, signal) {
+  try {
+    const { attach, ensurePlainNames } = await import('@devfn/proxy/attach');
+    const plainNames = await ensurePlainNames({ app: 'subset-usage', interactive: process.stdout.isTTY === true, signal });
+    return await attach({ name: 'subset-usage', port, plainNames, signal });
+  } catch (error) {
+    return { url: `http://127.0.0.1:${port}`, reason: `https://subset-usage.localhost is not available: ${String(error?.message ?? error).split('\n')[0]}` };
+  }
+}
+
 const publicErrors = new Set([
   'Expected a JSON request.', 'Request is too large.', 'Invalid JSON request.',
   'The current Codex home is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
@@ -474,11 +489,14 @@ if (flag('--help') || flag('-h')) {
   catch { process.stderr.write(`The dashboard files were not found in ${web}. Build the web app first.\n`); process.exit(1); }
   await writeCollectorShim().catch(() => process.stderr.write('Could not write the collector shim; installed status lines may not collect.\n'));
   const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+  // Every accepted Host with the one Origin that belongs to it; filled once the port is known.
+  const origins = new Map();
   const server = createServer(async (request, response) => {
     const host = request.headers.host;
-    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) { response.writeHead(403).end(); return; }
+    const ownOrigin = origins.get(host);
+    if (!ownOrigin) { response.writeHead(403).end(); return; }
     const origin = request.headers.origin;
-    if (origin && origin !== `http://${host}`) { response.writeHead(403).end(); return; }
+    if (origin && origin !== ownOrigin) { response.writeHead(403).end(); return; }
     const path = new URL(request.url ?? '/', `http://${host}`).pathname;
     // API calls need the dashboard's own header, which a cross-site page cannot send without a
     // CORS preflight this server never approves; browsers that report the request site are checked too.
@@ -487,7 +505,7 @@ if (flag('--help') || flag('-h')) {
     }
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' http://127.0.0.1:* http://localhost:*");
+    response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' http://127.0.0.1:* http://localhost:* https://subset-usage.localhost");
     try {
       if (path === '/api/status' && request.method === 'GET') {
         const current = await status();
@@ -518,7 +536,7 @@ if (flag('--help') || flag('-h')) {
         json(response, 200, { profiles }); return;
       }
       if (path.startsWith('/api/')) {
-        if (request.method !== 'GET' && request.headers.origin !== `http://${host}`) { response.writeHead(403).end(); return; }
+        if (request.method !== 'GET' && origin !== ownOrigin) { response.writeHead(403).end(); return; }
         if (path === '/api/profiles' && request.method === 'POST') {
           const body = await readJson(request);
           json(response, 201, await accounts.addProvider(body)); return;
@@ -591,24 +609,30 @@ if (flag('--help') || flag('-h')) {
     }
     port++;
   }
-  const url = `http://127.0.0.1:${port}`;
-  process.stdout.write(`Subset usage listening on ${url}\nPress Ctrl-C to stop.\n`);
-  if (!flag('--no-open') && !process.env.SUBSET_USAGE_NO_OPEN) {
+  for (const host of ['127.0.0.1', 'localhost', 'subset-usage.localhost']) origins.set(`${host}:${port}`, `http://${host}:${port}`);
+  origins.set('subset-usage.localhost', 'https://subset-usage.localhost');
+  // DevFn may ask its one-time question or wait for its proxy, so stopping has to work from here on.
+  const stop = new AbortController();
+  const named = attachPlainName(port, stop.signal);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
+    if (stop.signal.aborted) process.exit(1);
+    stop.abort();
+    // Browser keep-alive connections would otherwise hold the process open after Ctrl-C.
+    server.close();
+    server.closeAllConnections();
+    setTimeout(() => process.exit(1), 5000).unref();
+    void Promise.allSettled([accounts.close(), named.then((name) => name.release?.())]).finally(() => process.exit(0));
+  });
+  const { url, urls = [], reason } = await named;
+  // The name on DevFn's own port, which a browser sends as part of Host and Origin.
+  for (const { host, origin } of urls.map((item) => new URL(item))) origins.set(host, origin);
+  if (!stop.signal.aborted) process.stdout.write(`Subset usage listening on ${url}\n${reason ? `${reason}\n` : ''}Press Ctrl-C to stop.\n`);
+  if (!stop.signal.aborted && !flag('--no-open') && !process.env.SUBSET_USAGE_NO_OPEN) {
     const [opener, openerArgs] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
     const child = spawn(opener, openerArgs, { stdio: 'ignore', detached: true });
     child.on('error', () => {});
     child.unref();
   }
-  let stopping = false;
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
-    if (stopping) process.exit(1);
-    stopping = true;
-    // Browser keep-alive connections would otherwise hold the process open after Ctrl-C.
-    server.close();
-    server.closeAllConnections();
-    setTimeout(() => process.exit(1), 5000).unref();
-    void accounts.close().finally(() => process.exit(0));
-  });
 } else {
   process.stderr.write(usage);
   process.exitCode = 2;
