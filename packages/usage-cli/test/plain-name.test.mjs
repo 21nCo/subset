@@ -27,6 +27,12 @@ export async function attach({ signal, ...options }) {
   log('attach', options);
   const release = async () => log('release');
   if (mode === 'throws') throw new Error('the proxy broke\\nwith a second line');
+  if (mode === 'stuck') {
+    // As DevFn while its proxy starts: the abort does not end it, and the name is attached after all.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    log('attached');
+    return { url: 'https://${NAME}', urls: ['https://${NAME}'], release };
+  }
   if (mode === 'pending') {
     process.stdout.write('attaching\\n');
     const alive = setInterval(() => {}, 1000);
@@ -61,13 +67,17 @@ async function sandbox(t, mode) {
   await writeFile(join(root, 'preload.mjs'), `import { register } from 'node:module';
 register(${JSON.stringify(pathToFileURL(join(root, 'hooks.mjs')).href)});
 if (process.env.FAKE_TTY) process.stdout.isTTY = true;
+if (process.env.FAKE_LIMIT) {
+  const { timeout } = AbortSignal;
+  AbortSignal.timeout = () => timeout.call(AbortSignal, Number(process.env.FAKE_LIMIT));
+}
 `);
   const log = join(root, 'devfn.log');
   await writeFile(log, '');
   const env = { ...process.env, HOME: home, FAKE_DEVFN: mode, FAKE_DEVFN_LOG: log, SUBSET_USAGE_DATA_DIR: join(root, 'data'), SUBSET_USAGE_PROFILES_FILE: join(root, 'profiles.json'), SUBSET_USAGE_WEB_DIR: web, CLAUDE_CONFIG_DIR: join(root, 'claude') };
   // The real package is used without a mode; nothing of this computer's DevFn may reach it.
   for (const key of Object.keys(env)) if (/^(?:DEVFN_|XDG_|SUBSET_USAGE_PORT$|SUBSET_COMMAND$)/.test(key)) delete env[key];
-  env.XDG_DATA_HOME = home;
+  env.XDG_DATA_HOME = env.XDG_STATE_HOME = home;
   const args = mode ? ['--import', pathToFileURL(join(root, 'preload.mjs')).href, 'src/server.mjs'] : ['src/server.mjs'];
   return { env, home, args, calls: async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line)) };
 }
@@ -176,7 +186,8 @@ test('each accepted host goes with its own origin, and every other host is refus
     assert.equal(await run.status('/', { host, origin: `https://${host}` }), 403, host);
   }
   const policy = (await run.ask('/', { host: NAME })).headers['content-security-policy'];
-  assert.equal(policy.split('; ').at(-1), `frame-ancestors 'self' http://127.0.0.1:* http://localhost:* https://${NAME}`);
+  // 'self' covers the name while this server has it; another holder of the name may not frame the dashboard.
+  assert.equal(policy.split('; ').at(-1), "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*");
 });
 
 test('stopping serve while DevFn is still attaching cancels the attach and prints no address', async (t) => {
@@ -185,6 +196,18 @@ test('stopping serve while DevFn is still attaching cancels the attach and print
   assert.equal(await run.stop('SIGINT'), 0);
   assert.equal((await run.calls()).at(-1).call, 'cancelled');
   assert.equal(run.output.stdout, 'attaching\n');
+});
+
+test('serve gives up on a DevFn that does not answer, and still releases a name attached late', async (t) => {
+  for (const mode of ['pending', 'stuck']) {
+    const run = await serve(t, mode, { extra: { FAKE_LIMIT: '200' } });
+    const printed = `Subset usage listening on http://127.0.0.1:${run.port}\nhttps://${NAME} is not available: `;
+    assert.ok(run.output.stdout.replace('attaching\n', '').startsWith(printed), run.output.stdout);
+    assert.equal(await run.status('/'), 200);
+    assert.match(run.output.stdout, /DevFn did not answer within 20 seconds/);
+    assert.equal(await run.stop(), 0);
+    assert.deepEqual((await run.calls()).slice(2).map(({ call }) => call), mode === 'stuck' ? ['attached', 'release'] : ['cancelled']);
+  }
 });
 
 test('status and collect attach no name', async (t) => {

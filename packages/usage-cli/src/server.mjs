@@ -375,15 +375,24 @@ function json(response, code, value) {
 /**
  * Asks DevFn for https://subset-usage.localhost in front of the dashboard's port. DevFn returns the address to use and,
  * when it has a port, why. Without DevFn (this file copied out of its package) or when it fails, the address is the
- * dashboard's own. DevFn asks its one-time setup question only in a terminal.
+ * dashboard's own. DevFn asks its one-time setup question only in a terminal, and that answer may take its time; the
+ * attach after it may not, because DevFn waits minutes for a lock another of its commands holds.
  */
 async function attachPlainName(port, signal) {
+  const own = (reason) => ({ url: `http://127.0.0.1:${port}`, reason: `https://subset-usage.localhost is not available: ${reason}` });
   try {
+    // Browsers leave port 80 out of Host, so the name with it would look like the name without a port.
+    if (port === 80) throw new Error('it cannot be used together with port 80');
     const { attach, ensurePlainNames } = await import('@devfn/proxy/attach');
     const plainNames = await ensurePlainNames({ app: 'subset-usage', interactive: process.stdout.isTTY === true, signal });
-    return await attach({ name: 'subset-usage', port, plainNames, signal });
+    const limit = AbortSignal.timeout(20_000);
+    const attaching = attach({ name: 'subset-usage', port, plainNames, signal: AbortSignal.any([signal, limit]) });
+    const late = new Promise((resolveLate) => limit.addEventListener('abort', () => resolveLate({
+      ...own('DevFn did not answer within 20 seconds'), release: () => attaching.then((name) => name.release(), () => {}),
+    })));
+    return await Promise.race([attaching, late]);
   } catch (error) {
-    return { url: `http://127.0.0.1:${port}`, reason: `https://subset-usage.localhost is not available: ${String(error?.message ?? error).split('\n')[0]}` };
+    return own(String(error?.message ?? error).split('\n')[0]);
   }
 }
 
@@ -505,7 +514,7 @@ if (flag('--help') || flag('-h')) {
     }
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' http://127.0.0.1:* http://localhost:* https://subset-usage.localhost");
+    response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' http://127.0.0.1:* http://localhost:*");
     try {
       if (path === '/api/status' && request.method === 'GET') {
         const current = await status();
@@ -609,7 +618,10 @@ if (flag('--help') || flag('-h')) {
     }
     port++;
   }
-  for (const host of ['127.0.0.1', 'localhost', 'subset-usage.localhost']) origins.set(`${host}:${port}`, `http://${host}:${port}`);
+  for (const name of ['127.0.0.1', 'localhost', 'subset-usage.localhost']) {
+    const { host, origin } = new URL(`http://${name}:${port}`);
+    origins.set(host, origin);
+  }
   origins.set('subset-usage.localhost', 'https://subset-usage.localhost');
   // DevFn may ask its one-time question or wait for its proxy, so stopping has to work from here on.
   const stop = new AbortController();
@@ -620,7 +632,8 @@ if (flag('--help') || flag('-h')) {
     // Browser keep-alive connections would otherwise hold the process open after Ctrl-C.
     server.close();
     server.closeAllConnections();
-    setTimeout(() => process.exit(1), 5000).unref();
+    // DevFn may first have to finish starting its proxy (10 s) before it can release the name.
+    setTimeout(() => process.exit(1), 20_000).unref();
     void Promise.allSettled([accounts.close(), named.then((name) => name.release?.())]).finally(() => process.exit(0));
   });
   const { url, urls = [], reason } = await named;
