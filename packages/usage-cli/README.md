@@ -24,11 +24,26 @@ Collectors and status-line chaining use a POSIX shell script, so they are suppor
 
 | Command | What it does |
 | --- | --- |
-| `serve` (default) | Starts the dashboard on `127.0.0.1` (port 4174, or the next free port) and opens it. `--port <n>` requires that port; `--no-open` skips the browser. Ctrl-C stops it. |
+| `serve` (default) | Starts the dashboard on `127.0.0.1` (port 4174, or the next free port) and opens it at the address it prints, `https://subset-usage.localhost` once [plain addresses](#address) are set up. `--port <n>` requires that port behind the name; `--no-open` skips the browser. Ctrl-C stops it and releases the name. |
 | `status` | Prints the normalized usage status (`@subset.dev/usage-core` contract, schema version 1) and exits. It writes nothing: a signed-in default Claude account is shown without being saved, and no history is recorded. |
 | `mcp` | Runs a read-only MCP server on stdin and stdout for an MCP host, until the host closes stdin. See [MCP server](#mcp-server). |
 | `collect --account <id>` | Saves a quota snapshot from a Claude Code or Antigravity status line. Installed collectors call it through a shim; you rarely run it yourself. |
 | `--help`, `--version` | |
+
+## Address
+
+`serve` asks [DevFn](https://www.npmjs.com/package/@devfn/proxy) for `https://subset-usage.localhost`, using the DevFn proxy already running on the computer or the `@devfn/proxy` package installed with this one. The first time, in a terminal, DevFn lists what it needs (its local proxy Caddy if missing, port 443 of the loopback address, and trust in a certificate authority kept on this computer) and asks once. Nothing is set up without a yes, and without a terminal it never asks. `npx @devfn/cli setup` asks again later.
+
+The dashboard starts in every case, and `serve` prints the address with the reason when it is not the plain one:
+
+| Address | When |
+| --- | --- |
+| `https://subset-usage.localhost` | DevFn is set up. |
+| `https://subset-usage.localhost:8443` | The name is attached, but port 443 does not reach DevFn's proxy. The port is that proxy's own. |
+| `http://subset-usage.localhost:4174` | DevFn is not set up (not asked yet, not answered, declined or not possible) or its setup is incomplete, such as a missing port 443 forward; the name is held by another process, which is named; or the proxy failed. The port is the dashboard's own. |
+| `http://127.0.0.1:4174` | DevFn cannot be loaded, fails unexpectedly or does not answer within 20 seconds (its setup question in a terminal waits for you). This address always works, also when a browser cannot open the name. |
+
+The server accepts only these hosts, each with its own origin. Browsers keep the view settings (such as appearance and sorting) per address, so they start from their defaults at a new one. `status`, `mcp` and `collect` do not use DevFn.
 
 ## MCP server
 
@@ -86,7 +101,7 @@ In hosts with the MCP Apps extension (`io.modelcontextprotocol/ui`), a `usage_st
 
 ## Development
 
-From the repository root, `npm run build` builds `@subset.dev/usage-core`, the `apps/usage` view, and this package: `dist/` (bundled with rolldown, no runtime dependencies), `web/` (a copy of `apps/usage/dist`) and `mcp-app/dashboard.html` (the MCP App view). `dist/cli.mjs` loads `dist/mcp-server.mjs`, which holds the MCP server and `@mcpfn/core`, only for `mcp`; code the two share is in `dist/common.mjs`. The build writes the name, version, licence and licence text of every bundled package to `dist/THIRD_PARTY_NOTICES.md`, which the package ships. `npm test --workspace=@subset.dev/usage` runs the CLI tests; `test/mcp.test.mjs` covers the MCP server with `@mcpfn/testing`'s in-memory client and with `subset-usage mcp` as a child process against a temp data directory, from the source and from the built `dist/cli.mjs`, and `test/mcp-app.test.mjs` covers the MCP App view (so run `npm run build` first). `npm run serve --workspace=@subset.dev/usage` runs the source without bundling.
+From the repository root, `npm run build` builds `@subset.dev/usage-core`, the `apps/usage` view, and this package: `dist/` (bundled with rolldown; the one runtime dependency is `@devfn/proxy`, which starts helper programs from its own files and is loaded only by `serve`), `web/` (a copy of `apps/usage/dist`) and `mcp-app/dashboard.html` (the MCP App view). `dist/cli.mjs` loads `dist/mcp-server.mjs`, which holds the MCP server and `@mcpfn/core`, only for `mcp`; code the two share is in `dist/common.mjs`. The build writes the name, version, licence and licence text of every bundled package to `dist/THIRD_PARTY_NOTICES.md`, which the package ships. `npm test --workspace=@subset.dev/usage` runs the CLI tests; `test/mcp.test.mjs` covers the MCP server with `@mcpfn/testing`'s in-memory client and with `subset-usage mcp` as a child process against a temp data directory, from the source and from the built `dist/cli.mjs`, and `test/mcp-app.test.mjs` covers the MCP App view (so run `npm run build` first). `npm run serve --workspace=@subset.dev/usage` runs the source without bundling.
 
 ## Release
 

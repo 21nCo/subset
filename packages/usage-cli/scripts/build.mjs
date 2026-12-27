@@ -1,8 +1,9 @@
 // Bundles the CLI with the private @subset.dev/usage-core package inlined, copies the built
 // dashboard from apps/usage/dist into web/, and the single-file MCP App view (SET-105) from
 // apps/usage/dist/mcp-app/dashboard.html into mcp-app/. The MCP server and @mcpfn/core, which only `subset-usage mcp`
-// loads, go to dist/mcp-server.mjs, and code both use to dist/common.mjs. The published package has no
-// runtime dependencies, so dist/THIRD_PARTY_NOTICES.md carries the licences of the packages bundled into it.
+// loads, go to dist/mcp-server.mjs, and code both use to dist/common.mjs. The one runtime
+// dependency is @devfn/proxy, which starts helper programs from its own files and so cannot be bundled; only `serve`
+// loads it. dist/THIRD_PARTY_NOTICES.md carries the licences of the packages bundled into it.
 import { builtinModules } from 'node:module';
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +29,7 @@ if (process.argv.includes('--check')) {
   // Code lines only: a kept JSDoc type such as import('@subset.dev/usage-core').UsageStatus is not an import,
   // and neither is the string "from" (a schema's property name).
   const code = (source) => source.split('\n').filter((line) => !/^\s*(?:\*|\/\/)/.test(line)).join('\n');
-  if (sources.some((source) => /(?:(?<!["'])\bfrom|\bimport\()\s*["'](?!node:)[^."'/]/.test(code(source)))) { console.error('dist/ still imports a package; bundle it instead.'); process.exit(1); }
+  if (sources.some((source) => /(?:(?<!["'])\bfrom|\bimport\()\s*["'](?!node:|@devfn\/proxy\/attach["'])[^."'/]/.test(code(source)))) { console.error('dist/ still imports a package; bundle it instead.'); process.exit(1); }
   process.exit(0);
 }
 
@@ -36,7 +37,7 @@ await rm(`${root}dist`, { recursive: true, force: true });
 const { output } = await build({
   input: { cli: `${root}src/server.mjs` },
   platform: 'node',
-  external: [/^node:/],
+  external: [/^node:/, '@devfn/proxy/attach'],
   // Bundled packages (the MCP SDK) import some built-ins without the node: prefix.
   plugins: [{ name: 'node-prefix', resolveId: (id) => (builtinModules.includes(id) ? { id: `node:${id}`, external: true } : null) }],
   output: {

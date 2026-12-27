@@ -46,7 +46,7 @@ if [ -n "$CLAUDE_CONFIG_DIR" ]; then printf '%s\\n' '{"loggedIn":true,"authMetho
   try {
     for (let attempt = 0; ; attempt++) {
       port = await freePort();
-      env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PORT: String(port), SUBSET_USAGE_PROFILES_FILE: relative(hostDirectory, profilesFile), SUBSET_USAGE_DATA_DIR: root, SUBSET_USAGE_WEB_DIR: web };
+      env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PORT: String(port), SUBSET_USAGE_PROFILES_FILE: relative(hostDirectory, profilesFile), SUBSET_USAGE_DATA_DIR: root, SUBSET_USAGE_WEB_DIR: web, XDG_DATA_HOME: root, XDG_STATE_HOME: root };
       child = spawn(process.execPath, ['src/server.mjs', 'serve', '--no-open'], { cwd: hostDirectory, env, stdio: ['ignore', 'pipe', 'pipe'] });
       exited = once(child, 'exit');
       let stderr = '';

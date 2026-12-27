@@ -1,6 +1,6 @@
 {
   "name": "@subset.dev/usage",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Local dashboard and CLI for AI subscription usage: ChatGPT/Codex, Claude, Cursor, Factory, Amp, Devin, and more",
   "license": "MIT",
   "private": false,
@@ -32,6 +32,9 @@
     "status": "node src/server.mjs status",
     "serve": "node src/server.mjs serve --no-open",
     "prepack": "node scripts/build.mjs && node scripts/build.mjs --check"
+  },
+  "dependencies": {
+    "@devfn/proxy": "0.3.0"
   },
   "devDependencies": {
     "@mcpfn/core": "0.0.7",
