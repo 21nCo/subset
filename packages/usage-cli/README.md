@@ -41,7 +41,7 @@ The dashboard starts in every case, and `serve` prints the address with the reas
 | `https://subset-usage.localhost` | DevFn is set up. |
 | `https://subset-usage.localhost:8443` | The name is attached, but port 443 does not reach DevFn's proxy. The port is that proxy's own. |
 | `http://subset-usage.localhost:4174` | DevFn is not set up (not asked yet, not answered, declined or not possible) or its setup is incomplete, such as a missing port 443 forward; the name is held by another process, which is named; or the proxy failed. The port is the dashboard's own. |
-| `http://127.0.0.1:4174` | DevFn cannot be loaded, fails unexpectedly or does not answer within 20 seconds. This address always works, also when a browser cannot open the name. |
+| `http://127.0.0.1:4174` | DevFn cannot be loaded, fails unexpectedly or does not answer within 20 seconds (its setup question in a terminal waits for you). This address always works, also when a browser cannot open the name. |
 
 The server accepts only these hosts, each with its own origin. Browsers keep the view settings (such as appearance and sorting) per address, so they start from their defaults at a new one. `status`, `mcp` and `collect` do not use DevFn.
 

@@ -21,11 +21,13 @@ const mode = process.env.FAKE_DEVFN;
 const log = (call, options) => appendFileSync(process.env.FAKE_DEVFN_LOG, JSON.stringify({ call, ...options }) + '\\n');
 export async function ensurePlainNames({ signal, ...options }) {
   log('ensurePlainNames', options);
+  if (mode === 'slow-setup') await new Promise((resolve) => setTimeout(resolve, 1500));
   return mode === 'declined' ? { ready: false, reason: 'Plain names are turned off.' } : { ready: true };
 }
 export async function attach({ signal, ...options }) {
   log('attach', options);
-  const release = async () => log('release');
+  const release = async () => { log('release'); if (mode === 'release-fails') throw new Error('read-only'); };
+  if (signal.aborted) throw new Error('cancelled before starting');
   if (mode === 'throws') throw new Error('the proxy broke\\nwith a second line');
   if (mode === 'stuck') {
     // As DevFn while its proxy starts: the abort does not end it, and the name is attached after all.
@@ -208,6 +210,21 @@ test('serve gives up on a DevFn that does not answer, and still releases a name 
     assert.equal(await run.stop(), 0);
     assert.deepEqual((await run.calls()).slice(2).map(({ call }) => call), mode === 'stuck' ? ['attached', 'release'] : ['cancelled']);
   }
+});
+
+test('the limit covers the setup checks of DevFn, but not its question in a terminal', async (t) => {
+  const silent = await serve(t, 'slow-setup', { extra: { FAKE_LIMIT: '200' } });
+  assert.ok(silent.output.stdout.startsWith(`Subset usage listening on http://127.0.0.1:${silent.port}\nhttps://${NAME} is not available: DevFn did not answer within 20 seconds\n`), silent.output.stdout);
+  assert.equal(await silent.stop(), 0);
+  assert.ok(!(await silent.calls()).some(({ call }) => call === 'release'));
+  const terminal = await serve(t, 'slow-setup', { extra: { FAKE_LIMIT: '200', FAKE_TTY: '1' } });
+  assert.ok(terminal.output.stdout.startsWith(`Subset usage listening on https://${NAME}\n`), terminal.output.stdout);
+});
+
+test('serve says so and exits with 1 when the name cannot be released', async (t) => {
+  const run = await serve(t, 'release-fails');
+  assert.equal(await run.stop(), 1);
+  assert.match(run.output.stderr, /^Could not release https:\/\/subset-usage\.localhost;/);
 });
 
 test('status and collect attach no name', async (t) => {
