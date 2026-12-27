@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.21n.org/subset/social/v1/github/banner-dark.png">
+  <img src="https://cdn.21n.org/subset/social/v1/github/banner-light.png" alt="Subset: Name the job. Find the app." width="100%">
+</picture>
+
 <div align="center">
   <h1>Subset</h1>
   <p><strong>The useful subset of everything.</strong></p>
