@@ -67,6 +67,7 @@ if (process.env.FAKE_TTY) process.stdout.isTTY = true;
   const env = { ...process.env, HOME: home, FAKE_DEVFN: mode, FAKE_DEVFN_LOG: log, SUBSET_USAGE_DATA_DIR: join(root, 'data'), SUBSET_USAGE_PROFILES_FILE: join(root, 'profiles.json'), SUBSET_USAGE_WEB_DIR: web, CLAUDE_CONFIG_DIR: join(root, 'claude') };
   // The real package is used without a mode; nothing of this computer's DevFn may reach it.
   for (const key of Object.keys(env)) if (/^(?:DEVFN_|XDG_|SUBSET_USAGE_PORT$|SUBSET_COMMAND$)/.test(key)) delete env[key];
+  env.XDG_DATA_HOME = home;
   const args = mode ? ['--import', pathToFileURL(join(root, 'preload.mjs')).href, 'src/server.mjs'] : ['src/server.mjs'];
   return { env, home, args, calls: async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line)) };
 }
