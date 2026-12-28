@@ -21,22 +21,30 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
     }
+  },
+  "engines": {
+    "node": ">=22"
   },
   "files": ["dist", "README.md", "LICENSE"],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "check": "tsc -p tsconfig.json --noEmit",
-    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "test": "npm run build && node --test test/*.test.mjs",
-    "prepack": "tsc -p tsconfig.json"
+    "prepack": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
   },
   "dependencies": {
     "htmlparser2": "12.0.0"
   },
   "devDependencies": {
+    "@types/node": "^22.0.0",
     "rolldown": "1.2.11",
     "typescript": "^5.9.3",
     "workerd": "1.20261028.1"

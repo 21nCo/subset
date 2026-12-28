@@ -72,7 +72,7 @@ app_target.build_configurations.each do |config|
   config.build_settings["CODE_SIGN_STYLE"] = "Automatic"
   config.build_settings["MARKETING_VERSION"] = "0.1.0"
   config.build_settings["CURRENT_PROJECT_VERSION"] = "1"
-  config.build_settings.delete("ASSETCATALOG_COMPILER_APPICON_NAME")
+  config.build_settings["ASSETCATALOG_COMPILER_APPICON_NAME"] = "AppIcon"
   config.build_settings.delete("ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME")
   config.build_settings["LD_RUNPATH_SEARCH_PATHS"] = ["$(inherited)", "@executable_path/../Frameworks"]
   next unless config.name == "Debug"
@@ -108,6 +108,7 @@ end
 add_sources(core_group, core_target, "Core/*.swift")
 add_sources(app_group, app_target, "MacApp/*.swift")
 add_sources(tests_group, test_target, "Tests/CoreTests/*.swift")
+app_target.resources_build_phase.add_file_reference(app_group.new_file("Assets.xcassets"))
 app_group.new_file("Info.plist")
 app_group.new_file("Hop.entitlements")
 # Defines HOP_DEVELOPMENT_SIGNING_ALLOWED for Debug builds, which only the app target reads (see its settings above).

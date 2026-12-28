@@ -28,6 +28,9 @@
       "default": "./src/popup/CapturePopup.svelte"
     }
   },
+  "engines": {
+    "node": ">=22"
+  },
   "files": ["dist", "src/popup", "src/*.ts", "README.md", "LICENSE"],
   "publishConfig": {
     "access": "public"

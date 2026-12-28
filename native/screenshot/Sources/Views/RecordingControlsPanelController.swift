@@ -67,9 +67,11 @@ private struct RecordingControlsView: View {
     var body: some View {
         HStack(spacing: 12) {
             Circle().fill(.red).frame(width: 10, height: 10)
-            Text(duration)
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .frame(width: 62, alignment: .leading)
+            if appState.preferences.showRecordingTime {
+                Text(duration)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .frame(width: 62, alignment: .leading)
+            }
             Button {
                 appState.toggleRecordingPause()
             } label: {

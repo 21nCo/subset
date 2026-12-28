@@ -8,11 +8,11 @@ import path from 'node:path';
 import process from 'node:process';
 import { CatalogInvalidError, CatalogUnavailableError, download, loadCatalog, MAX_FEED_BYTES, printable } from '../feed.mjs';
 import { ApplicationsFoldersError, applicationsFolders, detectApps } from '../macos/apps.mjs';
-import { InterruptedError } from '../macos/install.mjs';
+import { InstallError, InterruptedError } from '../macos/install.mjs';
 import { LockError, lockApp } from '../macos/lock.mjs';
 import { prepareTrash, removeLeftCopies, TrashError, trashFolder } from '../macos/trash.mjs';
 import { decideUpdate, pids, QUIT_TIMEOUT_MS, quitProcesses, recoverApps, reopenApp, RunningError, runningProcesses, UPDATE_TOOLS, updateApp } from '../macos/update.mjs';
-import { compareVersions } from '../macos/verify.mjs';
+import { compareVersions, verifyInstalled } from '../macos/verify.mjs';
 import { failure, receiptFor, SIGNALS } from './install.mjs';
 
 const USAGE = 'Usage: subset update [<app>...] [--beta] [--quit]';
@@ -98,7 +98,7 @@ export async function runUpdate(args, { env, platform, home, stdout, stderr, fet
   try {
     folders = applicationsFolders({ env, home });
     trash = trashFolder({ env, home });
-    catalog = await loadCatalog({ env, platform, home, now, fetch });
+    catalog = await loadCatalog({ env, platform, home, cacheWhenRefused: true, now, fetch });
   } catch (error) {
     if (!(error instanceof CatalogInvalidError || error instanceof CatalogUnavailableError || error instanceof ApplicationsFoldersError || error instanceof TrashError)) throw error;
     stderr.write(`subset: ${error.message}\n`);
@@ -195,13 +195,24 @@ async function updateLocked({ apps, all, options, folders, trash, home, now, clo
       // Refused before the download when the app runs and --quit is not given; checked again, and quit with --quit,
       // once the new copy is verified, just before the swap.
       const ready = async () => {
+        const same = () => {
+          const current = statOf(copy.path);
+          return current !== undefined && current.dev === identity.dev && current.ino === identity.ino;
+        };
+        // The signature again: the app's contents may have changed in place during the download. One replaced since is
+        // refused below, also when it is back by then: its signature was not checked. The processes are listed after it,
+        // so an app started meanwhile is seen.
+        const checked = same();
+        if (checked) await verifyInstalled(copy.path, app.bundleId, { tools, signal: controller.signal });
         const running = await runningProcesses(copy.path, { tools, signal: controller.signal });
-        if (running.length === 0) return;
+        if (running.length === 0) {
+          if (!checked) throw new InstallError('install', `${copy.path} was changed or removed while it was being updated (by another subset install, update or uninstall?)`);
+          return;
+        }
         if (!options.quit) throw new RunningError(`${app.name} is running (${pids(running)}); quit it, or use subset update --quit to quit and reopen it`);
         // The processes were found by path: they are quit (and the app reopened) only while that path is still the copy
         // checked.
-        const current = statOf(copy.path);
-        if (!current || current.dev !== identity.dev || current.ino !== identity.ino) {
+        if (!checked || !same()) {
           throw new RunningError(`${copy.path} was replaced since it was checked (by another subset install or update?), so it was not quit or updated`);
         }
         quit = true;
@@ -214,6 +225,8 @@ async function updateLocked({ apps, all, options, folders, trash, home, now, clo
           const running = await runningProcesses(copy.path, { tools, signal: controller.signal });
           if (running.length > 0) throw new RunningError(`${app.name} is running (${pids(running)}); quit it, or use subset update --quit to quit and reopen it`);
         }
+        // Only an app the Subset team signed as this one is quit or moved to the Trash, checked before the download.
+        await verifyInstalled(copy.path, app.bundleId, { tools, signal: controller.signal });
         const folder = folders.find((candidate) => candidate.label === copy.folder);
         const receipt = receiptFor({ app, release, beta: options.beta, folder, home, now, clock });
         const result = await updateApp({

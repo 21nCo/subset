@@ -24,6 +24,7 @@ final class ClipboardAppController: ObservableObject {
             store: isTesting
                 ? ClipboardHistoryStore(baseDirectory: FileManager.default.temporaryDirectory, namespace: "dev.subset.clipboard.test-host")
                 : ClipboardHistoryStore(),
+            defaults: isTesting ? UserDefaults(suiteName: "dev.subset.clipboard.test-host") ?? .standard : .standard,
             startsMonitoring: !isTesting
         )
         self.manager = manager
@@ -49,6 +50,9 @@ final class ClipboardAppController: ObservableObject {
             onClearHistory: { [weak self] in
                 self?.confirmClearHistory()
             },
+            onChooseRetention: { [weak self] retention in
+                self?.chooseRetention(retention)
+            },
             onEnablePaste: { [weak self] in
                 self?.manager.openAccessibilitySettings()
             },
@@ -62,15 +66,65 @@ final class ClipboardAppController: ObservableObject {
         // permissionStatus is included so the menu updates when Accessibility trust changes.
         manager.$items
             .combineLatest(manager.$isCapturePaused, manager.$statusMessage, manager.$permissionStatus)
-            .sink { [weak self] items, isCapturePaused, statusMessage, _ in
+            .combineLatest(manager.$retention)
+            .sink { [weak self] state, retention in
+                let (items, isCapturePaused, statusMessage, _) = state
                 self?.statusBarController.refresh(
                     itemCount: items.count,
                     isCapturePaused: isCapturePaused,
                     statusMessage: statusMessage,
+                    retention: retention,
                     canPasteDirectly: ActiveAppPasteService.hasAccessibilityTrust()
                 )
             }
             .store(in: &cancellables)
+
+        guard !Self.isRunningUnitTests else { return }
+        manager.$needsRetentionDecision
+            .filter { $0 }
+            .first()
+            .sink { [weak self] _ in
+                // Asked from the run loop: an alert opened inside main-actor work would hold up everything else that
+                // is waiting for the main actor, including new copies.
+                RunLoop.main.perform { [weak self] in
+                    MainActor.assumeIsolated { self?.askAboutRetention() }
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Shown once after an update from a version without an age limit, before anything is removed.
+    private func askAboutRetention() {
+        guard manager.needsRetentionDecision else { return }
+        let standard = ClipboardRetention.standard
+        let expired = manager.expiredItemCount(for: standard)
+        let alert = ClipboardQuestions.retentionAfterUpdate(count: manager.items.count, expired: expired)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let answer = alert.runModal()
+        // The menu may have answered it while the alert was open.
+        guard manager.needsRetentionDecision else { return }
+        switch answer {
+        case .alertSecondButtonReturn: manager.setRetention(standard)
+        case .alertThirdButtonReturn: manager.setRetention(.forever)
+        default: manager.report(status: "Nothing is removed for its age until you choose under Keep History.")
+        }
+    }
+
+    /// Removed items cannot be brought back, so a period that removes some now asks first.
+    private func chooseRetention(_ retention: ClipboardRetention) {
+        let expired = manager.expiredItemCount(for: retention)
+        if expired > 0 {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Remove \(expired) item(s) older than \(retention.title.lowercased())?"
+            alert.informativeText = "They are removed from this Mac now, and later items once they are that old. This cannot be undone."
+            alert.addButton(withTitle: "Remove")
+            alert.addButton(withTitle: "Cancel")
+            alert.buttons.first?.hasDestructiveAction = true
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        manager.setRetention(retention)
     }
 
     private func registerShortcut() {
@@ -98,15 +152,8 @@ final class ClipboardAppController: ObservableObject {
         }
     }
 
-    /// Clearing history cannot be undone, so the menu action asks first (Paste and Maccy both confirm).
     private func confirmClearHistory() {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "Clear all clipboard history?"
-        alert.informativeText = "This removes \(manager.items.count) saved item(s) from this Mac. It does not change what is on the clipboard now."
-        alert.addButton(withTitle: "Clear History")
-        alert.addButton(withTitle: "Cancel")
-        alert.buttons.first?.hasDestructiveAction = true
+        let alert = ClipboardQuestions.clearHistory(count: manager.items.count)
         NSApplication.shared.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
             manager.clearHistory()

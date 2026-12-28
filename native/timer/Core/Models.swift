@@ -6,6 +6,10 @@ import Foundation
 
 public let supportedSchemaVersion = 1
 
+/// The version of the CLI the app embeds (packages/timer-cli/package.json), which its daemon reports. The CLI's
+/// version.test.mjs fails while the two differ.
+public let bundledDaemonVersion = "0.1.0"
+
 public enum TimerKind: String, Codable, Sendable {
     case countdown, stopwatch, interval
 }
@@ -221,6 +225,8 @@ public struct ErrorReply: Codable, Equatable, Sendable {
 
 /// `GET /v1/daemon`.
 public struct DaemonInfo: Codable, Equatable, Sendable {
+    /// Nil from a daemon older than the field.
+    public var version: String?
     public var pid: Int
     public var dataDir: String
     public var socket: String

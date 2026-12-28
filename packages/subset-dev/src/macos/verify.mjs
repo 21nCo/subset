@@ -1,17 +1,29 @@
 // Proves that an app bundle is a Subset app before `subset install` puts it in place (SET-230). The checks run on the
 // staged copy in the destination folder, in this order, and the first that fails names itself:
 //   signature        codesign --verify --deep --strict accepts the bundle
-//   team             codesign -d --verbose=2 reports TeamIdentifier=SAZVPX4CAA (21n's Developer ID team)
+//   team             the same codesign finds that it meets the Developer ID requirement: signed as this bundle ID with a
+//                    Developer ID certificate Apple issued to 21n's team, SAZVPX4CAA
 //   notarization     spctl --assess --type execute accepts it, as a notarized Developer ID app
 //   bundle ID        Info.plist's CFBundleIdentifier is the feed's bundleId
 //   version          its CFBundleShortVersionString is the channel's version (and, for a beta, CFBundleVersion its build)
 //   macOS version    its LSMinimumSystemVersion is not above the running macOS
-// Signature, team and notarization come from the tools, never from parsing the binary.
+// Signature, team and notarization come from the tools, never from parsing the binary. verifyInstalled() checks the
+// signature and team of an installed app before `subset update` or `subset uninstall` quits it or moves it to the Trash.
 import { spawn } from 'node:child_process';
 import process from 'node:process';
 import { readInfoPlist } from './apps.mjs';
 
 export const TEAM_ID = 'SAZVPX4CAA';
+/**
+ * The code requirement of the Subset team's Developer ID: a Developer ID Application certificate (leaf marker
+ * 1.2.840.113635.100.6.1.13) issued by Apple's Developer ID CA (intermediate marker 1.2.840.113635.100.6.2.6) to the
+ * team. An ad-hoc signature can claim any TeamIdentifier (codesign --team-identifier), so the team alone is not enough.
+ */
+export const DEVELOPER_ID_REQUIREMENT = `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "${TEAM_ID}"`;
+/** The requirement of one Subset app: that certificate, and `bundleId` (from a validated feed) as signing identifier. */
+export const appRequirement = (bundleId) => `identifier "${bundleId}" and ${DEVELOPER_ID_REQUIREMENT}`;
+// codesign --verify exits with this when the signature is valid but does not meet the requirement.
+const REQUIREMENT_NOT_MET = 3;
 /** The tools the checks ask. Tests replace them with stand-ins. */
 export const VERIFY_TOOLS = Object.freeze({
   codesign: '/usr/bin/codesign',
@@ -160,20 +172,36 @@ function macosVersion(text) {
 // The last line a tool wrote, for a refusal message.
 const lastLine = (text) => text.trim().split('\n').at(-1)?.trim() || 'no output';
 
+// Checks the signature of `bundle` with codesign and `flags` against the app's requirement. `subject` and `signature`
+// name the bundle and its signature in the refusal.
+async function verifyRequirement(bundle, bundleId, { flags, tools, signal, subject = 'it', signature = 'the code signature' }) {
+  const { code, stderr } = await runTool(tools.codesign, ['--verify', ...flags, `-R=${appRequirement(bundleId)}`, bundle], { signal });
+  if (code === 0) return;
+  const reason = `codesign: ${lastLine(stderr)}`;
+  if (code === REQUIREMENT_NOT_MET) throw new VerificationError('team', `${subject} is not signed as ${bundleId} with the Developer ID of the Subset team ${TEAM_ID} (${reason})`);
+  throw new VerificationError('signature', `${signature} is not valid (${reason})`);
+}
+
+/**
+ * Checks that the installed app at `bundle` is the Subset app `bundleId`, before it is quit or moved to the Trash: a
+ * feed could name any app's bundle ID. Rejects with a VerificationError naming `bundle` when it is not, or when codesign
+ * cannot tell. Not --strict, so an app is still ours after the Finder adds an attribute to it (a colour label).
+ */
+export async function verifyInstalled(bundle, bundleId, { tools = VERIFY_TOOLS, signal } = {}) {
+  try {
+    await verifyRequirement(bundle, bundleId, { flags: [], tools, signal, subject: bundle, signature: `the code signature of ${bundle}` });
+  } catch (error) {
+    if (signal?.aborted || error instanceof VerificationError) throw error;
+    throw new VerificationError('signature', `codesign could not check ${bundle} (${error.code ?? error.message})`);
+  }
+}
+
 /**
  * Checks the app bundle at `bundle` against what the feed says it is: { bundleId, version, build? } (build for a beta).
  * Resolves when every check passes; rejects with a VerificationError naming the first that does not.
  */
 export async function verifyApp(bundle, expected, { tools = VERIFY_TOOLS, signal } = {}) {
-  const verify = await runTool(tools.codesign, ['--verify', '--deep', '--strict', bundle], { signal });
-  if (verify.code !== 0) throw new VerificationError('signature', `the code signature is not valid (codesign: ${lastLine(verify.stderr)})`);
-
-  const details = await runTool(tools.codesign, ['-d', '--verbose=2', bundle], { signal });
-  const teams = [...`${details.stderr}\n${details.stdout}`.matchAll(/^TeamIdentifier=(.*)$/gm)].map((match) => match[1].trim());
-  if (details.code !== 0 || teams.length !== 1 || teams[0] !== TEAM_ID) {
-    const found = teams.length === 1 ? teams[0] : 'not reported';
-    throw new VerificationError('team', `it is not signed by the Subset team ${TEAM_ID} (TeamIdentifier: ${found})`);
-  }
+  await verifyRequirement(bundle, expected.bundleId, { flags: ['--deep', '--strict'], tools, signal });
 
   const assessment = await runTool(tools.spctl, ['--assess', '--type', 'execute', '-vv', bundle], { signal });
   const source = /^source=(.*)$/m.exec(`${assessment.stderr}\n${assessment.stdout}`)?.[1].trim();

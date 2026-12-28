@@ -46,8 +46,13 @@ app.build_configurations.each do |config|
   config.build_settings.merge!(
     "PRODUCT_NAME" => "Annotate",
     "PRODUCT_BUNDLE_IDENTIFIER" => "dev.subset.annotate",
+    # The Mac app keeps the plain bundle ID; without this Xcode may put "maccatalyst." in front of it.
+    "DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER" => "NO",
     "CODE_SIGN_STYLE" => "Automatic",
-    "MARKETING_VERSION" => "1.0",
+    # The App Sandbox applies to the Mac only: iPhone and iPad apps are always sandboxed.
+    "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" => "Annotate/Annotate.entitlements",
+    "ENABLE_HARDENED_RUNTIME" => "YES",
+    "MARKETING_VERSION" => "0.1.0",
     "CURRENT_PROJECT_VERSION" => "1",
     "ENABLE_PREVIEWS" => "YES",
     "ASSETCATALOG_COMPILER_APPICON_NAME" => "AppIcon",
@@ -75,10 +80,16 @@ tests.build_configurations.each do |config|
   )
 end
 
-%w[AnnotateApp.swift ContentView.swift].each { |name| app.add_file_references([app_group.new_file(name)]) }
-%w[PDFAnnotatorView.swift PDFDocumentStore.swift].each { |name| app.add_file_references([feature_group.new_file(name)]) }
+%w[AnnotateApp.swift ContentView.swift DocumentPrompts.swift QuitCoordinator.swift].each { |name| app.add_file_references([app_group.new_file(name)]) }
+%w[PDFAnnotatorView.swift PDFDocumentStore.swift PDFExportRisks.swift PDFRecovery.swift].each { |name| app.add_file_references([feature_group.new_file(name)]) }
 app.resources_build_phase.add_file_reference(app_group.new_file("Assets.xcassets"))
-tests.add_file_references([tests_group.new_file("AnnotateTests.swift")])
+app_group.new_file("Annotate.entitlements")
+%w[AnnotateTests.swift OpenAnotherTests.swift ReleaseSafetyTests.swift].each { |name| tests.add_file_references([tests_group.new_file(name)]) }
+
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 
 # Remove the old project only after generation has succeeded, so a failure leaves it intact.
 FileUtils.rm_rf(project_path) if File.exist?(project_path)

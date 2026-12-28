@@ -8,7 +8,7 @@ on:
       - 'native/point-in-time/**'
       - '.github/workflows/point-in-time.yml'
   push:
-    branches: [main]
+    branches: [dev, main]
     paths:
       - 'native/point-in-time/**'
       - '.github/workflows/point-in-time.yml'
@@ -23,6 +23,7 @@ concurrency:
 jobs:
   native:
     runs-on: macos-26
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: native/point-in-time

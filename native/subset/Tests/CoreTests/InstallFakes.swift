@@ -88,6 +88,12 @@ struct FakeVerifier: AppVerifying {
     /// Runs while the staged copy is being verified (to change the destination meanwhile).
     var during: (@Sendable (URL) throws -> Void)?
     let verified = Recorder<[URL]>([])
+    /// What the signature check of an installed copy says, by the copy's path (nil accepts it).
+    var installedRefusal: (@Sendable (String) -> InstallFailure?)?
+
+    func verifyInstalled(_ bundle: URL, bundleID _: String) throws {
+        if let refusal = installedRefusal?(bundle.path) { throw refusal }
+    }
 
     func verify(_ bundle: URL, expected: ExpectedApp) async throws {
         verified.update { $0.append(bundle) }

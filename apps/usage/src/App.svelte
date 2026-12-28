@@ -171,13 +171,49 @@
   }
   const message = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 
+  class SessionError extends Error {
+    constructor() { super('This page has no dashboard session. Run "subset usage" again to reopen the dashboard.'); }
+  }
+  /** Reports a failed background read. On the dashboard, the banner already says when the session is missing. */
+  function notifyFailure(cause: unknown, text: string) {
+    if (!(cause instanceof SessionError)) notify(text, 'error');
+    else if (page === 'settings') notify(cause.message, 'error');
+  }
+
+  // The session's second half, sent with every API call. The browser sends the cookie to other servers on this
+  // computer too, but this storage belongs to this origin.
+  const SESSION_KEY = 'subset-usage.session';
+  let unstoredKey = '';
+  function keepSessionKey(key: string) {
+    unstoredKey = key;
+    try { localStorage.setItem(SESSION_KEY, key); } catch { /* storage is off; the key lasts until a reload */ }
+  }
+  /** Read for each call, as another tab may have a newer one. */
+  function sessionKey() {
+    try { return localStorage.getItem(SESSION_KEY) ?? unstoredKey; } catch { return unstoredKey; }
+  }
+
+  /** Every API call sends these. The server refuses calls without the first, which other sites cannot send. */
+  const requestHeaders = () => ({ 'X-Subset-Request': '1', 'X-Subset-Session': sessionKey() });
+
+  /** Exchanges the one-time nonce in the opening link for the session. False when the link has none. */
+  async function startSession(): Promise<boolean> {
+    const nonce = /^#session=([\w-]+)$/.exec(location.hash)?.[1];
+    if (!nonce) return false;
+    // Out of the address bar and the history before anything else.
+    history.replaceState(null, '', location.pathname + location.search);
+    // A used or old link may still be opened in a browser that has the session, so the reads decide.
+    await api('/api/session', 'POST', { nonce }).then((opened) => keepSessionKey(opened.session)).catch(() => {});
+    return true;
+  }
+
   async function api(path: string, method = 'GET', body?: object) {
     const response = await fetch(path, {
       method, cache: 'no-store',
-      // The server refuses API calls without this header, which other sites cannot send.
-      headers: { 'X-Subset-Request': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { ...requestHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
+    if (response.status === 401) throw new SessionError();
     // Rejected requests (403/404/405) have empty bodies.
     const data = await response.json().catch(() => null);
     if (!response.ok || data === null) throw new Error(data?.error ?? 'Account service is unavailable.');
@@ -186,7 +222,7 @@
 
   async function loadProfiles() {
     try { profiles = (await api('/api/profiles')).profiles; }
-    catch { notify('Could not load connected accounts.', 'error'); }
+    catch (cause) { notifyFailure(cause, 'Could not load connected accounts.'); }
   }
 
   // A refresh requested while one runs (for example after a settings change) runs once more
@@ -205,7 +241,8 @@
   async function readStatus() {
     busy = true;
     try {
-      const response = await fetch('/api/status', { cache: 'no-store', headers: { 'X-Subset-Request': '1' } });
+      const response = await fetch('/api/status', { cache: 'no-store', headers: requestHeaders() });
+      if (response.status === 401) throw new SessionError();
       if (!response.ok) throw new Error('Status service is unavailable.');
       const data = await response.json();
       if (!isUsageStatus(data)) throw new Error('Status response is invalid.');
@@ -305,7 +342,7 @@
     try {
       const recovered = (await api('/api/connections/active')).connection;
       if (!expectedId || connection?.id === expectedId) connection = recovered;
-    } catch { notify('Could not recover sign-in progress. Reload to retry before starting another sign-in.', 'error'); }
+    } catch (cause) { notifyFailure(cause, 'Could not recover sign-in progress. Reload to retry before starting another sign-in.'); }
     finally { recoveringConnection = false; }
   }
 
@@ -324,7 +361,7 @@
       if (message(cause, '') === 'Sign-in was not found.') {
         if (connection?.id === id) connection = null;
         notify('The sign-in was interrupted because the usage server restarted. Start it again.', 'error');
-      } else notify('Could not check sign-in progress.', 'error');
+      } else notifyFailure(cause, 'Could not check sign-in progress.');
     }
   }
 
@@ -445,9 +482,11 @@
       window.addEventListener('message', receive);
       return () => window.removeEventListener('message', receive);
     }
-    void reloadAll();
-    void loadPreferences();
-    void recoverConnection();
+    const load = () => { void reloadAll(); void loadPreferences(); void recoverConnection(); };
+    void startSession().then(load);
+    // A new link opened in this tab changes only the fragment, so the page is not loaded again.
+    const onHash = () => { void startSession().then((opened) => { if (opened) load(); }); };
+    window.addEventListener('hashchange', onHash);
     const poller = window.setInterval(pollConnection, 2000);
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -456,7 +495,7 @@
       void refresh();
     };
     window.addEventListener('keydown', onKey);
-    return () => { window.clearInterval(poller); window.removeEventListener('keydown', onKey); };
+    return () => { window.clearInterval(poller); window.removeEventListener('hashchange', onHash); window.removeEventListener('keydown', onKey); };
   });
 
   $effect(() => {
@@ -586,7 +625,7 @@
           <div class="row">
             <div>
               <h2>Use local sign-ins</h2>
-              <p>Reads the sign-ins Claude, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp, and Hermes already store on this computer, and the Antigravity account email, to show live usage without a collector or API key. Subset reads the stored tokens without changing or refreshing them, and calls the usage endpoints those tools use, which their makers do not document and may change. macOS may ask to allow keychain access; choose Always Allow. ChatGPT accounts use the Codex CLI's own app-server either way.</p>
+              <p>Reads the sign-ins Claude, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp, and Hermes already store on this computer, and the Antigravity account email, to show live usage without a collector or API key. Subset reads the stored tokens without changing or refreshing them, and calls the usage endpoints those tools use, which their makers do not document and may change. macOS may ask to allow keychain access; choose Allow. ChatGPT accounts use the Codex CLI's own app-server either way.</p>
             </div>
             <button type="button" role="switch" class="switch" aria-checked={localCredentials} aria-label="Use local sign-ins" disabled={savingLocal} onclick={() => setLocalCredentials(!localCredentials)}><span></span></button>
           </div>

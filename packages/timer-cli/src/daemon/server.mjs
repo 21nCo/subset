@@ -10,6 +10,7 @@ import { ensureDataDir, resolveDataDir } from './paths.mjs';
 import { createScheduler, systemClock } from './scheduler.mjs';
 import { systemProcesses } from './play-journal.mjs';
 import { ALERT_PART, createStateStore } from './store.mjs';
+import { DAEMON_VERSION } from './version.mjs';
 
 export const HEARTBEAT_MS = 15_000;
 export const IDLE_EXIT_MS = 10 * 60_000;
@@ -84,8 +85,10 @@ function listen(server, socketPath) {
  * handle whose `closed` promise settles with the exit code after `shutdown` or the idle exit.
  *
  * `startupHook(step)` runs, for tests, once the lock is taken (`locked`) and once the socket is
- * bound but not yet published (`bound`). Throws `LockLostError` when the lock is lost before then.
+ * bound but not yet published (`bound`). Throws `LockLostError` when the lock is lost before then,
+ * and `StoreTooNewError` when a newer Timer wrote `state.json`, which is left as it is.
  * `processes` tells, for the play journal, whether a sink process or the alert handler still runs.
+ * `version` is what `GET /v1/daemon` reports.
  */
 export async function startDaemon({
   dataDir = resolveDataDir(),
@@ -95,6 +98,7 @@ export async function startDaemon({
   idleExitMs = IDLE_EXIT_MS,
   heartbeatMs = HEARTBEAT_MS,
   processes = systemProcesses,
+  version = DAEMON_VERSION,
   startupHook = async () => {}
 } = {}) {
   const paths = ensureDataDir(dataDir);
@@ -572,7 +576,7 @@ export async function startDaemon({
     '/v1/alert-handlers': { POST: registerHandler },
     '/v1/daemon': {
       GET: (request, response) =>
-        reply(response, 200, { pid: process.pid, dataDir: paths.dataDir, socket: paths.socket, alerts: sink.name, alertHandler: alertHandlers.status, startedAt })
+        reply(response, 200, { version, pid: process.pid, dataDir: paths.dataDir, socket: paths.socket, alerts: sink.name, alertHandler: alertHandlers.status, startedAt })
     },
     '/v1/shutdown': {
       POST: (request, response) => {

@@ -415,6 +415,11 @@ final class AnnotatablePDFContainerView: UIView {
     }
 
     private func fitScaleForCurrentLayout() -> CGFloat? {
+        // A new view has no size until its first layout, which fits the page then.
+        guard !pdfView.bounds.isEmpty else {
+            return nil
+        }
+
         let targetBounds = referencePageBounds.isNull || referencePageBounds.isEmpty
             ? pdfView.document?.page(at: 0)?.bounds(for: pdfView.displayBox)
             : referencePageBounds

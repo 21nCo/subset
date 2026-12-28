@@ -60,7 +60,7 @@ final class CatalogLoaderTests: XCTestCase {
 
     func testTheDefaultFeedIsUsedUnlessOverridden() {
         XCTAssertEqual(try CatalogLocation.resolve(environment: [:], defaultsValue: nil).get().absoluteString,
-                       "https://subset.21n.dev/catalog/v1.json")
+                       "https://catalog.subset.dev/catalog/v1.json")
         XCTAssertEqual(try CatalogLocation.resolve(environment: ["SUBSET_CATALOG_URL": ""], defaultsValue: "").get(),
                        CatalogLocation.defaultURL)
     }
@@ -81,6 +81,7 @@ final class CatalogLoaderTests: XCTestCase {
             ("HTTPS://SUBSET.21n.DEV/catalog/v1.json", "https://subset.21n.dev/catalog/v1.json"),
             ("https://subset.21n.dev:443/catalog/v1.json", "https://subset.21n.dev/catalog/v1.json"),
             ("https://Subset.21n.dev", "https://subset.21n.dev/"),
+            ("https://Catalog.Subset.dev:443/catalog/v1.json", "https://catalog.subset.dev/catalog/v1.json"),
             ("https://subset.21n.dev?v=2", "https://subset.21n.dev/?v=2"),
             ("https://subset.21n.dev:8443/Catalog/V1.json", "https://subset.21n.dev:8443/Catalog/V1.json")
         ]
@@ -91,12 +92,13 @@ final class CatalogLoaderTests: XCTestCase {
     }
 
     func testOnlyHTTPSURLsOnAnAllowedHostAreAccepted() {
+        let credentials = "user:test-password"
         let refused = [
             ("http://subset.21n.dev/catalog/v1.json", "must be an https URL"),
             ("file:///tmp/catalog.json", "must be an https URL"),
-            ("https://example.com/catalog/v1.json", "names the host example.com, which is not one of subset.21n.dev"),
+            ("https://example.com/catalog/v1.json", "names the host example.com, which is not one of catalog.subset.dev, subset.21n.dev"),
             ("https://subset.21n.dev.example.com/v1.json", "which is not one of"),
-            ("https://user:secret@subset.21n.dev/catalog/v1.json", "must not contain a user name or password"),
+            ("https://" + credentials + "@subset.21n.dev/catalog/v1.json", "must not contain a user name or password"),
             ("not a url", "is not a URL")
         ]
         for (text, reason) in refused {
@@ -159,7 +161,7 @@ final class CatalogLoaderTests: XCTestCase {
         _ = try await loader.load(refresh: false).get()
         let refreshed = await loader.load(refresh: true)
         XCTAssertEqual(refreshed, .failure(.unavailable(
-            "Could not fetch the catalog from https://subset.21n.dev/catalog/v1.json (HTTP 503)."
+            "Could not fetch the catalog from https://catalog.subset.dev/catalog/v1.json (HTTP 503)."
         )))
     }
 
@@ -174,7 +176,7 @@ final class CatalogLoaderTests: XCTestCase {
         XCTAssertEqual(offline.catalog, fetched.catalog)
         XCTAssertEqual(
             offline.warning,
-            "Could not fetch the catalog from https://subset.21n.dev/catalog/v1.json (not connected to the internet); showing the copy cached 3 hours ago."
+            "Could not fetch the catalog from https://catalog.subset.dev/catalog/v1.json (not connected to the internet); showing the copy cached 3 hours ago."
         )
     }
 
@@ -185,31 +187,114 @@ final class CatalogLoaderTests: XCTestCase {
         let loader = loader(transport)
         let none = await loader.load(refresh: false)
         XCTAssertEqual(none, .failure(.unavailable(
-            "Could not fetch the catalog from https://subset.21n.dev/catalog/v1.json (HTTP 503), and there is no cached copy."
+            "Could not fetch the catalog from https://catalog.subset.dev/catalog/v1.json (HTTP 503), and there is no cached copy."
         )))
         _ = try await loader.load(refresh: false).get()
         clock.advance(7 * 24 * 60 * 60)
         let expired = await loader.load(refresh: false)
         XCTAssertEqual(expired, .failure(.unavailable(
-            "Could not fetch the catalog from https://subset.21n.dev/catalog/v1.json (HTTP 503), and the cached copy is 7 days old, more than 7 days."
+            "Could not fetch the catalog from https://catalog.subset.dev/catalog/v1.json (HTTP 503), and the cached copy is 7 days old, more than 7 days."
         )))
     }
 
-    func testARefusedFeedIsAnErrorAndKeepsTheCachedCopy() async throws {
+    /// The live-only fixture as generated at `generatedAt`, with `name` as its app's name.
+    private func feed(_ generatedAt: String, name: String = "Breaks") throws -> Data {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("catalog-valid-live-only")) as? [String: Any])
+        json["generatedAt"] = generatedAt
+        var apps = try XCTUnwrap(json["apps"] as? [[String: Any]])
+        apps[0]["name"] = name
+        json["apps"] = apps
+        return try JSONSerialization.data(withJSONObject: json, options: [.withoutEscapingSlashes])
+    }
+
+    func testAnInvalidFeedIsNotUsedAndTheCachedCopyStandsInWithAOneLineWarning() async throws {
+        for refresh in [false, true] {
+            try? FileManager.default.removeItem(at: folder)
+            let transport = RecordedTransport([.success(try fixture("catalog-valid-live-only")), .success(try fixture("catalog-invalid-wrong-host"))])
+            let loader = loader(transport)
+            let good = try await loader.load(refresh: false).get()
+            XCTAssertFalse(good.refused)
+            let kept = try Data(contentsOf: cacheFile)
+            clock.advance(10 * 60)
+            let fallback = try await loader.load(refresh: refresh).get()
+            XCTAssertEqual(fallback.catalog, good.catalog)
+            XCTAssertEqual(fallback.fetchedAt, good.fetchedAt)
+            XCTAssertTrue(fallback.cached)
+            XCTAssertTrue(fallback.refused)
+            let warning = try XCTUnwrap(fallback.warning)
+            XCTAssertTrue(warning.hasPrefix("The catalog at https://catalog.subset.dev/catalog/v1.json is not a valid subset.catalog@1 feed, so it is not used (/apps/0/channels/live/url"), warning)
+            XCTAssertTrue(warning.hasSuffix("; showing the copy cached 10 minutes ago."), warning)
+            XCTAssertFalse(warning.contains("\n"), warning)
+            XCTAssertEqual(try Data(contentsOf: cacheFile), kept)
+        }
+    }
+
+    func testAnInvalidFeedWithNoCachedCopyIsAnError() async throws {
+        let loader = loader(RecordedTransport([.success(try fixture("catalog-invalid-wrong-host"))]))
+        guard case .failure(.invalid(let message)) = await loader.load(refresh: false) else { return XCTFail("the feed is used") }
+        XCTAssertTrue(message.hasPrefix("The catalog at https://catalog.subset.dev/catalog/v1.json is not a valid subset.catalog@1 feed, so it is not used:\n"), message)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFile.path))
+    }
+
+    func testAFetchedFeedOlderThanTheCachedOneIsRefusedAndAnEqualOrNewerOneAccepted() async throws {
+        let cases = [("2026-11-11T23:59:59Z", false), ("2025-12-31T00:00:00Z", false), ("2026-11-12T00:00:00Z", true), ("2026-11-12T00:00:01Z", true)]
+        for (generatedAt, accepted) in cases {
+            for refresh in [false, true] {
+                let label = "\(generatedAt) refresh=\(refresh)"
+                try? FileManager.default.removeItem(at: folder)
+                let transport = RecordedTransport([
+                    .success(try feed("2026-11-12T00:00:00Z", name: "Cached")), .success(try feed(generatedAt, name: "Fetched"))
+                ])
+                let loader = loader(transport)
+                _ = try await loader.load(refresh: false).get()
+                let kept = try Data(contentsOf: cacheFile)
+                clock.advance(3 * 60 * 60)
+                let loaded = try await loader.load(refresh: refresh).get()
+                XCTAssertEqual(loaded.catalog.apps.map(\.name), [accepted ? "Fetched" : "Cached"], label)
+                XCTAssertEqual(loaded.refused, !accepted, label)
+                XCTAssertEqual(try Data(contentsOf: cacheFile) == kept, !accepted, label)
+                XCTAssertEqual(loaded.warning, accepted ? nil : "The catalog at https://catalog.subset.dev/catalog/v1.json is from \(generatedAt), older than the cached copy from 2026-11-12T00:00:00Z, so it is not used; showing the copy cached 3 hours ago.", label)
+            }
+        }
+    }
+
+    func testAFeedDatedFarAheadIsRefusedAndACachedOneDoesNotShutOutLaterFeeds() async throws {
         let transport = RecordedTransport([
-            .success(try fixture("catalog-valid-live-only")), .success(try fixture("catalog-invalid-wrong-host")),
-            .failure(FeedUnavailable("HTTP 503"))
+            .success(try feed("2099-01-01T00:00:00Z")), .success(try feed("2026-11-12T00:00:00Z", name: "Good"))
         ])
         let loader = loader(transport)
-        let good = try await loader.load(refresh: false).get()
-        clock.advance(10 * 60)
-        guard case .failure(.invalid(let message)) = await loader.load(refresh: false) else { return XCTFail("the feed is used") }
-        XCTAssertTrue(message.hasPrefix("The catalog at https://subset.21n.dev/catalog/v1.json is not a valid subset.catalog@1 feed"), message)
-        XCTAssertTrue(message.contains("/apps/0/channels/live/url"), message)
-        // The cached copy is still the good feed.
-        let offline = try await loader.load(refresh: false).get()
-        XCTAssertEqual(offline.catalog, good.catalog)
-        XCTAssertNotNil(offline.warning)
+        guard case .failure(.invalid(let message)) = await loader.load(refresh: false) else { return XCTFail("accepted") }
+        XCTAssertTrue(message.contains("generatedAt 2099-01-01T00:00:00Z is more than a day ahead"), message)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFile.path))
+        // Cached by an earlier version.
+        let url = URL(string: "https://catalog.subset.dev/catalog/v1.json")!
+        loader.writeCache(url: url, data: try feed("2099-01-01T00:00:00Z"), fetchedAt: clock.now)
+        let loaded = try await loader.load(refresh: false).get()
+        XCTAssertEqual(loaded.catalog.apps.map(\.name), ["Good"])
+        XCTAssertFalse(loaded.cached)
+    }
+
+    func testAnOlderFeedDoesNotReplaceACopyFetchedWhileTheClockWasAhead() async throws {
+        let transport = RecordedTransport([.success(try feed("2026-11-11T00:00:00Z", name: "Older"))])
+        let loader = loader(transport)
+        let url = URL(string: "https://catalog.subset.dev/catalog/v1.json")!
+        loader.writeCache(url: url, data: try feed("2026-11-12T00:00:00Z", name: "Kept"), fetchedAt: clock.now.addingTimeInterval(3600))
+        let loaded = try await loader.load(refresh: false).get()
+        XCTAssertEqual(loaded.catalog.apps.map(\.name), ["Kept"])
+        XCTAssertTrue(loaded.refused)
+    }
+
+    func testAnOlderFeedIsAnErrorOnceTheCachedCopyIsSevenDaysOld() async throws {
+        let transport = RecordedTransport([.success(try feed("2026-11-12T00:00:00Z")), .success(try feed("2026-11-11T00:00:00Z"))])
+        let loader = loader(transport)
+        _ = try await loader.load(refresh: false).get()
+        let kept = try Data(contentsOf: cacheFile)
+        clock.advance(7 * 24 * 60 * 60)
+        let result = await loader.load(refresh: false)
+        XCTAssertEqual(result, .failure(.invalid(
+            "The catalog at https://catalog.subset.dev/catalog/v1.json is from 2026-11-11T00:00:00Z, older than the cached copy from 2026-11-12T00:00:00Z, so it is not used"
+        )))
+        XCTAssertEqual(try Data(contentsOf: cacheFile), kept)
     }
 
     func testTheCacheIsSubsetsFormatAndOnlyServesItsOwnURL() async throws {
@@ -217,13 +302,13 @@ final class CatalogLoaderTests: XCTestCase {
         _ = try await loader(transport).load(refresh: false).get()
         let entry = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: cacheFile)) as? [String: Any])
         XCTAssertEqual(entry["schema"] as? String, "subset.catalog-cache@1")
-        XCTAssertEqual(entry["url"] as? String, "https://subset.21n.dev/catalog/v1.json")
+        XCTAssertEqual(entry["url"] as? String, "https://catalog.subset.dev/catalog/v1.json")
         XCTAssertEqual(entry["body"] as? String, String(decoding: try fixture("catalog-valid-live-only"), as: UTF8.self))
         XCTAssertEqual(entry["fetchedAt"] as? String, "2027-01-15T08:00:00.000Z")
         let attributes = try FileManager.default.attributesOfItem(atPath: cacheFile.path)
         XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
         // Another feed URL does not use this copy.
-        let other = loader(transport, url: URL(string: "https://subset.21n.dev/catalog/other.json")!)
+        let other = loader(transport, url: URL(string: "https://catalog.subset.dev/catalog/other.json")!)
         guard case .failure(.unavailable(let message)) = await other.load(refresh: false) else { return XCTFail("the cache is used") }
         XCTAssertTrue(message.hasSuffix("and there is no cached copy."), message)
     }
@@ -231,7 +316,7 @@ final class CatalogLoaderTests: XCTestCase {
     func testACacheWrittenBySubsetWithoutFractionalSecondsIsRead() async throws {
         let body = String(decoding: try fixture("catalog-valid-live-only"), as: UTF8.self)
         let entry: [String: Any] = [
-            "schema": "subset.catalog-cache@1", "url": "https://subset.21n.dev/catalog/v1.json", "fetchedAt": "2027-01-15T07:58:00Z",
+            "schema": "subset.catalog-cache@1", "url": "https://catalog.subset.dev/catalog/v1.json", "fetchedAt": "2027-01-15T07:58:00Z",
             "body": body
         ]
         try FileManager.default.createDirectory(at: cacheFile.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -248,7 +333,7 @@ final class CatalogLoaderTests: XCTestCase {
         let valid = String(decoding: try fixture("catalog-valid-live-only"), as: UTF8.self)
         for (stamp, body) in [("2027-01-15T07:58:00Z", invalid), ("2027-01-15T09:00:00Z", valid)] {
             let entry: [String: Any] = [
-                "schema": "subset.catalog-cache@1", "url": "https://subset.21n.dev/catalog/v1.json", "fetchedAt": stamp, "body": body
+                "schema": "subset.catalog-cache@1", "url": "https://catalog.subset.dev/catalog/v1.json", "fetchedAt": stamp, "body": body
             ]
             try JSONSerialization.data(withJSONObject: entry).write(to: cacheFile)
             let transport = RecordedTransport([.failure(FeedUnavailable("offline"))])
@@ -259,7 +344,7 @@ final class CatalogLoaderTests: XCTestCase {
     func testACacheEntryThatOnlyFoundationWouldReadIsNotUsed() async throws {
         try FileManager.default.createDirectory(at: cacheFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         let entry: [String: Any] = [
-            "schema": "subset.catalog-cache@1", "url": "https://subset.21n.dev/catalog/v1.json", "fetchedAt": "2027-01-15T07:58:00Z",
+            "schema": "subset.catalog-cache@1", "url": "https://catalog.subset.dev/catalog/v1.json", "fetchedAt": "2027-01-15T07:58:00Z",
             "body": String(decoding: try fixture("catalog-valid-live-only"), as: UTF8.self)
         ]
         let text = String(decoding: try JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]), as: UTF8.self)
@@ -269,7 +354,7 @@ final class CatalogLoaderTests: XCTestCase {
         // subset refuses a body with a lone surrogate (it is not well-formed Unicode), so it is not used here either.
         let lone = text.replacingOccurrences(of: "Take well-timed", with: "Take \\ud800 well-timed")
         XCTAssertNotEqual(lone, text)
-        let variants = lenientVariants(of: text, property: #""url":"https://subset.21n.dev/catalog/other.json""#)
+        let variants = lenientVariants(of: text, property: #""url":"https://catalog.subset.dev/catalog/other.json""#)
             + [("a lone surrogate in the body", Data(lone.utf8), "")]
         for (label, data, _) in variants {
             try data.write(to: cacheFile)

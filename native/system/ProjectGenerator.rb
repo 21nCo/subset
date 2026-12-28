@@ -26,6 +26,7 @@ processes_tests_group = project.main_group.new_group("ProcessesTests", "Tests/Pr
 disk_tests_group = project.main_group.new_group("DiskTests", "Tests/DiskTests")
 helper_group = project.main_group.new_group("Helper", "Helper")
 helper_tests_group = project.main_group.new_group("HelperTests", "Tests/HelperTests")
+app_tests_group = project.main_group.new_group("AppTests", "Tests/AppTests")
 
 # Each library is created before the targets that depend on it: the derived IDs come from the first path that reaches
 # an object, and a path through a dependency would include the ID it is deriving.
@@ -39,6 +40,7 @@ test_target = project.new_target(:unit_test_bundle, "SystemCoreTests", :osx, "14
 processes_test_target = project.new_target(:unit_test_bundle, "SystemProcessesTests", :osx, "14.0")
 disk_test_target = project.new_target(:unit_test_bundle, "SystemDiskTests", :osx, "14.0")
 helper_test_target = project.new_target(:unit_test_bundle, "SystemHelperTests", :osx, "14.0")
+app_test_target = project.new_target(:unit_test_bundle, "SubsetSystemTests", :osx, "14.0")
 processes_target.add_dependency(core_target)
 disk_target.add_dependency(core_target)
 disk_target.add_dependency(processes_target)
@@ -59,15 +61,19 @@ disk_test_target.add_dependency(disk_target)
 helper_test_target.add_dependency(core_target)
 helper_test_target.add_dependency(helper_target)
 helper_test_target.add_dependency(helper_tool_target)
+app_test_target.add_dependency(core_target)
+app_test_target.add_dependency(processes_target)
+app_test_target.add_dependency(disk_target)
 
 # new_target links Cocoa through a DEVELOPER_DIR path pinned to one SDK version; frameworks are added relative to
 # SDKROOT below instead.
 all_targets = [core_target, processes_target, disk_target, helper_target, helper_tool_target, app_target, test_target,
-               processes_test_target, disk_test_target, helper_test_target]
+               processes_test_target, disk_test_target, helper_test_target, app_test_target]
 all_targets.each { |target| target.frameworks_build_phase.files.to_a.each(&:remove_from_project) }
 project.frameworks_group.recursive_children.select { |child| child.isa == "PBXFileReference" }.each(&:remove_from_project)
 project.frameworks_group.groups.each(&:remove_from_project)
-[helper_tool_target, app_target, test_target, processes_test_target, disk_test_target, helper_test_target].each do |target|
+[helper_tool_target, app_target, test_target, processes_test_target, disk_test_target, helper_test_target,
+ app_test_target].each do |target|
   project.root_object.attributes["TargetAttributes"][target.uuid] = { "CreatedOnToolsVersion" => "26.4" }
 end
 
@@ -107,7 +113,7 @@ app_target.build_configurations.each do |config|
   config.build_settings["CODE_SIGN_STYLE"] = "Automatic"
   config.build_settings["MARKETING_VERSION"] = "0.1.0"
   config.build_settings["CURRENT_PROJECT_VERSION"] = "1"
-  config.build_settings.delete("ASSETCATALOG_COMPILER_APPICON_NAME")
+  config.build_settings["ASSETCATALOG_COMPILER_APPICON_NAME"] = "AppIcon"
   config.build_settings.delete("ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME")
   config.build_settings["LD_RUNPATH_SEARCH_PATHS"] = ["$(inherited)", "@executable_path/../Frameworks"]
 end
@@ -128,7 +134,8 @@ app_target.product_reference.name = "Subset System.app"
 
 # No test bundle has a host app: each tests its libraries without launching the menu-bar app or any UI.
 { test_target => "dev.subset.system.tests", processes_test_target => "dev.subset.system.processes-tests",
-  disk_test_target => "dev.subset.system.disk-tests", helper_test_target => "dev.subset.system.helper-tests" }.each do |target, id|
+  disk_test_target => "dev.subset.system.disk-tests", helper_test_target => "dev.subset.system.helper-tests",
+  app_test_target => "dev.subset.system.app-tests" }.each do |target, id|
   target.build_configurations.each do |config|
     COMMON_SETTINGS.each { |key, value| config.build_settings[key] = value }
     config.build_settings["PRODUCT_NAME"] = "$(TARGET_NAME)"
@@ -163,11 +170,18 @@ add_sources(tests_group, test_target, "Tests/CoreTests/*.swift")
 add_sources(processes_tests_group, processes_test_target, "Tests/ProcessesTests/*.swift")
 add_sources(disk_tests_group, disk_test_target, "Tests/DiskTests/*.swift")
 add_sources(helper_tests_group, helper_test_target, "Tests/HelperTests/*.swift")
+# The app's windows and delegate are compiled into their tests, since no bundle is hosted by the app; its entry point,
+# which would launch it, is left out.
+app_target.source_build_phase.files_references.reject { |file| file.path == "SubsetSystemApp.swift" }.each do |file|
+  app_test_target.source_build_phase.add_file_reference(file)
+end
+add_sources(app_tests_group, app_test_target, "Tests/AppTests/*.swift")
 # The schemas the helper's tests validate against, copied into the test bundle: the test runner may not be allowed to
 # read the source tree (a checkout on an external volume), while it can always read its own bundle.
 schemas_ref = project.main_group.new_file("schemas")
 schemas_ref.last_known_file_type = "folder"
 helper_test_target.resources_build_phase.add_file_reference(schemas_ref)
+app_target.resources_build_phase.add_file_reference(app_group.new_file("Assets.xcassets"))
 app_group.new_file("Info.plist")
 app_group.new_file("SubsetSystem.entitlements")
 
@@ -184,6 +198,9 @@ helper_tool_target.frameworks_build_phase.add_file_reference(core_target.product
 helper_tool_target.frameworks_build_phase.add_file_reference(helper_target.product_reference)
 helper_test_target.frameworks_build_phase.add_file_reference(core_target.product_reference)
 helper_test_target.frameworks_build_phase.add_file_reference(helper_target.product_reference)
+app_test_target.frameworks_build_phase.add_file_reference(core_target.product_reference)
+app_test_target.frameworks_build_phase.add_file_reference(processes_target.product_reference)
+app_test_target.frameworks_build_phase.add_file_reference(disk_target.product_reference)
 
 # Contents/Helpers/subset-system, signed on copy so a signed app's helper carries the app's identity.
 embed_helper = app_target.new_copy_files_build_phase("Embed Command-Line Helper")
@@ -193,6 +210,7 @@ embed_helper.add_file_reference(helper_tool_target.product_reference).settings =
 %w[AppKit.framework SwiftUI.framework].each do |framework|
   file_ref = project.frameworks_group.new_file("System/Library/Frameworks/#{framework}", :sdk_root)
   app_target.frameworks_build_phase.add_file_reference(file_ref)
+  app_test_target.frameworks_build_phase.add_file_reference(file_ref)
 end
 
 # Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
@@ -216,6 +234,7 @@ begin
   scheme.add_test_target(processes_test_target)
   scheme.add_test_target(disk_test_target)
   scheme.add_test_target(helper_test_target)
+  scheme.add_test_target(app_test_target)
   scheme.save_as(staged_path, "SubsetSystem", true)
 
   generated = Dir.glob("**/*", base: staged_path).select { |path| File.file?(File.join(staged_path, path)) }.sort

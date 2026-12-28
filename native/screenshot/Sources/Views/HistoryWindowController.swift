@@ -52,7 +52,7 @@ private struct HistoryView: View {
                 Spacer()
                 Picker("Type", selection: $selectedKind) {
                     Text("All").tag(CaptureKind?.none)
-                    ForEach(CaptureKind.allCases) { Text($0.title).tag(Optional($0)) }
+                    ForEach(CaptureKind.filterable) { Text($0.title).tag(Optional($0)) }
                 }.frame(width: 170)
                 TextField("Search names and tags", text: $search).textFieldStyle(.roundedBorder).frame(width: 220)
                     .accessibilityLabel("Search captures")
@@ -161,10 +161,16 @@ private struct HistoryCard: View {
             }
             if record.cloudShareURL != nil { Button("Manage Share…") { managingShare = true } }
             Button("Pin to the Screen") { appState.pin(record: record) }
-            Button(record.isFavorite ? "Remove Favorite" : "Favorite") { appState.history.toggleFavorite(id: record.id) }
+            Button(record.isFavorite ? "Remove Favorite" : "Favorite") {
+                appState.history.toggleFavorite(id: record.id)
+                appState.reportHistoryPersistenceError()
+            }
             Divider()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([record.fileURL]) }
-            Button("Delete", role: .destructive) { appState.history.delete(record) }
+            Button("Delete", role: .destructive) {
+                appState.history.delete(record)
+                appState.reportHistoryPersistenceError()
+            }
         }
         .onTapGesture(count: 2) { appState.openEditor(record: record) }
         // Decode a small thumbnail once, off the main actor, instead of the full file per render.

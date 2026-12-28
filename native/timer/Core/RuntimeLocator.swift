@@ -38,7 +38,7 @@ public enum RuntimeProblem: Error, Equatable, Sendable {
 }
 
 /// Finds Node.js 22.13 or later, the CLI's `engines` (the Homebrew paths, then the login shell with a 5-second limit, which covers nvm and
-/// similar managers) and then the CLI (`SUBSET_TIMER_CLI_PATH`, else the copy in the app's Resources).
+/// similar managers) and then the CLI (`SUBSET_TIMER_CLI_PATH` in Debug builds, else the copy in the app's Resources).
 public struct RuntimeLocator: Sendable {
     public static let minimumNode = (major: 22, minor: 13)
     public static let nodeCandidates = ["/opt/homebrew/bin/node", "/usr/local/bin/node"]
@@ -88,10 +88,13 @@ public struct RuntimeLocator: Sendable {
     }
 
     public func findCLI() -> Result<(String, Runtime.CLISource), RuntimeProblem> {
+        // Debug builds only: in a release, whoever starts the app could otherwise have it run another script.
+        #if DEBUG
         if let override = environment["SUBSET_TIMER_CLI_PATH"], !override.isEmpty {
             let path = (override as NSString).expandingTildeInPath
             return system.fileExists(path) ? .success((path, .override)) : .failure(.overrideMissing(path))
         }
+        #endif
         let bundled = ((resources ?? "") as NSString).appendingPathComponent("timer-cli/dist/cli.mjs")
         return resources != nil && system.fileExists(bundled) ? .success((bundled, .bundled)) : .failure(.bundledMissing(bundled))
     }

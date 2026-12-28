@@ -13,6 +13,13 @@ struct ActivitySignals {
         var idleSeconds: TimeInterval
         var signals: Set<PauseReason>
         var frontmostAppName: String?
+        /// Names the app keeping the display awake while the `.media` signal is on.
+        var displayAwakeReason: String?
+
+        /// The text for `reason`, naming the app behind it when this reading does.
+        func title(of reason: PauseReason) -> String {
+            reason == .media ? displayAwakeReason ?? reason.title : reason.title
+        }
     }
 
     func read(settings: BreakSettings) -> Reading {
@@ -21,9 +28,10 @@ struct ActivitySignals {
         if smart.meetingsAndCalls, Self.isMicrophoneInUse() || Self.isCameraInUse() {
             signals.insert(.meeting)
         }
-        if smart.mediaPlayback, Self.isDisplaySleepPrevented() {
-            signals.insert(.media)
-        }
+        let displayAwakeReason = smart.mediaPlayback
+            ? PowerAssertion.displayAwakeReason(Self.powerAssertions(now: .now), ownPID: ProcessInfo.processInfo.processIdentifier)
+            : nil
+        if displayAwakeReason != nil { signals.insert(.media) }
         let front = NSWorkspace.shared.frontmostApplication
         if let front, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             if smart.deepFocusApps,
@@ -38,7 +46,8 @@ struct ActivitySignals {
         return Reading(
             idleSeconds: settings.desktop.idle.isEnabled ? Self.idleSeconds() : 0,
             signals: signals,
-            frontmostAppName: front?.localizedName
+            frontmostAppName: front?.localizedName,
+            displayAwakeReason: displayAwakeReason
         )
     }
 
@@ -175,23 +184,31 @@ struct ActivitySignals {
 
     // MARK: - Display-sleep assertions
 
-    /// True when another process holds a power assertion that keeps the display awake. Video players,
-    /// browsers playing video, presentation apps, and call apps take this assertion; so do keep-awake
-    /// utilities, which therefore also trigger this pause.
-    static func isDisplaySleepPrevented() -> Bool {
+    /// Keys of the assertion dictionary that the public headers do not name. Without the first, an assertion counts as
+    /// fresh; without the second, a process that is not an app has no name.
+    private static let assertionCreatedKey = "AssertStartWhen"
+    private static let assertionProcessNameKey = "Process Name"
+
+    /// The power assertions of every process. `PowerAssertion.displayAwakeReason` decides which keep the display awake:
+    /// video players, browsers playing video, presentation apps, and call apps take one; so do keep-awake utilities,
+    /// which therefore also trigger this pause.
+    static func powerAssertions(now: Date) -> [PowerAssertion] {
         var unmanaged: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&unmanaged) == kIOReturnSuccess,
-              let byProcess = unmanaged?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return false }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let displayTypes: Set<String> = [kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionTypeNoDisplaySleep]
-        for (pid, assertions) in byProcess where pid.int32Value != ownPID {
-            for assertion in assertions {
-                if let type = assertion[kIOPMAssertionTypeKey] as? String, displayTypes.contains(type) {
-                    return true
-                }
+              let byProcess = unmanaged?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return [] }
+        return byProcess.flatMap { pid, assertions -> [PowerAssertion] in
+            assertions.compactMap { assertion -> PowerAssertion? in
+                guard let type = assertion[kIOPMAssertionTypeKey] as? String else { return nil }
+                // Only a display assertion's app is ever shown, so only its name is looked up.
+                let name = PowerAssertion.displayTypes.contains(type)
+                    ? NSRunningApplication(processIdentifier: pid.int32Value)?.localizedName ?? assertion[assertionProcessNameKey] as? String
+                    : nil
+                return PowerAssertion(
+                    pid: pid.int32Value, type: type, appName: name,
+                    heldFor: (assertion[assertionCreatedKey] as? Date).map { now.timeIntervalSince($0) }
+                )
             }
         }
-        return false
     }
 
     // MARK: - Games

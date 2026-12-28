@@ -12,7 +12,8 @@
     "dist",
     "web",
     "mcp-app",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22"

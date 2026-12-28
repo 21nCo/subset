@@ -64,6 +64,14 @@ jobs:
           sudo xcode-select --switch "$xcode/Contents/Developer"
           xcodebuild -version
 
+      - name: Generated project is current
+        working-directory: native/breaks
+        run: |
+          gem install --user-install xcodeproj -v 1.27.0
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          ruby ProjectGenerator.rb
+          git diff --exit-code -- Breaks.xcodeproj
+
       - name: Build and test BreaksMac
         run: >-
           xcodebuild -project native/breaks/Breaks.xcodeproj -scheme BreaksMac -destination 'platform=macOS'
@@ -106,7 +114,7 @@ jobs:
           root="$RUNNER_TEMP/subset-install"
           mkdir -p "$root/apps" "$root/home" "$root/Applications" "$root/user-Applications"
           HOME="$root/home" SUBSET_APPLICATIONS_DIRS="$root/Applications:$root/user-Applications" \
-            node packages/subset-dev/src/cli.mjs install breaks --dir "$root/apps"
+            node --import ./packages/subset-dev/test/test-overrides.mjs packages/subset-dev/src/cli.mjs install breaks --dir "$root/apps"
           test "$(ls -A "$root/apps")" = "Breaks.app"
           codesign --verify --deep --strict --verbose=2 "$root/apps/Breaks.app"
           spctl --assess --type execute --verbose=2 "$root/apps/Breaks.app"
@@ -122,9 +130,9 @@ jobs:
           mkdir -p "$root/home" "$root/Applications" "$root/user-Applications" "$root/Trash"
           export HOME="$root/home" SUBSET_APPLICATIONS_DIRS="$root/Applications:$root/user-Applications" SUBSET_TRASH_DIR="$root/Trash"
           receipt="$root/home/Library/Application Support/Subset/receipts/dev.subset.breaks.json"
-          node packages/subset-dev/src/cli.mjs install breaks --dir "$root/Applications"
+          node --import ./packages/subset-dev/test/test-overrides.mjs packages/subset-dev/src/cli.mjs install breaks --dir "$root/Applications"
           test -f "$receipt"
-          node packages/subset-dev/src/cli.mjs uninstall breaks
+          node --import ./packages/subset-dev/test/test-overrides.mjs packages/subset-dev/src/cli.mjs uninstall breaks
           test -z "$(ls -A "$root/Applications")"
           test ! -e "$receipt"
           trashed="$(ls -A "$root/Trash")"

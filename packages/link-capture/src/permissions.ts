@@ -18,19 +18,21 @@ export const LINK_CAPTURE_OPTIONAL_HOST_PERMISSIONS = ['http://*/*', 'https://*/
  * repeats extfn's `background.js` for Firefox: extfn 0.1 writes only `service_worker`, which Firefox does not run,
  * and Chromium 121 and later ignore `scripts` next to `service_worker`.
  * TEMPORARY until extfn 0.2.0 (SFO-44) writes `background.scripts` for Firefox itself.
+ * `incognito` keeps the extension out of private windows, whose captures would share storage with the normal ones.
  */
 export function linkCaptureManifest() {
   return {
     permissions: [...LINK_CAPTURE_PERMISSIONS],
     optional_host_permissions: [...LINK_CAPTURE_OPTIONAL_HOST_PERMISSIONS],
-    background: { scripts: ['background.js'] }
+    background: { scripts: ['background.js'] },
+    incognito: 'not_allowed' as const
   };
 }
 
 /** The match pattern for a server's origin, for example `https://bookmarks.example.com/*`. Ports are not part of a match pattern. */
 export function serverOriginPattern(url: string): string {
   const normalized = serverUrl(url);
-  if (!normalized) throw new TypeError('The server URL must be an http(s) URL without credentials');
+  if (!normalized) throw new TypeError('The server URL must be an https URL (http only for this computer) without credentials');
   const { protocol, hostname } = new URL(normalized);
   return `${protocol}//${hostname}/*`;
 }

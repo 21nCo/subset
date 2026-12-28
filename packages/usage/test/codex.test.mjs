@@ -377,6 +377,19 @@ test('request errors and malformed responses are safe failures distinct from tra
   }
 });
 
+test('a rate-limited read is reported as such, without the server text', async (t) => {
+  mockTransport(t, (child, message, callback) => {
+    callback();
+    if (message.id) child.stdout.write(`${JSON.stringify(message.method === 'account/rateLimits/read'
+      ? { id: message.id, error: { code: -32603, message: 'GET https://private.example failed: 429 Too Many Requests' } }
+      : { id: message.id, result: { account: { type: 'chatgpt', planType: 'plus' } } })}\n`);
+  });
+  const account = await readCodexProfile({ ...profile, codexHome: tmpdir() }, { timeoutMs: 1000 });
+  assert.equal(account.state, 'unavailable');
+  assert.deepEqual(account.errors, [{ code: 'codex_rate_limited', message: 'Codex app-server request failed.' }]);
+  validStatus([account]);
+});
+
 test('ignores server-initiated requests that reuse a pending response ID', async (t) => {
   mockTransport(t, (child, message, callback) => {
     callback();

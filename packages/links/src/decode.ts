@@ -1,3 +1,4 @@
+import { MAX_TOKEN_LENGTH } from './details.js';
 import { scanHtml } from './tokens.js';
 
 /** Only this many bytes of a document are parsed. A string counts as its UTF-8 encoding. */
@@ -13,12 +14,12 @@ export interface ContentType {
   charset?: string;
 }
 
-/** Parses a Content-Type header value. Returns undefined for a value without a valid `type/subtype`. */
+/** Parses a Content-Type header value. Returns undefined for a value without a valid `type/subtype` of at most `MAX_TOKEN_LENGTH` characters. */
 export function parseContentType(value: string | undefined): ContentType | undefined {
   if (!value) return undefined;
   const [mediaType = '', ...parameters] = value.split(';');
   const essence = mediaType.trim().toLowerCase();
-  if (!/^[a-z0-9!#$%&'*+.^_`|~-]+\/[a-z0-9!#$%&'*+.^_`|~-]+$/.test(essence)) return undefined;
+  if (essence.length > MAX_TOKEN_LENGTH || !/^[a-z0-9!#$%&'*+.^_`|~-]+\/[a-z0-9!#$%&'*+.^_`|~-]+$/.test(essence)) return undefined;
   const charset = CHARSET_PARAMETER.exec(parameters.join(';'));
   const label = charset?.[1] ?? charset?.[2] ?? charset?.[3];
   return label ? { essence, charset: label.trim() } : { essence };

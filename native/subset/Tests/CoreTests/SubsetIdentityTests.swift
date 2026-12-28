@@ -37,5 +37,6 @@ final class SubsetIdentityTests: XCTestCase {
         XCTAssertEqual(plist["CFBundleShortVersionString"] as? String, "$(MARKETING_VERSION)")
         XCTAssertEqual(plist["LSMinimumSystemVersion"] as? String, "$(MACOSX_DEPLOYMENT_TARGET)")
         XCTAssertEqual(plist["CFBundleName"] as? String, SubsetIdentity.appName)
+        XCTAssertEqual(plist["CFBundleIconName"] as? String, "AppIcon")
     }
 }

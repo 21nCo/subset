@@ -2,6 +2,8 @@
 // Linux, where there is no plutil.
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+// The tests name their folders and feed with the test-only environment variables.
+import './test-overrides.mjs';
 
 const escape = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 

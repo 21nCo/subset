@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "E97B14F0DF243D46474470145DAE1CB2"
+               BlueprintIdentifier = "08384DE3E671A7A1FAEF59E8AEF002DD"
                BuildableName = "Subset System.app"
                BlueprintName = "SubsetSystem"
                ReferencedContainer = "container:System.xcodeproj">
@@ -44,7 +44,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "E97B14F0DF243D46474470145DAE1CB2"
+            BlueprintIdentifier = "08384DE3E671A7A1FAEF59E8AEF002DD"
             BuildableName = "Subset System.app"
             BlueprintName = "SubsetSystem"
             ReferencedContainer = "container:System.xcodeproj">
@@ -91,6 +91,16 @@
                ReferencedContainer = "container:System.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "DE50A58BD40D041CE25A0D22040F0B75"
+               BuildableName = "SubsetSystemTests.xctest"
+               BlueprintName = "SubsetSystemTests"
+               ReferencedContainer = "container:System.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
@@ -107,7 +117,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "E97B14F0DF243D46474470145DAE1CB2"
+            BlueprintIdentifier = "08384DE3E671A7A1FAEF59E8AEF002DD"
             BuildableName = "Subset System.app"
             BlueprintName = "SubsetSystem"
             ReferencedContainer = "container:System.xcodeproj">
@@ -124,7 +134,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "E97B14F0DF243D46474470145DAE1CB2"
+            BlueprintIdentifier = "08384DE3E671A7A1FAEF59E8AEF002DD"
             BuildableName = "Subset System.app"
             BlueprintName = "SubsetSystem"
             ReferencedContainer = "container:System.xcodeproj">

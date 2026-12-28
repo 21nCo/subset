@@ -113,6 +113,158 @@ final class BreaksTests: XCTestCase {
         XCTAssertEqual(repository.loadRecords().map(\.id), [records[0].id, records[1].id, records[2].id, newer.id])
     }
 
+    // MARK: - Saved data from other builds
+
+    /// Settings as 0.1.0 saved them, with every value changed from its default. It had no `hardStops` and no version.
+    private let settingsFrom010 = """
+    {
+      "workInterval": 2700, "shortBreakDuration": 40, "longBreakEnabled": true, "longBreakDuration": 600,
+      "longBreakFrequency": 4, "discipline": "hardcore", "snoozesAllowedPerDay": 2, "allowEarlyEnd": false,
+      "earlyEndProgress": 0.5, "screenTimeEnforcement": false, "shieldEveryAppAndWebsite": false,
+      "officeHours": {"isEnabled": false, "startHour": 9, "startMinute": 15, "endHour": 17, "endMinute": 45, "weekdays": [3, 4]},
+      "plannedBreaks": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Tea", "symbol": "cup.and.saucer",
+        "hour": 11, "minute": 5, "duration": 1200, "weekdays": [2], "isEnabled": false}],
+      "reminder": {"headsUpEnabled": false, "headsUpLeadTime": 120, "visibleDuration": 20, "countdownEnabled": false,
+        "countdownDuration": 9, "overtimeNudgeEnabled": false, "overtimeShowsWhenPaused": true, "position": "topTrailing"},
+      "smartPause": {"focusMode": false, "meetingsAndCalls": false, "mediaPlayback": false, "calendarEvents": true,
+        "deepFocusApps": true, "games": true, "gracePeriod": 90},
+      "wellness": {"postureEnabled": false, "postureInterval": 3600, "blinkEnabled": false, "blinkInterval": 1200,
+        "dimsBackground": false, "largePresentation": true},
+      "customization": {"background": "dusk", "soundName": "Forest tone", "soundVolume": 0.25, "hapticsEnabled": false,
+        "customBackgroundFilename": "background.png", "customSoundFilename": "sound.wav", "messages": ["Look up."]},
+      "automation": {"startShortcutName": "Start", "endShortcutName": "End", "runStartShortcut": true, "runEndShortcut": true},
+      "desktop": {"idle": {"isEnabled": false, "pauseAfter": 120, "resetAfter": 900},
+        "pauseApps": [{"bundleID": "com.example.app", "name": "Example"}], "overlayStyle": "dim", "showsMenuBarCountdown": false}
+    }
+    """
+
+    private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
+        let suiteName = "BreaksTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        try body(defaults)
+    }
+
+    func testUpgradeFrom010KeepsEverySettingAndTheHistory() throws {
+        var expected = BreakSettings()
+        expected.workInterval = 2700
+        expected.shortBreakDuration = 40
+        expected.longBreakEnabled = true
+        expected.longBreakDuration = 600
+        expected.longBreakFrequency = 4
+        expected.discipline = .hardcore
+        expected.snoozesAllowedPerDay = 2
+        expected.allowEarlyEnd = false
+        expected.earlyEndProgress = 0.5
+        expected.screenTimeEnforcement = false
+        expected.shieldEveryAppAndWebsite = false
+        expected.officeHours = OfficeHours(isEnabled: false, startHour: 9, startMinute: 15, endHour: 17, endMinute: 45, weekdays: [3, 4])
+        expected.plannedBreaks = [PlannedBreak(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, name: "Tea", symbol: "cup.and.saucer",
+                                               hour: 11, minute: 5, duration: 1200, weekdays: [2], isEnabled: false)]
+        expected.reminder = ReminderSettings(headsUpEnabled: false, headsUpLeadTime: 120, visibleDuration: 20, countdownEnabled: false,
+                                             countdownDuration: 9, overtimeNudgeEnabled: false, overtimeShowsWhenPaused: true, position: .topTrailing)
+        expected.smartPause = SmartPauseSettings(focusMode: false, meetingsAndCalls: false, mediaPlayback: false, calendarEvents: true,
+                                                 deepFocusApps: true, games: true, gracePeriod: 90)
+        expected.wellness = WellnessSettings(postureEnabled: false, postureInterval: 3600, blinkEnabled: false, blinkInterval: 1200,
+                                             dimsBackground: false, largePresentation: true)
+        expected.customization = CustomizationSettings(background: .dusk, soundName: "Forest tone", soundVolume: 0.25, hapticsEnabled: false,
+                                                       customBackgroundFilename: "background.png", customSoundFilename: "sound.wav", messages: ["Look up."])
+        expected.automation = AutomationSettings(startShortcutName: "Start", endShortcutName: "End", runStartShortcut: true, runEndShortcut: true)
+        expected.desktop = DesktopSettings(idle: IdleSettings(isEnabled: false, pauseAfter: 120, resetAfter: 900),
+                                           pauseApps: [PauseApp(bundleID: "com.example.app", name: "Example")], overlayStyle: .dim, showsMenuBarCountdown: false)
+
+        try withDefaults { defaults in
+            defaults.set(Data(settingsFrom010.utf8), forKey: SharedStore.settingsKey)
+            defaults.set(Data("""
+            {"phase": "paused", "focusStartedAt": 800000000, "nextBreakAt": 800001200, "pausedRemaining": 300, "completedShortBreaks": 2,
+             "snoozesUsedToday": 1, "snoozeDay": 799977600, "deliveredPlannedOccurrences": {}, "pauseReason": "manual"}
+            """.utf8), forKey: SharedStore.snapshotKey)
+            defaults.set(Data("""
+            [{"id": "00000000-0000-4000-8000-000000000002", "startedAt": 800000000, "endedAt": 800000020, "plannedDuration": 20,
+              "kind": "short", "completed": true, "skipped": false, "focusDuration": 1200}]
+            """.utf8), forKey: SharedStore.recordsKey)
+            let repository = BreakRepository(defaults: defaults)
+            XCTAssertEqual(repository.storedSchemaVersion, 0)
+
+            let settings = repository.loadSettings()
+            let snapshot = repository.loadSnapshot(settings: settings)
+            let records = repository.loadRecords()
+            XCTAssertEqual(settings, expected)
+            XCTAssertEqual(snapshot.phase, .paused)
+            XCTAssertEqual(snapshot.pausedRemaining, 300)
+            XCTAssertEqual(snapshot.completedShortBreaks, 2)
+            XCTAssertEqual(records.map(\.focusDuration), [1200])
+            for key in [SharedStore.settingsKey, SharedStore.snapshotKey, SharedStore.recordsKey] {
+                XCTAssertNil(defaults.object(forKey: SharedStore.backupKey(for: key)), "\(key) was read, so it needs no backup")
+            }
+
+            // Saved by this build, as at launch: nothing is lost and the version is stored.
+            repository.save(settings: settings, snapshot: snapshot, records: records)
+            XCTAssertEqual(repository.storedSchemaVersion, BreakRepository.schemaVersion)
+            XCTAssertEqual(repository.loadSettings(), expected)
+            XCTAssertEqual(repository.loadRecords(), records)
+        }
+    }
+
+    func testUnreadableSavedDataIsKeptUnderABackupKey() throws {
+        try withDefaults { defaults in
+            let keys = [SharedStore.settingsKey, SharedStore.snapshotKey, SharedStore.recordsKey, SharedStore.hardStopRecordsKey]
+            // A discipline level this build does not know, and values that are not what each key holds.
+            let blobs = [#"{"workInterval": 2700, "discipline": "unknown"}"#, #"{"phase": "unknown"}"#, #"[{"kind": "unknown"}]"#, "not JSON"].map { Data($0.utf8) }
+            for (key, blob) in zip(keys, blobs) { defaults.set(blob, forKey: key) }
+            let repository = BreakRepository(defaults: defaults)
+
+            let settings = repository.loadSettings()
+            let snapshot = repository.loadSnapshot(settings: settings)
+            let records = repository.loadRecords()
+            XCTAssertEqual(settings, BreakSettings())
+            XCTAssertEqual(snapshot.phase, .focusing)
+            XCTAssertEqual(records, [])
+            repository.save(settings: settings, snapshot: snapshot, records: records)
+
+            for (key, blob) in zip(keys, blobs) {
+                XCTAssertEqual(defaults.data(forKey: SharedStore.backupKey(for: key)), blob, key)
+                XCTAssertNotEqual(defaults.data(forKey: key), blob, key)
+            }
+            // Read again after the save, the backups stay.
+            _ = repository.loadSettings()
+            XCTAssertEqual(defaults.data(forKey: SharedStore.backupKey(for: SharedStore.settingsKey)), blobs[0])
+        }
+    }
+
+    func testReadableHistoryIsKeptWhenTheHardStopHistoryIsNot() throws {
+        try withDefaults { defaults in
+            let repository = BreakRepository(defaults: defaults)
+            let record = BreakRecord(startedAt: .now, endedAt: .now, plannedDuration: 20, kind: .short, completed: true, skipped: false)
+            repository.save(settings: BreakSettings(), snapshot: EngineSnapshot(), records: [record])
+            // Not data at all.
+            defaults.set("test-value", forKey: SharedStore.hardStopRecordsKey)
+            XCTAssertEqual(repository.loadRecords().map(\.id), [record.id])
+            XCTAssertEqual(defaults.string(forKey: SharedStore.backupKey(for: SharedStore.hardStopRecordsKey)), "test-value")
+            XCTAssertNil(defaults.object(forKey: SharedStore.backupKey(for: SharedStore.recordsKey)))
+        }
+    }
+
+    func testDataSavedByANewerBuildIsBackedUpBeforeItIsSavedOver() throws {
+        try withDefaults { defaults in
+            let repository = BreakRepository(defaults: defaults)
+            var settings = BreakSettings()
+            settings.workInterval = 2700
+            repository.save(settings: settings, snapshot: EngineSnapshot(), records: [])
+            // A newer build adds a setting that this one would drop.
+            var newer = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: SharedStore.settingsKey))) as? [String: Any])
+            newer["newSetting"] = "test-value"
+            let blob = try JSONSerialization.data(withJSONObject: newer)
+            defaults.set(blob, forKey: SharedStore.settingsKey)
+            defaults.set(NSNumber(value: BreakRepository.schemaVersion + 1), forKey: SharedStore.schemaVersionKey)
+
+            XCTAssertEqual(repository.loadSettings(), settings, "What this build knows is still used")
+            repository.save(settings: settings, snapshot: EngineSnapshot(), records: [])
+            XCTAssertEqual(defaults.data(forKey: SharedStore.backupKey(for: SharedStore.settingsKey)), blob)
+            XCTAssertEqual(repository.storedSchemaVersion, BreakRepository.schemaVersion)
+        }
+    }
+
     // MARK: - Hard stops
 
     private var utc: Calendar {

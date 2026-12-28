@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import SystemCore
 import SystemDisk
@@ -27,6 +28,7 @@ struct CleanupSheetView: View {
         .padding(16)
         .frame(minWidth: 620, idealWidth: 680, minHeight: 420, idealHeight: 520)
         .interactiveDismissDisabled(sheet.isRunning)
+        .background(QuitStaysPossible())
     }
 
     private var header: some View {
@@ -157,6 +159,23 @@ struct CleanupSheetView: View {
     private var canConfirm: Bool {
         if case let .success(preview) = sheet.preview { return preview.canConfirm }
         return false
+    }
+}
+
+/// Lets the app quit while the sheet is open. By default AppKit drops a request to quit while a window has a sheet, and
+/// never asks the app delegate, so its question about a running cleanup would not come up.
+private struct QuitStaysPossible: NSViewRepresentable {
+    func makeNSView(context _: Context) -> NSView { WindowReader() }
+
+    func updateNSView(_: NSView, context _: Context) {
+        // The window is set up when the view joins it.
+    }
+
+    private final class WindowReader: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.preventsApplicationTerminationWhenModal = false
+        }
     }
 }
 

@@ -158,7 +158,7 @@ struct SmartPauseSettingsTab: View {
             } header: {
                 Text("Pause reminders during")
             } footer: {
-                Text("Meetings: another app is using the microphone or a camera. Video: an app is keeping the display awake, which video players, browsers playing video, and keep-awake utilities do. Games: the app in front declares the Games category. Breaks never records audio or video.")
+                Text("Meetings: another app is using the microphone or a camera. Video: an app is keeping the display awake, which video players, browsers playing video, and keep-awake utilities do; an app that keeps it awake for more than 3 hours is ignored. Games: the app in front declares the Games category. Resume reminders in the menu bar overrides a pause until its cause ends. Breaks never records audio or video.")
             }
 
             Section("Apps that pause reminders") {
@@ -226,7 +226,8 @@ private struct DetectedNow: View {
     }
 
     private var detectedSignals: String {
-        let names = PauseReason.allCases.filter { controller.lastReading.signals.contains($0) }.map(\.title)
+        let reading = controller.lastReading
+        let names = PauseReason.allCases.filter(reading.signals.contains).map(reading.title(of:))
         return names.isEmpty ? "None" : names.joined(separator: ", ")
     }
 }
@@ -323,7 +324,7 @@ struct ScheduleSettingsTab: View {
         } header: {
             Text("Hard stops")
         } footer: {
-            Text("A hard stop covers the screen at a set time, even while reminders are paused or outside office hours. Up to \(HardStop.maximumCount). Changes apply within a second. A stop that is running or waiting for a call keeps its current settings until it ends; turning off a stop that waits for a call stops it waiting.")
+            Text("A hard stop covers the screen at a set time, even while reminders are paused or outside office hours. Up to \(HardStop.maximumCount). Changes apply within a second. A stop that is running or waiting for a call keeps its current settings until it ends; turning off a stop that waits for a call stops it waiting. Every hard stop has an emergency exit, whatever its escape hatch: hold Emergency exit on its screen for \(Int(HardStopEmergencyExit.holdDuration)) seconds, then type \(HardStopEmergencyExit.word).")
         }
     }
 

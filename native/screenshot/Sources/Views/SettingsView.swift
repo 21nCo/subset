@@ -40,7 +40,6 @@ struct SettingsView: View {
     private var settingsContent: some View {
         switch preferences.selectedSettingsTab {
         case .general: general
-        case .wallpaper: wallpaper
         case .shortcuts: shortcuts
         case .quickAccess: quickAccess
         case .recording: recording
@@ -60,7 +59,7 @@ struct SettingsView: View {
                         Text("Screenshot needs Screen Recording permission before it can capture or record. macOS asks the first time you capture; you can also grant it now in System Settings, then quit and reopen Screenshot.")
                             .fixedSize(horizontal: false, vertical: true)
                         permissionRow("Screen Recording", granted: screenRecordingGranted, pane: "Privacy_ScreenCapture")
-                        permissionRow("Accessibility (scrolling capture and keystrokes only)", granted: accessibilityGranted, pane: "Privacy_Accessibility")
+                        permissionRow("Accessibility (showing keystrokes only)", granted: accessibilityGranted, pane: "Privacy_Accessibility")
                         Text(captureAreaHint)
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -85,20 +84,6 @@ struct SettingsView: View {
                         Text("1 month").tag(30)
                         Text("Forever").tag(36_500)
                     }.labelsHidden().frame(width: 150)
-                }
-            }
-        }
-    }
-
-    private var wallpaper: some View {
-        settingsGroup("Desktop capture") {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Window captures can be placed on a wallpaper in the Annotate Background tool.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack(spacing: 12) {
-                    ForEach([Color.purple, .blue, .pink, .orange], id: \.self) { color in
-                        RoundedRectangle(cornerRadius: 10).fill(color.gradient).frame(width: 74, height: 48)
-                    }
                 }
             }
         }
@@ -132,8 +117,6 @@ struct SettingsView: View {
                 VStack(spacing: 0) {
                     shortcutRow("Undo / Redo", "⌘Z / ⇧⌘Z")
                     Divider()
-                    shortcutRow("Save editable project", "⌘S")
-                    Divider()
                     shortcutRow("Copy annotated image", "⇧⌘C")
                     Divider()
                     shortcutRow("Export", "⌘E")
@@ -143,9 +126,12 @@ struct SettingsView: View {
             }
             settingsGroup("Automation URLs") {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(["capture-area", "capture-window", "capture-fullscreen", "scrolling-capture", "record-screen", "capture-text", "history"], id: \.self) { action in
+                    ForEach(["capture-area", "capture-window", "capture-fullscreen", "capture-previous-area", "record-screen", "record-gif", "capture-text", "history"], id: \.self) { action in
                         Text("subset-screenshot://\(action)").font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     }
+                    Text("Any app or web page can open these. Nothing is captured until you confirm the request or drag out an area, and these captures are never uploaded automatically.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -241,7 +227,7 @@ struct SettingsView: View {
                     }
                     Text("A bar on the overlay shows the time left. Hovering over the overlay pauses the countdown; moving away starts it again.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text("The overlay supports drag-and-drop, context actions, upload progress, pinning, and reopening editable annotations.")
+                    Text("Drag the preview into another app, or use the buttons and the right-click menu to copy, annotate, pin, show or share the capture.")
                         .foregroundStyle(.secondary)
                     Button("Restore Last Capture") { appState.restoreMostRecent() }
                 }
@@ -254,7 +240,12 @@ struct SettingsView: View {
             settingsGroup("Audio and presentation") {
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle("Record computer audio", isOn: $preferences.recordSystemAudio)
-                    Toggle("Record microphone", isOn: $preferences.recordMicrophone)
+                    if #available(macOS 15.0, *) {
+                        Toggle("Record microphone", isOn: $preferences.recordMicrophone)
+                    } else {
+                        Text("Recording the microphone needs macOS 15 or later.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Toggle("Show camera overlay", isOn: $preferences.showCamera)
                     Toggle("Show keystrokes", isOn: $preferences.showKeystrokes)
                     Toggle("Highlight mouse clicks", isOn: $preferences.highlightClicks)
@@ -263,7 +254,8 @@ struct SettingsView: View {
             settingsGroup("Recording controls") {
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle("Show controls while recording", isOn: $preferences.showRecordingControls)
-                    Toggle("Display recording time", isOn: $preferences.showRecordingTime)
+                    Toggle("Display recording time in the controls", isOn: $preferences.showRecordingTime)
+                        .disabled(!preferences.showRecordingControls)
                     Toggle("Open Video Editor after recording", isOn: $preferences.openVideoEditor)
                 }
             }
@@ -273,10 +265,7 @@ struct SettingsView: View {
     private var screenshots: some View {
         VStack(spacing: 14) {
             settingsGroup("Capture") {
-                VStack(alignment: .leading, spacing: 10) {
-                    Toggle("Capture cursor", isOn: $preferences.includeCursor)
-                    Toggle("Capture window shadow", isOn: $preferences.captureWindowShadow)
-                }
+                Toggle("Capture cursor", isOn: $preferences.includeCursor)
             }
             settingsGroup("Saving") {
                 VStack(spacing: 12) {
@@ -305,13 +294,15 @@ struct SettingsView: View {
     }
 
     private var annotate: some View {
-        settingsGroup("Editor defaults") {
+        let lastImage = appState.history.records.first { $0.kind != .recording && $0.kind != .gif }
+        return settingsGroup("Editor") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("The editor remembers the last tool, color, stroke width, text size, pixelation mode, snapping preference, and background preset.")
+                Text("Annotations are kept only while the editor is open. Export the image to keep them.")
                     .foregroundStyle(.secondary)
                 Button("Open Last Capture in Annotate") {
-                    if let record = appState.history.records.first { appState.openEditor(record: record) }
+                    if let lastImage { appState.openEditor(record: lastImage) }
                 }
+                .disabled(lastImage == nil)
             }
         }
     }

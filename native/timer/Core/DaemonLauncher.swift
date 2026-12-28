@@ -6,6 +6,12 @@ import os
 /// output appended to `daemon.log` as the CLI's own client does (packages/timer-cli/src/daemon/client.mjs).
 public enum DaemonLauncher {
     static let maxLogBytes = 1024 * 1024
+    /// The only variables the daemon gets from the app's environment, as it outlives the app: the macOS part of
+    /// client.mjs `DAEMON_ENV`.
+    static let keptEnvironment: Set<String> = [
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_TIME",
+        "__CF_USER_TEXT_ENCODING", "SUBSET_TIMER_ALERTS"
+    ]
 
     public enum LaunchError: Error, Equatable, LocalizedError {
         case dataDirectory(String)
@@ -34,12 +40,13 @@ public enum DaemonLauncher {
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_addopen(&actions, 1, paths.log, O_WRONLY | O_CREAT | O_APPEND, 0o600)
         posix_spawn_file_actions_adddup2(&actions, 1, 2)
+        posix_spawn_file_actions_addchdir_np(&actions, paths.dataDir)
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
         // A new session: neither the app's quitting nor a signal to its process group reaches the daemon.
         posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
-        var env = environment
+        var env = environment.filter { keptEnvironment.contains($0.key) }
         env["SUBSET_TIMER_DATA_DIR"] = paths.dataDir
         let arguments = [node, cli, "daemon", "run"]
         let argv = arguments.map { strdup($0) } + [nil]
@@ -90,10 +97,13 @@ public final class LaunchedDaemon: Sendable {
 
 enum DaemonLock {
     /// True while a live process holds `daemon.lock` (client.mjs `lockHeld`, without its check for a reused pid).
-    static func held(at path: String) -> Bool {
+    static func held(at path: String) -> Bool { holder(at: path) != nil }
+
+    /// The live process that holds `daemon.lock`, or nil.
+    static func holder(at path: String) -> pid_t? {
         guard let text = try? String(contentsOfFile: path, encoding: .utf8),
               let match = text.wholeMatch(of: /([0-9]+)\n(?:[0-9a-f]{32}\n(?:[!-~]{1,128}\n)?)?/),
-              let pid = pid_t(match.1), pid > 0 else { return false }
-        return kill(pid, 0) == 0 || errno == EPERM
+              let pid = pid_t(match.1), pid > 0 else { return nil }
+        return kill(pid, 0) == 0 || errno == EPERM ? pid : nil
     }
 }

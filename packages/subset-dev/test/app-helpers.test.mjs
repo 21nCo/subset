@@ -12,7 +12,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEVELOPER_ID_REQUIREMENT, findAppHelper, helperDeclarationProblems } from '../src/helpers.mjs';
+import { findAppHelper, helperDeclarationProblems } from '../src/helpers.mjs';
+import { DEVELOPER_ID_REQUIREMENT } from '../src/macos/verify.mjs';
 import { readMacosReleaseManifests } from '../../../scripts/release-macos.mjs';
 import { resolveTool, TOOLS } from '../src/tools.mjs';
 import { makeApp, stubPlutil } from './helpers.mjs';
@@ -20,6 +21,9 @@ import { makeApp, stubPlutil } from './helpers.mjs';
 const skip = process.platform === 'win32' && 'the stand-ins are shebang scripts, which Windows cannot run';
 const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
 const preload = fileURLToPath(new URL('./install-preload.mjs', import.meta.url));
+const testOverrides = new URL('./test-overrides.mjs', import.meta.url).href;
+// Lists usage 0.2.0 and a timer with only the beta 0.1.0-beta.3.
+const feedUrl = new URL('../../catalog/feed/fixtures/catalog-valid-tools-only.json', import.meta.url).href;
 // Without links in it (macOS's temporary folder is under /var, a link to /private/var), as the launcher resolves them.
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'subset-helpers-test-')));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -120,6 +124,8 @@ function installApp(dir, name, { helper = name === 'timer' || name === 'minutes'
 const environment = (extra) => ({
   ...process.env,
   HOME: root,
+  XDG_CACHE_HOME: '',
+  SUBSET_CATALOG_URL: feedUrl,
   SUBSET_APPLICATIONS_DIRS: `${apps}${path.delimiter}${userApps}`,
   STUB_TOOL_MAP: stubMap,
   npm_execpath: path.join(root, 'npm', 'npx-cli.js'),
@@ -167,9 +173,10 @@ test('loads a node helper into its own process, as it loads an npm tool, without
 
 test('a version given runs the npm package, never the installed app', { skip }, () => {
   installApp(apps, 'timer');
-  for (const version of ['beta', 'latest', '0.2.0']) {
+  // The beta the catalog lists, the live version the launcher ships with (the catalog lists none), and the one named.
+  for (const [asked, version] of [['beta', '0.1.0-beta.3'], ['latest', TOOLS.timer.version], ['0.2.0', '0.2.0']]) {
     rmSync(log, { force: true });
-    const result = subset([`timer@${version}`, 'list']);
+    const result = subset([`timer@${asked}`, 'list']);
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
     assert.match(result.stderr, new RegExp(`npm could not fetch @subset\\.dev/timer@${version.replaceAll('.', '\\.')}`));
@@ -194,8 +201,8 @@ test('without the app, an app-only tool says how to install it, and a tool with 
   assert.deepEqual(calls('npm'), []);
 
   const timer = subset(['timer', 'list']);
-  assert.match(timer.stderr, /npm could not fetch @subset\.dev\/timer@latest/);
-  assert.deepEqual(calls('npm')[0], ['exec', '--yes', '--package=@subset.dev/timer@latest', '--', 'node', '-p', 'process.env.PATH']);
+  assert.equal(timer.stderr, `subset: npm could not fetch @subset.dev/timer@${TOOLS.timer.version}.\n`);
+  assert.deepEqual(calls('npm')[0], ['exec', '--yes', `--package=@subset.dev/timer@${TOOLS.timer.version}`, '--', 'node', '-p', 'process.env.PATH']);
 });
 
 test('an installed app without the helper (an older version) is updated, or the npm package runs', { skip }, () => {
@@ -203,8 +210,8 @@ test('an installed app without the helper (an older version) is updated, or the 
   const system = subset(['system', 'status']);
   assert.equal(system.status, 1);
   assert.equal(system.stderr, `subset: ${bundle} has no Contents/Helpers/subset-system. Update it with: subset update system\n`);
-  installApp(apps, 'minutes', { helper: null });
-  assert.match(subset(['minutes']).stderr, /npm could not fetch @subset\.dev\/minutes@latest/);
+  installApp(apps, 'timer', { helper: null });
+  assert.match(subset(['timer']).stderr, /npm could not fetch @subset\.dev\/timer@\d/);
   assert.equal(calls('npm').length > 0, true);
 });
 
@@ -388,7 +395,7 @@ test('with the real codesign, refuses ad-hoc signed native helpers at the team a
   mkdirSync(path.dirname(helper), { recursive: true });
   copyFileSync('/usr/bin/true', helper);
   const run = () =>
-    spawnSync(process.execPath, [cli, 'system', 'status'], {
+    spawnSync(process.execPath, ['--import', testOverrides, cli, 'system', 'status'], {
       encoding: 'utf8',
       env: { ...process.env, HOME: root, SUBSET_APPLICATIONS_DIRS: `${apps}${path.delimiter}${userApps}` }
     });

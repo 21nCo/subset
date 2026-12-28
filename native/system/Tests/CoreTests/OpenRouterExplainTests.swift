@@ -20,6 +20,19 @@ final class OpenRouterExplainTests: XCTestCase {
         StubProtocol.reset()
     }
 
+    // MARK: Not offered
+
+    func testWithoutTheAccountNothingOffersOrNamesOpenRouter() {
+        XCTAssertFalse(AIProviderChoice.offersOpenRouter)
+        XCTAssertEqual(AIProviderChoice.offered, [.none, .appleIntelligence])
+        // A choice kept from a build that offered it runs on this Mac, and nothing asks for a key.
+        let defaults = defaults()
+        defaults.set("openRouter", forKey: ExplainCenter.choiceKey)
+        let center = ExplainCenter(defaults: defaults, redactor: redactor, provider: { _ in nil })
+        XCTAssertEqual(center.choice, .appleIntelligence)
+        XCTAssertNil(center.notice)
+    }
+
     // MARK: Choosing OpenRouter
 
     func testOpenRouterCanBeChosenOnlyWhileItsKeyIsStored() async throws {

@@ -11,7 +11,7 @@ struct MainWindowView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StatusBanner(status: model.status)
+            StatusBanner(status: model.status, refused: model.feedRefused)
             if !actions.notices.isEmpty {
                 HStack {
                     Label(actions.notices.joined(separator: "\n"), systemImage: "exclamationmark.triangle").font(.callout).textSelection(.enabled)
@@ -53,9 +53,9 @@ struct MainWindowView: View {
         }
     }
 
-    /// Whether the alert shows `presented`; dismissing it answers that request only.
+    /// Whether the alert shows `presented`, and not a later request; dismissing it answers that request only.
     private func quitBinding(_ presented: QuitRequest?) -> Binding<Bool> {
-        Binding(get: { actions.quitRequest != nil }, set: { if !$0, let presented { actions.dismissQuit(presented) } })
+        Binding(get: { presented != nil && actions.quitRequest == presented }, set: { if !$0, let presented { actions.dismissQuit(presented) } })
     }
 
     @ViewBuilder
@@ -70,7 +70,7 @@ struct MainWindowView: View {
             placeholder("The catalog lists no apps.")
         } else {
             List(model.rows) { row in
-                AppRowView(row: row, actions: actions)
+                AppRowView(row: row, feedRefused: model.feedRefused, actions: actions)
             }
         }
     }
@@ -80,14 +80,15 @@ struct MainWindowView: View {
     }
 }
 
-/// The offline warning or the reason the catalog cannot be loaded, above the list.
+/// The warning about an offline or refused feed, or the reason the catalog cannot be loaded, above the list.
 private struct StatusBanner: View {
     let status: CatalogStatus
+    let refused: Bool
 
     var body: some View {
         switch status {
         case .offline(let warning):
-            banner(warning, symbol: "wifi.slash")
+            banner(warning, symbol: refused ? "exclamationmark.triangle" : "wifi.slash")
         case .failed(let reason):
             banner(reason, symbol: "exclamationmark.triangle")
         case .loading, .current:
@@ -108,6 +109,7 @@ private struct StatusBanner: View {
 /// One app: its icon, name and summary, where and which version it is installed, the newest releases, and its buttons.
 private struct AppRowView: View {
     let row: AppRow
+    let feedRefused: Bool
     @ObservedObject var actions: AppActions
 
     var body: some View {
@@ -146,11 +148,11 @@ private struct AppRowView: View {
         VStack(alignment: .trailing, spacing: 6) {
             if actions.canCancel(row.id) {
                 Button("Cancel") { actions.cancel(row.id) }
-            } else {
+            } else if row.known {
                 if row.installed.isEmpty {
                     Button("Install") { actions.install(row.id) }
                         .disabled(row.install == nil)
-                        .help(row.install.map { "Install \($0)" } ?? "No release to install; a beta is listed when Show betas is on")
+                        .help(row.install.map { "Install \($0)" } ?? noInstall)
                 }
                 if let update = row.update {
                     Button("Update") { actions.update(row.id) }.help("Update to \(update)")
@@ -162,8 +164,13 @@ private struct AppRowView: View {
             }
         }
         // After an operation, until its app has been looked for again.
-        .disabled(actions.isBusy(row.id) && !actions.canCancel(row.id))
+        .disabled(!actions.acceptsActions(row.id) && !actions.canCancel(row.id))
         .controlSize(.small)
+    }
+
+    private var noInstall: String {
+        feedRefused ? "Nothing is installed while the catalog is refused; choose Refresh to try again"
+            : "No release to install; a beta is listed when Show betas is on"
     }
 
     // The running operation's step and progress, or how the last one ended.
@@ -204,6 +211,7 @@ private struct AppRowView: View {
     }
 
     private var installedText: String {
+        guard row.known else { return "Checking…" }
         guard !row.installed.isEmpty else { return "Not installed" }
         let copies = row.installed.map { copy in
             let channel = copy.channel.map { " \($0.rawValue)" } ?? ""

@@ -2,6 +2,12 @@
 export const MAX_TITLE_LENGTH = 500;
 /** Longest `description`, in characters (Unicode code points). */
 export const MAX_DESCRIPTION_LENGTH = 2000;
+/** Longest `siteName`, `type` and `author`, in characters (Unicode code points). */
+export const MAX_FIELD_LENGTH = 500;
+/** Longest URL read from a document (`canonicalUrl`, `image` and icon URLs); a longer one is omitted. */
+export const MAX_URL_LENGTH = 2048;
+/** Longest `language`, `publishedTime`, `contentType` and icon `sizes` and `type`; a longer one is omitted. */
+export const MAX_TOKEN_LENGTH = 255;
 /** Most icons in one record. */
 export const MAX_ICONS = 16;
 
@@ -73,14 +79,18 @@ export function isLinkDetailsV1(value: unknown): value is LinkDetailsV1 {
   if (!isRecord(value) || value.version !== 1) return false;
   for (const key of Object.keys(value)) if (!DETAIL_KEYS.has(key)) return false;
   if (!isHttpUrl(value.url)) return false;
-  if (value.canonicalUrl !== undefined && !isHttpUrl(value.canonicalUrl)) return false;
-  if (value.image !== undefined && !isHttpUrl(value.image)) return false;
+  if (value.canonicalUrl !== undefined && !isDocumentUrl(value.canonicalUrl)) return false;
+  if (value.image !== undefined && !isDocumentUrl(value.image)) return false;
   for (const key of OPTIONAL_TEXT_KEYS) if (value[key] !== undefined && !isText(value[key])) return false;
   if (typeof value.title === 'string' && codePointLength(value.title) > MAX_TITLE_LENGTH) return false;
   if (typeof value.description === 'string' && codePointLength(value.description) > MAX_DESCRIPTION_LENGTH) return false;
+  for (const key of ['siteName', 'type', 'author'] as const) {
+    const text = value[key];
+    if (typeof text === 'string' && codePointLength(text) > MAX_FIELD_LENGTH) return false;
+  }
   if (value.language !== undefined && !isLanguageTag(value.language)) return false;
   if (value.publishedTime !== undefined && !isIso8601(value.publishedTime)) return false;
-  if (typeof value.contentType !== 'string' || !MEDIA_TYPE.test(value.contentType)) return false;
+  if (typeof value.contentType !== 'string' || value.contentType.length > MAX_TOKEN_LENGTH || !MEDIA_TYPE.test(value.contentType)) return false;
   return Array.isArray(value.icons) && value.icons.length <= MAX_ICONS && everyIcon(value.icons);
 }
 
@@ -94,11 +104,11 @@ function isLinkIcon(value: unknown): value is LinkIcon {
   if (!isRecord(value)) return false;
   for (const key of Object.keys(value)) if (!ICON_KEYS.has(key)) return false;
   return (
-    isHttpUrl(value.url) &&
+    isDocumentUrl(value.url) &&
     typeof value.rel === 'string' &&
     ICON_RELS.has(value.rel) &&
-    (value.sizes === undefined || isText(value.sizes)) &&
-    (value.type === undefined || isText(value.type))
+    (value.sizes === undefined || isToken(value.sizes)) &&
+    (value.type === undefined || isToken(value.type))
   );
 }
 
@@ -107,7 +117,7 @@ function isLinkIcon(value: unknown): value is LinkIcon {
  * Leap seconds (second `60`) are rejected, as JavaScript `Date` cannot represent them.
  */
 export function isIso8601(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
+  if (typeof value !== 'string' || value.length > MAX_TOKEN_LENGTH) return false;
   const match = ISO_8601.exec(value);
   if (!match) return false;
   const [, year, month, day, hour = '0', minute = '0', second = '0', offsetHour = '0', offsetMinute = '0'] = match;
@@ -127,7 +137,7 @@ export function isIso8601(value: unknown): value is string {
 
 /** Whether `value` has the shape of a BCP 47 language tag, for example `en` or `pt-BR`. */
 export function isLanguageTag(value: unknown): value is string {
-  return typeof value === 'string' && LANGUAGE_TAG.test(value);
+  return typeof value === 'string' && value.length <= MAX_TOKEN_LENGTH && LANGUAGE_TAG.test(value);
 }
 
 /** Whether `value` is a string that parses as an absolute http or https URL. */
@@ -139,6 +149,15 @@ export function isHttpUrl(value: unknown): value is string {
   } catch {
     return false;
   }
+}
+
+/** An http(s) URL within the cap on URLs read from a document. */
+function isDocumentUrl(value: unknown): value is string {
+  return isHttpUrl(value) && value.length <= MAX_URL_LENGTH;
+}
+
+function isToken(value: unknown): value is string {
+  return isText(value) && value.length <= MAX_TOKEN_LENGTH;
 }
 
 function isText(value: unknown): value is string {

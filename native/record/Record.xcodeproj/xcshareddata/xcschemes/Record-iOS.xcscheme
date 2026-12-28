@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "42F26254E33197CA4FF9160D"
+               BlueprintIdentifier = "B0CD6ABB42A239F584748742D270289A"
                BuildableName = "RecordiOS.app"
                BlueprintName = "RecordiOS"
                ReferencedContainer = "container:Record.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "42F26254E33197CA4FF9160D"
+            BlueprintIdentifier = "B0CD6ABB42A239F584748742D270289A"
             BuildableName = "RecordiOS.app"
             BlueprintName = "RecordiOS"
             ReferencedContainer = "container:Record.xcodeproj">
@@ -53,7 +53,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "42F26254E33197CA4FF9160D"
+            BlueprintIdentifier = "B0CD6ABB42A239F584748742D270289A"
             BuildableName = "RecordiOS.app"
             BlueprintName = "RecordiOS"
             ReferencedContainer = "container:Record.xcodeproj">
@@ -70,7 +70,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "42F26254E33197CA4FF9160D"
+            BlueprintIdentifier = "B0CD6ABB42A239F584748742D270289A"
             BuildableName = "RecordiOS.app"
             BlueprintName = "RecordiOS"
             ReferencedContainer = "container:Record.xcodeproj">

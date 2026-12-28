@@ -1,4 +1,5 @@
 import AppKit
+import os
 import TimerCore
 
 /// The app's state as a daemon client: where Node.js and the CLI are, the timers the daemon last published, and
@@ -16,6 +17,10 @@ final class TimerController {
     private(set) var presets: [Preset] = []
     /// Set while the event stream is down, until it reconnects.
     private(set) var connectionProblem: String?
+    /// The schema version of the saved data while no daemon starts because a newer Timer wrote it. `connectionProblem`
+    /// is set too, but trying again does not help: only an update does.
+    private(set) var newerDataVersion: Int?
+    private static let log = Logger(subsystem: "dev.subset.timer", category: "data")
     /// Set when the last `state` event could not be read (an unsupported schema or a malformed body), until one can.
     /// The stream is still connected, so the app keeps the last timers it read.
     private(set) var stateProblem: String?
@@ -127,6 +132,7 @@ final class TimerController {
         switch update {
         case .connected:
             connectionProblem = nil
+            newerDataVersion = nil
             alerts.subscribed(nil)
             refreshPresets()
         case .event(let event) where event.event == "subscriber":
@@ -155,6 +161,11 @@ final class TimerController {
             return
         case .disconnected(let error, _):
             connectionProblem = error?.localizedDescription ?? "The Timer daemon closed the connection."
+            let newer: Int? = if case DaemonError.storeTooNew(let version)? = error { version } else { nil }
+            if let newer, newer != newerDataVersion {
+                Self.log.error("The data was saved by a newer version of Timer: schema version \(newer, privacy: .public), this version reads \(supportedSchemaVersion, privacy: .public)")
+            }
+            newerDataVersion = newer
             alerts.subscribed(nil)
         }
         onChange()
@@ -264,7 +275,8 @@ final class TimerController {
         }
     }
 
-    /// The board process, and its URL once `serve` is listening.
+    /// The board process, and its URL once `serve` is listening. The URL's fragment holds that run's token, which lets a
+    /// browser use the board, so it is only ever opened: never shown or logged.
     struct Board {
         let process: Process
         var url: URL?

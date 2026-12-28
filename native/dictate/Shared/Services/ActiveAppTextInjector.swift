@@ -935,6 +935,12 @@ final class PasteboardGuard {
     private var savedItems: [[(NSPasteboard.PasteboardType, Data)]] = []
     private var ownChangeCount: Int?
 
+    /// Markers from nspasteboard.org that ask clipboard managers not to record the transcript.
+    static let transientTypes = [
+        NSPasteboard.PasteboardType("org.nspasteboard.TransientType"),
+        NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    ]
+
     init(_ pasteboard: NSPasteboard) {
         self.pasteboard = pasteboard
     }
@@ -947,8 +953,12 @@ final class PasteboardGuard {
                 item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
             }
         }
+        // One item written in one call, so the text is never on the clipboard without its markers.
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        for type in Self.transientTypes { item.setData(Data(), forType: type) }
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        pasteboard.writeObjects([item])
         ownChangeCount = pasteboard.changeCount
     }
 

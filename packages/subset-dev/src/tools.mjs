@@ -5,6 +5,9 @@ import { isVerb } from './commands.mjs';
 // both; helpers.mjs runs an installed app's command. scripts/check-workspaces.mjs checks that this list matches the
 // repository's published CLIs and the apps' helper declarations, so running a helper needs no network. A tool may not
 // take the name of a command (commands.mjs).
+//   version: the exact npm version to run when the catalog cannot be read or lists no live version, so npm is never asked
+//        for a dist-tag. Update it before each launcher release, to a version that is on npm; a package that is not on
+//        npm yet has none.
 //   app: { id, appName, bundleId, helper, kind }   the catalog app ID (`subset install <id>`), the app's name and
 //        bundle ID, the helper's path inside the .app, and its kind: native (an executable) or node (an ES module).
 const app = (id, appName, bundleId, helper, kind) => Object.freeze({ id, appName, bundleId, helper, kind });
@@ -25,11 +28,12 @@ export const TOOLS = Object.freeze({
   }),
   timer: Object.freeze({
     package: '@subset.dev/timer',
+    version: '0.1.0',
     bin: 'subset-timer',
     app: app('timer', 'Timer', 'dev.subset.timer', 'Contents/Resources/timer-cli/dist/cli.mjs', 'node'),
     summary: 'Multi-timers and interval workouts with sound and notifications'
   }),
-  usage: Object.freeze({ package: '@subset.dev/usage', bin: 'subset-usage', summary: 'Local dashboard and CLI for AI subscription usage' })
+  usage: Object.freeze({ package: '@subset.dev/usage', version: '0.3.0', bin: 'subset-usage', summary: 'Local dashboard and CLI for AI subscription usage' })
 });
 
 /** Where a tool comes from, for the help: its npm package, its app, or both. */
@@ -38,15 +42,18 @@ export function toolSource(tool) {
   return sources.join(' or ');
 }
 
-// The dist-tags the release workflow publishes, or an exact version (0.2.0, 0.2.0-beta.3). Ranges and other specs
+// The channels the catalog lists an exact version for, or an exact version (0.2.0, 0.2.0-beta.3). Ranges and other specs
 // are refused (npm would read a tag-like `x` or `v1` as a range), so an argument can never become an npm option or a
 // URL, file or git dependency.
-const VERSION_SPEC = /^(?:latest|beta|next|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
+const CHANNELS = ['latest', 'beta'];
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const atVersion = (tool, version) => ({ ...tool, version, spec: `${tool.package}@${version}` });
 
 /**
- * Resolves `usage` or `usage@<version>` to the tool's package, bin and npm spec, or returns { error }. `explicit` says
- * whether a version was given: it always runs the npm package, never an installed app's command. `app` is the tool's
- * app (tools.mjs), when it has one; a tool with no package has no `spec`, and takes no version.
+ * Resolves `usage` or `usage@<version>` to the tool's package and bin, or returns { error }. An exact version gives its
+ * `version` and npm `spec`; otherwise `channel` is latest (the default) or beta, for pinTool() to resolve. `explicit`
+ * says whether a version was given: it always runs the npm package, never an installed app's command. `app` is the
+ * tool's app (tools.mjs), when it has one; a tool with no package takes no version.
  */
 export function resolveTool(argument) {
   const at = argument.indexOf('@');
@@ -54,18 +61,34 @@ export function resolveTool(argument) {
   const version = at === -1 ? 'latest' : argument.slice(at + 1);
   if (isVerb(name)) return { error: `"${name}" is a subset command, not a tool. Run "subset help ${name}" for its usage.` };
   if (!Object.hasOwn(TOOLS, name)) return { error: `Unknown tool "${name}". Run "subset --help" to list the tools.` };
-  if (!VERSION_SPEC.test(version)) return { error: `"${version}" is not latest, beta, next or an exact version such as 0.2.0.` };
+  if (!CHANNELS.includes(version) && !EXACT_VERSION.test(version)) return { error: `"${version}" is not latest, beta or an exact version such as 0.2.0.` };
   const tool = TOOLS[name];
   const explicit = at !== -1;
   if (tool.package === undefined) {
     if (explicit) return { error: `${name} comes with the ${tool.app.appName} app and has no npm versions. Run "subset ${name}" instead.` };
     return { name, app: tool.app, explicit };
   }
-  return { name, package: tool.package, bin: tool.bin, version, spec: `${tool.package}@${version}`, explicit, ...(tool.app && { app: tool.app }) };
+  const resolved = { name, package: tool.package, bin: tool.bin, explicit, ...(tool.app && { app: tool.app }) };
+  return CHANNELS.includes(version) ? { ...resolved, channel: version } : atVersion(resolved, version);
 }
 
 /**
- * The npm arguments that fetch a resolved tool (into npm's cache, or from a local install that satisfies it) and
+ * A resolved tool with the exact `version` and npm `spec` to run, or { error }. For a channel, that is the version the
+ * catalog `feed` lists for this tool (the same ID, package and bin), or for the live one the version in TOOLS, which is
+ * also used when there is no feed (undefined). npm is never asked for a dist-tag.
+ */
+export function pinTool(tool, feed) {
+  if (tool.version !== undefined) return tool;
+  const listed = feed?.tools.find((entry) => entry.id === tool.name && entry.package === tool.package && entry.bin === tool.bin);
+  const version = listed?.distTags[tool.channel] ?? (tool.channel === 'latest' ? TOOLS[tool.name].version : undefined);
+  if (version !== undefined) return atVersion(tool, version);
+  if (feed === undefined) return { error: `which version of ${tool.name} to run is not known without the catalog; name one, such as ${tool.name}@0.1.0.` };
+  if (tool.channel === 'beta') return { error: `${tool.name} has no beta.` };
+  return { error: listed?.distTags.beta ? `${tool.name} has no live release yet; try subset ${tool.name}@beta` : `${tool.name} is not released yet.` };
+}
+
+/**
+ * The npm arguments that fetch a pinned tool (into npm's cache, or from a local install that satisfies it) and
  * print the PATH npm would run it with, whose first matching node_modules/.bin folder holds it. The launcher then
  * runs the tool in its own process, rather than through npm and the shell npm runs commands in, which would stand
  * between the tool and the signals sent to the launcher.
@@ -99,13 +122,13 @@ function distTags(stdout) {
 
 /**
  * Why npm could not fetch a resolved tool, from the result ({ status, stdout }) of npmDistTagsArgs: the registry has
- * no such package, the tool has no live release but a beta (when the default `latest` was asked for), or, for
+ * no such package, the tool has no live release but a beta (when the live one was asked for), or, for
  * anything else (a network failure, an unreadable answer, a missing version), the fetch failure.
  */
 export function fetchFailureMessage(tool, probe) {
   const tags = typeof probe?.stdout === 'string' ? distTags(probe.stdout) : undefined;
   if (probe?.status !== 0 && tags?.error?.code === 'E404') return `${tool.name} is not on npm yet.`;
-  if (probe?.status === 0 && tags && tool.version === 'latest' && !Object.hasOwn(tags, 'latest') && typeof tags.beta === 'string') {
+  if (probe?.status === 0 && tags && tool.channel === 'latest' && !Object.hasOwn(tags, 'latest') && typeof tags.beta === 'string') {
     return `${tool.name} has no live release yet; try subset ${tool.name}@beta`;
   }
   return `npm could not fetch ${tool.spec}.`;

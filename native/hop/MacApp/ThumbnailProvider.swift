@@ -73,7 +73,7 @@ final class ScreenCaptureSource: WindowCaptureSource {
 /// An image is kept only for a window that is listed now and that the latest load matched: a listed window may show
 /// its earlier image until its new one arrives, but loses it when the load does not match it or its capture fails, and
 /// every image goes when the listing fails. A window that leaves the list loses its image, and a capture of it still
-/// running is dropped when it returns.
+/// running is dropped when it returns. The switcher drops every image when it hides (`clear()`).
 @MainActor
 final class ThumbnailProvider {
     private static let log = Logger(subsystem: HopIdentity.bundleIdentifier, category: "thumbnails")
@@ -152,7 +152,8 @@ final class ThumbnailProvider {
         task = nil
     }
 
-    /// Stops loading and drops every thumbnail: previews were turned off, or Screen Recording is not granted.
+    /// Stops loading and drops every thumbnail: the switcher hid, previews were turned off, or Screen Recording is not
+    /// granted.
     func clear() {
         cancel()
         cache.removeAll()

@@ -20,9 +20,22 @@ final class EditorSession: ObservableObject {
     let record: CaptureRecord?
     private struct Snapshot {
         let image: NSImage
+        let imageVersion: Int
         let annotations: [AnnotationItem]
         let background: BackgroundConfiguration
     }
+    /// What a person would lose by closing the editor. Comparing it, instead of setting a flag on
+    /// each edit, means undoing every change leaves nothing to save.
+    private struct Marks: Equatable {
+        let imageVersion: Int
+        let annotations: [AnnotationItem]
+        let background: BackgroundConfiguration
+    }
+    /// Identifies the current image: each crop or combine gets a new number, and undo goes back
+    /// to the earlier one.
+    private var imageVersion = 0
+    private var lastImageVersion = 0
+    private var savedMarks: Marks
     private var undoStack: [Snapshot] = []
     private var redoStack: [Snapshot] = []
     private var activeID: UUID?
@@ -36,7 +49,15 @@ final class EditorSession: ObservableObject {
     init(image: NSImage, record: CaptureRecord?) {
         self.image = image
         self.record = record
+        savedMarks = Marks(imageVersion: 0, annotations: [], background: BackgroundConfiguration())
     }
+
+    private var marks: Marks { Marks(imageVersion: imageVersion, annotations: annotations, background: background) }
+
+    /// True while the editor holds changes that are in no exported file.
+    var hasUnsavedMarks: Bool { marks != savedMarks }
+
+    func markSaved() { savedMarks = marks }
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
@@ -197,16 +218,13 @@ final class EditorSession: ObservableObject {
         let scaleY = image.size.height / newSize.height
         let offsetX = (newSize.width - image.size.width) / 2 / newSize.width
         annotations = annotations.map { $0.mapped { CGPoint(x: offsetX + $0.x * scaleX, y: $0.y * scaleY) } }
-        image = combined
+        replaceImage(with: combined)
     }
 
-    func makeProject() throws -> EditorProject {
-        EditorProject(
-            imageData: try image.encodedData(format: "png"),
-            annotations: annotations,
-            background: background,
-            canvasCrop: nil
-        )
+    private func replaceImage(with newImage: NSImage) {
+        image = newImage
+        lastImageVersion += 1
+        imageVersion = lastImageVersion
     }
 
     private func snapshot() {
@@ -217,11 +235,12 @@ final class EditorSession: ObservableObject {
     }
 
     private func currentSnapshot() -> Snapshot {
-        Snapshot(image: image.copy() as? NSImage ?? image, annotations: annotations, background: background)
+        Snapshot(image: image.copy() as? NSImage ?? image, imageVersion: imageVersion, annotations: annotations, background: background)
     }
 
     private func restore(_ snapshot: Snapshot) {
         image = snapshot.image.copy() as? NSImage ?? snapshot.image
+        imageVersion = snapshot.imageVersion
         textEditID = nil
         annotations = snapshot.annotations
         background = snapshot.background
@@ -239,7 +258,7 @@ final class EditorSession: ObservableObject {
             height: normalizedRect.height * CGFloat(cgImage.height)
         ).integral
         guard let cropped = cgImage.cropping(to: pixelRect) else { return }
-        image = NSImage(cgImage: cropped, size: .zero)
+        replaceImage(with: NSImage(cgImage: cropped, size: .zero))
         // Move annotations into the cropped space so redactions inside the kept area survive.
         let kept = CGRect(
             x: pixelRect.minX / CGFloat(cgImage.width),

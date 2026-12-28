@@ -13,6 +13,18 @@ export const accountLabel = (value: string): string => {
 /** Agent harnesses that read another service's subscription through a login they store. */
 export const HARNESS_PROVIDERS: readonly UsageProvider[] = ['pi', 'opencode', 'omp', 'hermes'];
 
+/** Providers whose key can come from a named environment variable, with the words such a name uses. */
+const CREDENTIAL_ENV_WORDS: Partial<Record<UsageProvider, string>> = { cursor: 'CURSOR', 'factory-droid': 'FACTORY|DROID', amp: 'AMP', devin: 'DEVIN|WINDSURF' };
+/**
+ * Whether a provider may read its key from this variable. The value is sent to the provider, so the
+ * name must include the provider's own name as a word (`CURSOR_TEAM_KEY`, `WORK_AMP_KEY`); any other
+ * variable, such as `GITHUB_TOKEN`, holds a secret for somebody else.
+ */
+export function credentialEnvAllowed(provider: UsageProvider, name: unknown): boolean {
+  const words = Object.hasOwn(CREDENTIAL_ENV_WORDS, provider) ? CREDENTIAL_ENV_WORDS[provider] : undefined;
+  return !!words && typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) && new RegExp(`(^|_)(${words})(_|$)`, 'i').test(name);
+}
+
 export const CODEX_LIMIT_REASONS = [
   'rate_limit_reached', 'workspace_owner_credits_depleted', 'workspace_member_credits_depleted',
   'workspace_owner_usage_limit_reached', 'workspace_member_usage_limit_reached',

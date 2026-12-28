@@ -4,7 +4,8 @@ import Foundation
 @MainActor
 final class AppState: ObservableObject {
     let preferences = AppPreferences.shared
-    let history = HistoryStore.shared
+    let history: HistoryStore
+    private let recordingMarker: RecordingMarker
     let captureService = ScreenCaptureService()
     let ocrService = OCRService()
     let cloudService = CloudShareService()
@@ -12,7 +13,6 @@ final class AppState: ObservableObject {
     lazy var regionController = RegionCaptureController(screenCaptureService: captureService) { [weak self] in
         self?.shortcutRecorder?.stop()
     }
-    lazy var scrollingService = ScrollingCaptureService(captureService: captureService)
     lazy var recordingService = ScreenRecordingService()
 
     var quickAccessController: QuickAccessPanelController?
@@ -34,12 +34,23 @@ final class AppState: ObservableObject {
     private weak var shortcutRecorder: ShortcutRecorder?
     /// The area being recorded, so Quick Access opens on that display when recording stops.
     private var recordingArea: CGRect?
+    /// The file being recorded to, until the recording is stopped.
+    private var recordingDestination: URL?
     /// From the chosen recording area until the recording has started (or failed).
     private var isStartingRecording = false
     /// From a stop request until the recording is saved; a second stop is ignored.
     private var isStoppingRecording = false
-    private var isRecordingBusy: Bool { isRecording || isStartingRecording || isStoppingRecording }
+    /// While a recording starts, runs or is being saved.
+    var isRecordingBusy: Bool { isRecording || isStartingRecording || isStoppingRecording }
     var presentsErrors = true
+    /// Set once the app is quitting, so no message or window holds it up.
+    private var isQuitting = false
+
+    init(history: HistoryStore? = nil) {
+        let history = history ?? HistoryStore.shared
+        self.history = history
+        recordingMarker = RecordingMarker(directory: history.rootDirectory)
+    }
 
     /// Registers the current global shortcut bindings, replacing earlier registrations, and
     /// returns the actions macOS refused.
@@ -107,19 +118,21 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The task ends once the picture is taken and handled.
+    @discardableResult
     func captureFullscreen(
         action: AfterCaptureAction? = nil,
         preferredDirectory: URL? = nil,
         allowsUpload: Bool = true,
         fromShortcut: Bool = false
-    ) {
+    ) -> Task<Void, Never>? {
         let excludingWindowIDs = fromShortcut ? regionController.beginFullscreenCapture() : []
         let source = captureService.activeApplicationMetadata()
         // Pick the display now, so moving the pointer during the capture changes neither the
         // captured display nor where Quick Access opens.
         let screen = ScreenCaptureService.screenUnderPointer()
         let displayID = screen.flatMap(ScreenCaptureService.displayID(of:))
-        Task {
+        return Task {
             defer {
                 if fromShortcut { regionController.endFullscreenCapture() }
             }
@@ -131,14 +144,15 @@ final class AppState: ObservableObject {
         }
     }
 
-    func capturePreviousArea(action: AfterCaptureAction? = nil, allowsUpload: Bool = true) {
+    @discardableResult
+    func capturePreviousArea(action: AfterCaptureAction? = nil, allowsUpload: Bool = true) -> Task<Void, Never>? {
         let source = captureService.activeApplicationMetadata()
         // Read the area once: a capture finishing meanwhile replaces previousArea.
         guard let area = captureService.previousArea else {
             showError("Capture an area first, then use Capture Previous Area.")
-            return
+            return nil
         }
-        Task {
+        return Task {
             guard let image = await captureService.capture(area: area, remember: false) else {
                 showError(Self.captureFailedMessage)
                 return
@@ -160,20 +174,6 @@ final class AppState: ObservableObject {
                     }
                     self.finishImage(image, kind: .area, forcedAction: nil, source: source, area: rect)
                 }
-            }
-        }
-    }
-
-    func captureScrolling(allowsUpload: Bool = true) {
-        let source = captureService.activeApplicationMetadata()
-        regionController.select(mode: .scrolling) { [weak self] rect in
-            guard let self, let rect else { return }
-            Task {
-                guard let image = await self.scrollingService.capture(area: rect) else {
-                    self.showError("Automatic scrolling needs Accessibility and Screen Recording permission.")
-                    return
-                }
-                self.finishImage(image, kind: .scrolling, forcedAction: nil, allowsUpload: allowsUpload, source: source, area: rect)
             }
         }
     }
@@ -227,26 +227,81 @@ final class AppState: ObservableObject {
         guard !isStoppingRecording else { return }
         isStoppingRecording = true
         // Read before awaiting: a new recording may start before this one is saved. The area
-        // belongs to the recording being stopped, so a later stop can't reuse it.
+        // and file belong to the recording being stopped, so a later stop can't reuse them.
         let area = recordingArea
+        let destination = recordingDestination
         recordingArea = nil
+        recordingDestination = nil
         Task {
             defer { isStoppingRecording = false }
             do {
-                let result = try await recordingService.stop()
+                // Making a GIF can outlast the time quitting may take; the video is safe at once.
+                let result = try await recordingService.stop(convertsToGIF: !isQuitting)
                 tearDownRecordingUI()
                 guard let result else { return }
-                let record = try history.saveRecording(at: result.url, kind: result.format == .gif ? .gif : .recording, pixelSize: result.pixelSize)
-                quickAccessController?.show(record: record, image: result.thumbnail, near: area)
-                if preferences.openVideoEditor, result.format == .mp4 {
-                    videoEditorController?.show(url: result.url)
+                let record = history.saveRecording(
+                    at: result.url,
+                    kind: result.format == .gif ? .gif : .recording,
+                    pixelSize: result.pixelSize,
+                    keepsCopy: !isQuitting
+                )
+                // Unlisted at quit: the note stays, so the next launch lists the file.
+                let isUnlisted = isQuitting && history.persistenceError != nil
+                if let destination, !isUnlisted { recordingMarker.end(destination) }
+                if !isQuitting {
+                    quickAccessController?.show(record: record, image: result.thumbnail, near: area)
+                    if preferences.openVideoEditor, result.format == .mp4 {
+                        videoEditorController?.show(url: result.url)
+                    }
                 }
+                if let notice = result.notice { showError(notice) }
                 reportHistoryPersistenceError()
             } catch {
                 tearDownRecordingUI()
+                // While quitting nothing is shown, so the note stays and the next launch reports it.
+                if let destination, !isQuitting { recordingMarker.end(destination) }
                 showError(error.localizedDescription)
             }
         }
+    }
+
+    /// Finishes a running recording before the app quits, waiting no longer than `limit`. A file
+    /// that is not finished by then is found again at the next launch.
+    func finishRecordingBeforeQuitting(within limit: Duration = .seconds(10)) async {
+        isQuitting = true
+        guard isRecordingBusy else { return }
+        stopRecording()
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: limit)
+        while isRecordingBusy, clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// Lists a recording that a crash, a force quit or a quit that ran out of time left behind,
+    /// and says so.
+    func recoverInterruptedRecording() async {
+        guard let url = recordingMarker.pending() else { return }
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: url.path) else {
+            // Moved or deleted. When its folder is missing too, its disk may only be disconnected:
+            // look again at the next launch.
+            if fileManager.fileExists(atPath: url.deletingLastPathComponent().path) { recordingMarker.end(url) }
+            return
+        }
+        guard !history.records.contains(where: { $0.fileURL.path == url.path }) else {
+            recordingMarker.end(url)
+            return
+        }
+        let size = await ScreenRecordingService.playableSize(of: url)
+        recordingMarker.end(url)
+        guard let size else {
+            showError("Screenshot closed while recording, and the unfinished recording cannot be played. The file was left at \(url.path).")
+            return
+        }
+        _ = history.saveRecording(at: url, kind: .recording, pixelSize: size)
+        showError("Screenshot closed before a recording was finished. What was recorded is kept as \(url.path) and listed in Capture History; the last seconds may be missing.")
+        reportHistoryPersistenceError()
     }
 
     private func tearDownRecordingUI() {
@@ -257,6 +312,8 @@ final class AppState: ObservableObject {
         inputOverlayController?.stop()
     }
 
+    #if DEBUG
+    /// Records for a fixed time; only the debug launch arguments use it.
     func recordFullscreen(
         duration: TimeInterval,
         preferredDirectory: URL? = nil,
@@ -286,7 +343,7 @@ final class AppState: ObservableObject {
                 let result = try await recordingService.stop()
                 isRecording = false
                 guard let result else { return }
-                _ = try history.saveRecording(
+                _ = history.saveRecording(
                     at: result.url,
                     kind: result.format == .gif ? .gif : .recording,
                     pixelSize: result.pixelSize
@@ -298,6 +355,7 @@ final class AppState: ObservableObject {
             }
         }
     }
+    #endif
 
     func toggleRecordingPause() {
         recordingService.togglePause()
@@ -319,7 +377,10 @@ final class AppState: ObservableObject {
 
     func openEditor(record: CaptureRecord) {
         let url = FileManager.default.fileExists(atPath: record.fileURL.path) ? record.fileURL : record.thumbnailURL
-        guard let url, let image = NSImage(contentsOf: url) else { return }
+        guard let url, let image = NSImage(contentsOf: url) else {
+            showError(Self.unreadableImageMessage(record.fileURL))
+            return
+        }
         editorController?.show(image: image, record: record)
     }
 
@@ -329,7 +390,10 @@ final class AppState: ObservableObject {
 
     func pin(record: CaptureRecord) {
         let url = FileManager.default.fileExists(atPath: record.fileURL.path) ? record.fileURL : record.thumbnailURL
-        guard let url, let image = NSImage(contentsOf: url) else { return }
+        guard let url, let image = NSImage(contentsOf: url) else {
+            showError(Self.unreadableImageMessage(record.fileURL))
+            return
+        }
         pinController?.pin(image: image, title: record.displayName)
     }
 
@@ -343,6 +407,7 @@ final class AppState: ObservableObject {
                 NSPasteboard.general.setString(response.shareURL.absoluteString, forType: .string)
                 uploadProgress = 1
                 quickAccessController?.markUploaded(recordID: record.id, url: response.shareURL)
+                reportHistoryPersistenceError()
             } catch {
                 uploadProgress = nil
                 showError(error.localizedDescription)
@@ -365,18 +430,27 @@ final class AppState: ObservableObject {
             preferences: preferences
         )
         history.updateTags(id: record.id, tags: tags)
+        reportHistoryPersistenceError()
     }
 
     func deleteShare(record: CaptureRecord) async throws {
         guard let cloudID = record.cloudID else { return }
         try await cloudService.delete(id: cloudID, preferences: preferences)
         history.clearCloud(id: record.id)
+        reportHistoryPersistenceError()
     }
 
     func copy(record: CaptureRecord) {
-        guard let image = NSImage(contentsOf: record.fileURL) ?? record.thumbnailURL.flatMap(NSImage.init(contentsOf:)) else { return }
+        guard let image = NSImage(contentsOf: record.fileURL) ?? record.thumbnailURL.flatMap(NSImage.init(contentsOf:)) else {
+            showError(Self.unreadableImageMessage(record.fileURL))
+            return
+        }
+        copyToClipboard(image)
+    }
+
+    func copyToClipboard(_ image: NSImage) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects([image])
+        if !NSPasteboard.general.writeObjects([image]) { showError("The image could not be copied to the clipboard.") }
     }
 
     func showSettings(_ tab: SettingsTab = .general) {
@@ -385,6 +459,7 @@ final class AppState: ObservableObject {
     }
 
     private func beginRecording(area: CGRect, format: RecordingFormat) async {
+        var startedDestination: URL?
         do {
             // Both formats record to an MP4 first; GIF is converted from it when recording stops.
             // A unique name keeps earlier recordings (and their history entries) intact.
@@ -394,8 +469,11 @@ final class AppState: ObservableObject {
                 reservingExtensions: format == .gif ? ["gif"] : []
             )
             recordingService.onUnexpectedStop = { [weak self] in self?.stopRecording() }
+            startedDestination = destination
+            recordingMarker.begin(destination)
             try await recordingService.start(area: area, destination: destination, format: format, preferences: preferences)
             recordingArea = area
+            recordingDestination = destination
             isRecording = true
             if preferences.showRecordingControls { recordingControlsController?.show(area: area) }
             if preferences.showCamera { cameraController?.show() }
@@ -407,6 +485,7 @@ final class AppState: ObservableObject {
                 )
             }
         } catch {
+            if let startedDestination { recordingMarker.end(startedDestination) }
             showError(error.localizedDescription)
         }
     }
@@ -443,15 +522,20 @@ final class AppState: ObservableObject {
         }
     }
 
+    static func unreadableImageMessage(_ url: URL) -> String {
+        "\(url.lastPathComponent) could not be opened as an image. It may be a video, or it may have been moved or deleted."
+    }
+
     private static let captureFailedMessage = "The capture failed. Check that Screenshot has Screen Recording permission in System Settings > Privacy & Security."
 
-    private func reportHistoryPersistenceError() {
+    func reportHistoryPersistenceError() {
         if let message = history.persistenceError { showError(message) }
     }
 
     func showError(_ message: String) {
         lastError = message
-        guard presentsErrors else { return }
+        if isQuitting { NSLog("Screenshot: %@", message) }
+        guard presentsErrors, !isQuitting else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Screenshot"

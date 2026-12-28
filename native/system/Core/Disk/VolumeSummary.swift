@@ -84,7 +84,7 @@ public struct VolumeSummary: Equatable, Sendable {
 
     /// Reads the summary for the volume holding `url`, running `/usr/bin/tmutil listlocalsnapshots` on its mount point
     /// (`/` for the startup disk) with a 5-second timeout.
-    public static func read(volumeOf url: URL, runner: CommandRunning = ProcessCommandRunner()) async -> VolumeSummary {
+    public static func read(volumeOf url: URL, runner: CommandRunning = ProcessGroupRunner(grace: .seconds(1))) async -> VolumeSummary {
         let values = VolumeCapacityValues(volumeOf: url)
         let snapshots: LocalSnapshots
         if let mountPoint = values.mountPoint {

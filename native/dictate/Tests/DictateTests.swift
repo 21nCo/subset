@@ -262,4 +262,402 @@ final class DictateTests: XCTestCase {
         WhisperModelManager.removePartialEncoder(encoder: encoder, archive: archiveFolder)
         XCTAssertEqual(try String(contentsOf: keep, encoding: .utf8), "test-keep")
     }
+
+    func testTranscriptPasteIsMarkedTransientAndTheRestoredClipboardIsNot() {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("DictateTests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString("before", forType: .string)
+
+        let guardian = PasteboardGuard(pasteboard)
+        guardian.write("transcript")
+        XCTAssertEqual(pasteboard.string(forType: .string), "transcript")
+        for type in ["org.nspasteboard.TransientType", "org.nspasteboard.ConcealedType"] {
+            XCTAssertEqual(pasteboard.types?.contains(NSPasteboard.PasteboardType(type)), true, type)
+        }
+
+        let restored = expectation(description: "restored")
+        guardian.restore(after: 0) { restored.fulfill() }
+        wait(for: [restored], timeout: 2)
+        XCTAssertEqual(pasteboard.string(forType: .string), "before")
+        for type in PasteboardGuard.transientTypes {
+            XCTAssertEqual(pasteboard.types?.contains(type), false, type.rawValue)
+        }
+    }
+
+    func testOnlyFinalTranscriptsAreWrittenToDisk() {
+        let suiteName = "DictateTests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        let store = SharedTranscriptStore(suiteName: suiteName)
+        var state = SharedTranscriptState.empty
+        state.partialText = "test partial"
+        state.committedText = "test final"
+        store.save(state: state)
+
+        XCTAssertEqual(store.loadState().partialText, "")
+        XCTAssertEqual(store.loadState().committedText, "test final")
+    }
+
+    func testClosingTheWindowKeepsTheAppRunning() {
+        XCTAssertFalse(DictateAppDelegate().applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
+    }
+
+    func testReinstallingMonitorsKeepsAHeldKey() {
+        let monitor = GlobalHotkeyMonitor()
+        var events: [String] = []
+        monitor.start(onPress: { events.append("press") }, onRelease: { events.append("release") }, onCancel: {})
+        defer { monitor.stop() }
+
+        monitor.handleFunctionKey(isPressed: true)
+        monitor.reinstallMonitors()
+        monitor.handleFunctionKey(isPressed: false)
+
+        XCTAssertEqual(events, ["press", "release"])
+    }
+
+    // MARK: Loaded model
+
+    func testLoadedModelIsReusedAndFreedOnModelChange() async throws {
+        let loads = LoadLog()
+        let cache = WhisperContextCache { key in
+            loads.append(key.modelPath)
+            return FakeTranscriber()
+        }
+        let base = WhisperContextCache.Key(modelPath: "/test/base.bin", coreMLModelPath: nil)
+        let small = WhisperContextCache.Key(modelPath: "/test/small.bin", coreMLModelPath: nil)
+
+        var first = await cache.transcriber(for: base)
+        let second = await cache.transcriber(for: base)
+        XCTAssertNotNil(first)
+        XCTAssertTrue(first === second)
+        XCTAssertEqual(loads.paths, ["/test/base.bin"])
+
+        _ = await cache.transcriber(for: small)
+        XCTAssertNil(cache.cachedTranscriber(for: base))
+        XCTAssertNotNil(cache.cachedTranscriber(for: small))
+        first = await cache.transcriber(for: base)
+        XCTAssertFalse(first === second)
+        XCTAssertEqual(loads.paths, ["/test/base.bin", "/test/small.bin", "/test/base.bin"])
+    }
+
+    func testReleasingTheCacheNeverFreesAModelInUse() async {
+        let cache = WhisperContextCache { _ in FakeTranscriber() }
+        let key = WhisperContextCache.Key(modelPath: "/test/base.bin", coreMLModelPath: nil)
+        var inUse = await cache.transcriber(for: key)
+        weak var model = inUse
+
+        cache.release()
+        XCTAssertNil(cache.cachedTranscriber(for: key))
+        XCTAssertNotNil(model)
+
+        inUse = nil
+        XCTAssertNil(model)
+        XCTAssertNil(inUse)
+    }
+
+    func testAModelReleasedWhileLoadingIsHandedOverButNotKept() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let loads = LoadLog()
+        let cache = WhisperContextCache { key in
+            loads.append(key.modelPath)
+            gate.wait()
+            return FakeTranscriber()
+        }
+        let key = WhisperContextCache.Key(modelPath: "/test/base.bin", coreMLModelPath: nil)
+        let waiting = Task { await cache.transcriber(for: key) != nil }
+        try await waitUntil { !loads.paths.isEmpty }
+
+        cache.release()
+        gate.signal()
+
+        let received = await waiting.value
+        XCTAssertTrue(received)
+        XCTAssertNil(cache.cachedTranscriber(for: key))
+    }
+
+    // MARK: Sessions
+
+    func testSpeechDuringAColdLoadIsRecordedAndTranscribed() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let cache = WhisperContextCache { _ in
+            gate.wait()
+            return FakeTranscriber()
+        }
+        let audio = FakeAudio()
+        let backend = WhisperCppBackend(audio: audio, contexts: cache, models: .installed, microphoneAccess: { true })
+        let stream = backend.startStreaming(context: DictationContext(settings: .default))
+        // The microphone is on although the model has not loaded.
+        try await waitUntil { audio.isCapturing }
+
+        let stopping = Task { await backend.stopStreaming() }
+        try await waitUntil { !audio.isCapturing }
+        gate.signal()
+        await stopping.value
+
+        let finals = try await Self.finals(in: stream)
+        XCTAssertEqual(finals, ["test words"])
+    }
+
+    func testASecondSessionUsesTheLoadedModelWithoutPreparingIt() async throws {
+        let loads = LoadLog()
+        let cache = WhisperContextCache { key in
+            loads.append(key.modelPath)
+            return FakeTranscriber()
+        }
+        var models = WhisperModelSource.installed
+        for _ in 0..<2 {
+            let audio = FakeAudio()
+            let backend = WhisperCppBackend(audio: audio, contexts: cache, models: models, microphoneAccess: { true })
+            let stream = backend.startStreaming(context: DictationContext(settings: .default))
+            try await waitUntil { audio.isCapturing }
+            await backend.stopStreaming()
+            let finals = try await Self.finals(in: stream)
+            XCTAssertEqual(finals, ["test words"])
+            models.prepare = { _, _ in throw WhisperCppBackendError.missingModel("prepared again") }
+        }
+        XCTAssertEqual(loads.paths.count, 1)
+    }
+
+    func testReleasingBeforeTheModelIsDownloadedReportsIt() async throws {
+        let cache = WhisperContextCache { _ in FakeTranscriber() }
+        let audio = FakeAudio()
+        var models = WhisperModelSource.installed
+        models.snapshot = { settings in
+            WhisperModelSnapshot(
+                descriptor: WhisperModelCatalog.descriptor(for: settings.whisperModelPreset),
+                modelURL: nil,
+                coreMLModelURL: nil
+            )
+        }
+        models.prepare = { _, _ in
+            try await Task.sleep(for: .seconds(60))
+            throw CancellationError()
+        }
+        let backend = WhisperCppBackend(audio: audio, contexts: cache, models: models, microphoneAccess: { true })
+        let stream = backend.startStreaming(context: DictationContext(settings: .default))
+        try await waitUntil { audio.isCapturing }
+        await backend.stopStreaming()
+
+        do {
+            let finals = try await Self.finals(in: stream)
+            XCTFail("expected an error, got \(finals)")
+        } catch WhisperCppBackendError.modelStillDownloading {
+            // Expected.
+        }
+        XCTAssertFalse(audio.isCapturing)
+    }
+
+    func testAMissingEncoderDoesNotHoldUpAnInstalledModel() async throws {
+        let cache = WhisperContextCache { _ in FakeTranscriber() }
+        let audio = FakeAudio()
+        let requested = expectation(description: "the encoder is still fetched")
+        var models = WhisperModelSource.installed
+        models.prepare = { _, _ in
+            requested.fulfill()
+            try await Task.sleep(for: .seconds(60))
+            throw CancellationError()
+        }
+        let backend = WhisperCppBackend(audio: audio, contexts: cache, models: models, microphoneAccess: { true })
+        let stream = backend.startStreaming(context: DictationContext(settings: .default))
+        try await waitUntil { audio.isCapturing }
+
+        let started = ContinuousClock.now
+        await backend.stopStreaming()
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(10))
+        let finals = try await Self.finals(in: stream)
+        XCTAssertEqual(finals, ["test words"])
+        await fulfillment(of: [requested], timeout: 5)
+    }
+
+    func testASessionWithTheLoadedModelFetchesTheMissingEncoderAgain() async throws {
+        let loads = LoadLog()
+        let cache = WhisperContextCache { key in
+            loads.append(key.modelPath)
+            return FakeTranscriber()
+        }
+        for session in 1...2 {
+            let requested = expectation(description: "session \(session) fetches the encoder")
+            let audio = FakeAudio()
+            var models = WhisperModelSource.installed
+            models.prepare = { _, _ in
+                requested.fulfill()
+                throw WhisperCppBackendError.missingModel("no network")
+            }
+            let backend = WhisperCppBackend(audio: audio, contexts: cache, models: models, microphoneAccess: { true })
+            let stream = backend.startStreaming(context: DictationContext(settings: .default))
+            try await waitUntil { audio.isCapturing }
+            await backend.stopStreaming()
+            let finals = try await Self.finals(in: stream)
+            XCTAssertEqual(finals, ["test words"])
+            await fulfillment(of: [requested], timeout: 5)
+        }
+        XCTAssertEqual(loads.paths.count, 1)
+    }
+
+    func testCancellingDiscardsRecordedSpeech() async throws {
+        let cache = WhisperContextCache { _ in FakeTranscriber() }
+        let audio = FakeAudio()
+        let backend = WhisperCppBackend(audio: audio, contexts: cache, models: .installed, microphoneAccess: { true })
+        let stream = backend.startStreaming(context: DictationContext(settings: .default))
+        try await waitUntil { audio.isCapturing }
+        await backend.cancelStreaming()
+
+        XCTAssertFalse(audio.isCapturing)
+        let finals = try await Self.finals(in: stream)
+        XCTAssertEqual(finals, [])
+    }
+
+    // MARK: Model folder
+
+    func testModelsOfADevelopmentBuildAreMovedNotCopied() throws {
+        let (root, legacy, store) = try makeModelFolders()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let encoder = legacy.appendingPathComponent("ggml-base.en-encoder.mlmodelc", isDirectory: true)
+        try FileManager.default.createDirectory(at: encoder, withIntermediateDirectories: true)
+        try Data("test-encoder".utf8).write(to: encoder.appendingPathComponent("weights"))
+        try Data("test-model".utf8).write(to: legacy.appendingPathComponent("ggml-base.en.bin"))
+
+        let models = try store.modelsDirectory()
+
+        XCTAssertEqual(models.path, root.appendingPathComponent("Support/dev.subset.dictate/WhisperModels").path)
+        XCTAssertEqual(try String(contentsOf: models.appendingPathComponent("ggml-base.en.bin"), encoding: .utf8), "test-model")
+        XCTAssertEqual(
+            try String(contentsOf: models.appendingPathComponent("ggml-base.en-encoder.mlmodelc/weights"), encoding: .utf8),
+            "test-encoder"
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
+    }
+
+    func testMovingModelsKeepsOtherFilesAndNeverReplacesAModel() throws {
+        let (root, legacy, store) = try makeModelFolders()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let models = try store.modelsDirectory()
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        try Data("test-current".utf8).write(to: models.appendingPathComponent("ggml-base.en.bin"))
+        try Data("test-old".utf8).write(to: legacy.appendingPathComponent("ggml-base.en.bin"))
+        try Data("test-notes".utf8).write(to: legacy.appendingPathComponent("notes.txt"))
+
+        _ = try store.modelsDirectory()
+
+        XCTAssertEqual(try String(contentsOf: models.appendingPathComponent("ggml-base.en.bin"), encoding: .utf8), "test-current")
+        XCTAssertEqual(try String(contentsOf: legacy.appendingPathComponent("ggml-base.en.bin"), encoding: .utf8), "test-old")
+        XCTAssertEqual(try String(contentsOf: legacy.appendingPathComponent("notes.txt"), encoding: .utf8), "test-notes")
+    }
+
+    func testALinkedModelStaysReachable() throws {
+        let (root, legacy, store) = try makeModelFolders()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data("test-model".utf8).write(to: root.appendingPathComponent("elsewhere.bin"))
+        try FileManager.default.createSymbolicLink(
+            atPath: legacy.appendingPathComponent("ggml-base.en.bin").path,
+            withDestinationPath: "../elsewhere.bin"
+        )
+
+        let moved = try XCTUnwrap(try store.resolveLocalOrBundledURL(named: "ggml-base.en.bin"))
+
+        XCTAssertEqual(moved.deletingLastPathComponent().path, try store.modelsDirectory().path)
+        XCTAssertEqual(try String(contentsOf: moved, encoding: .utf8), "test-model")
+    }
+
+    func testAModelThatCannotBeMovedIsUsedWhereItIs() throws {
+        let (root, legacy, store) = try makeModelFolders()
+        let model = legacy.appendingPathComponent("ggml-base.en.bin")
+        try Data("test-model".utf8).write(to: model)
+        // Nothing can be moved out of a read-only folder.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: legacy.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: legacy.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        XCTAssertEqual(try store.resolveLocalOrBundledURL(named: "ggml-base.en.bin")?.path, model.path)
+        XCTAssertEqual(try String(contentsOf: model, encoding: .utf8), "test-model")
+    }
+
+    // MARK: Helpers
+
+    /// A temporary stand-in for ~/Documents/WhisperModels and Application Support.
+    private func makeModelFolders() throws -> (root: URL, legacy: URL, store: WhisperModelStore) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("dictate-test-models-\(UUID().uuidString)", isDirectory: true)
+        let legacy = root.appendingPathComponent("WhisperModels", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        let store = WhisperModelStore(
+            applicationSupport: root.appendingPathComponent("Support", isDirectory: true),
+            legacyDirectory: legacy
+        )
+        return (root, legacy, store)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("timed out")
+    }
+
+    private static func finals(in stream: AsyncThrowingStream<TranscriptionEvent, Error>) async throws -> [String] {
+        var finals: [String] = []
+        for try await event in stream {
+            if case .final(let text) = event { finals.append(text) }
+        }
+        return finals
+    }
+}
+
+private final class FakeTranscriber: WhisperTranscribing {
+    func transcribe(samples: [Float], sampleRate: Int) throws -> String? { "test words" }
+}
+
+/// Delivers one second of speech-level signal when it is stopped.
+private final class FakeAudio: WhisperAudioCapturing {
+    private(set) var isCapturing = false
+
+    func start(
+        onLevel: @escaping (Float) -> Void,
+        onChunk: @escaping ([Float], Int) -> Void,
+        onSessionLimitReached: @escaping () -> Void
+    ) throws {
+        isCapturing = true
+    }
+
+    func stopAndDrain() -> (samples: [Float], sampleRate: Int)? {
+        guard isCapturing else { return nil }
+        isCapturing = false
+        return ((0..<16_000).map { $0.isMultiple(of: 2) ? 0.1 : -0.1 }, 16_000)
+    }
+}
+
+private final class LoadLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [String] = []
+
+    var paths: [String] { lock.withLock { recorded } }
+
+    func append(_ path: String) {
+        lock.withLock { recorded.append(path) }
+    }
+}
+
+private extension WhisperModelSource {
+    /// A model that is on disk, without an encoder.
+    static var installed: WhisperModelSource {
+        let modelURL = URL(fileURLWithPath: "/test/ggml-base.en.bin")
+        return WhisperModelSource(
+            snapshot: { settings in
+                WhisperModelSnapshot(
+                    descriptor: WhisperModelCatalog.descriptor(for: settings.whisperModelPreset),
+                    modelURL: modelURL,
+                    coreMLModelURL: nil
+                )
+            },
+            prepare: { settings, _ in
+                WhisperResolvedModel(
+                    descriptor: WhisperModelCatalog.descriptor(for: settings.whisperModelPreset),
+                    modelURL: modelURL,
+                    coreMLModelURL: nil
+                )
+            }
+        )
+    }
 }

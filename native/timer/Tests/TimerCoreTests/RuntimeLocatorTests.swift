@@ -67,6 +67,7 @@ private func locator(_ system: FakeSystem, environment: [String: String] = ["SHE
     #expect(RuntimeProblem.nodeMissing.message == "Node.js 22.13 or later is required")
 }
 
+#if DEBUG
 @Test func theCLIOverrideWinsOverTheBundledCopy() async throws {
     let system = FakeSystem()
     system.executables = ["/opt/homebrew/bin/node": "v23.0.0"]
@@ -80,6 +81,32 @@ private func locator(_ system: FakeSystem, environment: [String: String] = ["SHE
     #expect(await locator(system, environment: ["SUBSET_TIMER_CLI_PATH": "/missing/cli.mjs"]).locate() == .failure(.overrideMissing("/missing/cli.mjs")))
     system.files = []
     #expect(await locator(system).locate() == .failure(.bundledMissing(bundled)))
+}
+#else
+@Test func aReleaseBuildIgnoresTheCLIOverride() async throws {
+    let system = FakeSystem()
+    system.executables = ["/opt/homebrew/bin/node": "v23.0.0"]
+    system.files = [bundled, "/repo/packages/timer-cli/dist/cli.mjs"]
+    let runtime = try await locator(system, environment: ["SUBSET_TIMER_CLI_PATH": "/repo/packages/timer-cli/dist/cli.mjs"]).locate().get()
+    #expect(runtime.cli == bundled && runtime.cliSource == .bundled)
+}
+#endif
+
+@Test func theDaemonStartsInItsDataFolderWithOnlyTheVariablesItNeeds() async throws {
+    let root = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    // A shell stands in for Node.js: its script prints where and with what it was started, which goes to the log.
+    let script = root + "/cli.sh"
+    try "pwd -P\nenv\n".write(toFile: script, atomically: true, encoding: .utf8)
+    let paths = DaemonPaths(dataDir: root + "/timer")
+    let environment = ["PATH": "/usr/bin:/bin", "TZ": "UTC", "SUBSET_TIMER_ALERTS": "off", "HOST_API_TOKEN": "test-api-token",
+                       "NODE_OPTIONS": "--test-option", "SUBSET_TIMER_DATA_DIR": "/elsewhere"]
+    let child = try DaemonLauncher.launch(node: "/bin/sh", cli: script, paths: paths, environment: environment)
+    for _ in 0..<100 where !child.hasExited { try await Task.sleep(for: .milliseconds(50)) }
+    let lines = try String(contentsOfFile: paths.log, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(lines.first?.hasSuffix(paths.dataDir) == true)
+    for kept in ["PATH=/usr/bin:/bin", "TZ=UTC", "SUBSET_TIMER_ALERTS=off", "SUBSET_TIMER_DATA_DIR=\(paths.dataDir)"] { #expect(lines.contains(kept), "\(kept)") }
+    #expect(!lines.contains { $0.hasPrefix("HOST_API_TOKEN=") || $0.hasPrefix("NODE_OPTIONS=") })
 }
 
 @Test func theDataDirectoryFollowsTheCLI() {

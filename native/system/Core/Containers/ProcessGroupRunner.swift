@@ -31,20 +31,25 @@ public protocol GroupCommandRunning: Sendable {
 /// in its group: for a command that changes the disk, whose result, and whatever runs after it, must not overlap with
 /// the command or a program it started. At the timeout, once the output passes `outputLimit`, or when the calling task
 /// is cancelled, it sends the group `SIGTERM`, then `SIGKILL` after `grace`, and keeps waiting until they have exited.
-/// A process that leaves the group (`setsid`, `setpgid`) is not followed. A task already cancelled starts nothing, and
-/// the result says nothing was launched.
+/// A process that leaves the group (`setsid`, `setpgid`) is not followed. The command is responsible for itself in
+/// macOS's privacy settings, so it does not have the access the user gave System; when that cannot be set, it is not
+/// started. A task already cancelled starts nothing, and the result says nothing was launched.
 public struct ProcessGroupRunner: GroupCommandRunning, CommandRunning {
     public static let defaultGrace: Duration = .seconds(3)
     /// The most read from one stream in one turn.
     static let chunkSize = 64 << 10
     /// How many chunks of each stream are read once the group is gone.
     static let finalChunks = 16
+    /// How long processes that can no longer be signalled have to finish exiting.
+    static let exitWait: Duration = .seconds(5)
     public let outputLimit: Int
     /// How long the group has after `SIGTERM` before `SIGKILL`.
     public let grace: Duration
     public let registry: CommandRegistry
     /// Told after each turn of reading, and after the last read, how many bytes that turn read and how many are kept.
     var onTurn: (@Sendable (_ read: Int, _ kept: Int) -> Void)?
+    /// Finds the private call that makes a command responsible for itself; replaced in tests.
+    var resolver = SymbolResolver.live
 
     public init(outputLimit: Int = ProcessCommandRunner.defaultOutputLimit, grace: Duration = ProcessGroupRunner.defaultGrace,
                 registry: CommandRegistry = .shared) {
@@ -55,7 +60,7 @@ public struct ProcessGroupRunner: GroupCommandRunning, CommandRunning {
 
     public func run(_ executable: String, arguments: [String], environment: [String: String], workingDirectory: String,
                     timeout: Duration) async -> GroupCommandResult {
-        let run = GroupRun(limit: outputLimit, grace: grace, registry: registry, onTurn: onTurn)
+        let run = GroupRun(limit: outputLimit, grace: grace, registry: registry, onTurn: onTurn, resolver: resolver)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 run.start(executable, arguments: arguments, environment: environment, workingDirectory: workingDirectory,
@@ -83,6 +88,7 @@ private final class GroupRun: RegisteredRun, @unchecked Sendable {
     private let grace: Duration
     private let registry: CommandRegistry
     private let onTurn: (@Sendable (Int, Int) -> Void)?
+    private let resolver: SymbolResolver
     /// Why the command is being stopped, set by the first of a cancellation and a shutdown.
     private var stopRequest: CommandFailure?
     /// The command's pid, which is also its group's ID; 0 until it has launched.
@@ -92,11 +98,13 @@ private final class GroupRun: RegisteredRun, @unchecked Sendable {
     /// A shutdown sent the group `SIGKILL`, so however it ended, the run was stopped.
     private var killedNow = false
 
-    init(limit: Int, grace: Duration, registry: CommandRegistry, onTurn: (@Sendable (Int, Int) -> Void)?) {
+    init(limit: Int, grace: Duration, registry: CommandRegistry, onTurn: (@Sendable (Int, Int) -> Void)?,
+         resolver: SymbolResolver) {
         self.limit = limit
         self.grace = grace
         self.registry = registry
         self.onTurn = onTurn
+        self.resolver = resolver
     }
 
     func cancel() {
@@ -124,7 +132,7 @@ private final class GroupRun: RegisteredRun, @unchecked Sendable {
         let launch: Result<(stdout: Int32, stderr: Int32), CommandFailure> = lock.withLock {
             guard stopRequest == nil else { return .failure(.cancelled) }
             return Self.spawn(executable, arguments: arguments, environment: environment,
-                              workingDirectory: workingDirectory).map { launched in
+                              workingDirectory: workingDirectory, resolver: resolver).map { launched in
                 pid = launched.pid
                 return (launched.stdout, launched.stderr)
             }
@@ -178,6 +186,7 @@ private final class GroupRun: RegisteredRun, @unchecked Sendable {
                 if reaped == pid { status = raw } else if reaped == -1, errno != EINTR { status = -1 }
             }
             if status != nil, !groupAlive(pid) {
+                waitForExits(pid)
                 // What is left in the pipes, up to a bound: whatever a process outside the group still holds open, and
                 // may keep writing to, is not waited for.
                 var last = 0
@@ -217,6 +226,13 @@ private final class GroupRun: RegisteredRun, @unchecked Sendable {
         }
     }
 
+    /// `killpg` already finds no process to signal while the last ones killed are still exiting, and answers `EPERM`
+    /// until they are gone too. Waits for that, `exitWait` at most: a process of another user answers the same.
+    private func waitForExits(_ pid: pid_t) {
+        let deadline = ContinuousClock.now + ProcessGroupRunner.exitWait
+        while killpg(pid, 0) != 0, errno == EPERM, ContinuousClock.now < deadline { usleep(5_000) }
+    }
+
     private func signal(_ pid: pid_t, _ signal: Int32) {
         lock.withLock { if !groupGone { killpg(pid, signal) } }
     }
@@ -243,9 +259,9 @@ private final class GroupRun: RegisteredRun, @unchecked Sendable {
     }
 
     /// Launches the command in a new process group, in `workingDirectory`, without a shell, with standard input from
-    /// `/dev/null`, default signal handling, and only its standard input, output, and error open.
+    /// `/dev/null`, default signal handling, only its standard input, output, and error open, and responsible for itself.
     private static func spawn(_ executable: String, arguments: [String], environment: [String: String],
-                              workingDirectory: String)
+                              workingDirectory: String, resolver: SymbolResolver)
         -> Result<(pid: pid_t, stdout: Int32, stderr: Int32), CommandFailure> {
         var out: [Int32] = [-1, -1]
         var err: [Int32] = [-1, -1]
@@ -283,7 +299,11 @@ private final class GroupRun: RegisteredRun, @unchecked Sendable {
         let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { (argv + envp).forEach { free($0) } }
         var pid: pid_t = 0
-        let error = posix_spawn(&pid, executable, &actions, &attributes, argv, envp)
+        // Private, so found by name: without it, or when it fails, nothing is started.
+        let disclaim = resolver.function("responsibility_spawnattrs_setdisclaim",
+                                         as: (@convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32).self)
+        var error = disclaim?(&attributes, 1) ?? ENOTSUP
+        if error == 0 { error = posix_spawn(&pid, executable, &actions, &attributes, argv, envp) }
         close(out[1])
         close(err[1])
         guard error == 0 else {

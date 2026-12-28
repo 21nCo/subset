@@ -1,11 +1,14 @@
 import { spawn as nodeSpawn } from 'node:child_process';
-import { closeSync, openSync, renameSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createConnection } from 'node:net';
+import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { holderAlive, readLock } from './lock.mjs';
 import { daemonPaths, ensureDataDir, resolveDataDir } from './paths.mjs';
+import { StoreTooNewError, refuseNewerStore } from './store.mjs';
+import { DAEMON_VERSION, isOlderVersion } from './version.mjs';
 
 /** How long a client waits for a daemon it started to open its socket. */
 export const START_TIMEOUT_MS = 3_000;
@@ -19,6 +22,20 @@ const POLL_MS = 50;
 /** A daemon that exits without opening its socket is spawned again at most this often per start. */
 const MAX_SPAWNS = 3;
 const MAX_LOG_BYTES = 1024 * 1024;
+/** How long each question about a daemon's version and timers may take before the client leaves that daemon alone. */
+const VERSION_CHECK_MS = 2_000;
+/**
+ * The only variables a started daemon gets from its client's environment, as it outlives the client
+ * and must not keep, say, an MCP host's secrets: what Node.js and the system tools read (`PATH` finds
+ * the Linux alert commands), what `notify-send` and `paplay` need to reach the desktop session, and
+ * the alerts setting. DaemonLauncher.swift has the macOS part of this list.
+ */
+const DAEMON_ENV = [
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TZ', 'LANG', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'LC_TIME', '__CF_USER_TEXT_ENCODING',
+  'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY',
+  'PULSE_SERVER', 'PULSE_COOKIE', 'PULSE_RUNTIME_PATH', 'PULSE_SINK',
+  'SUBSET_TIMER_ALERTS'
+];
 /** Runs `daemon run` when no CLI path is given (SET-77 passes its own `cli.mjs`). */
 export const DEFAULT_DAEMON_ENTRY = fileURLToPath(new URL('./main.mjs', import.meta.url));
 
@@ -156,12 +173,38 @@ function openDaemonLog(logPath) {
   return openSync(logPath, 'a', 0o600);
 }
 
+/** The entries of `env` a daemon may keep, and its data directory. */
+function daemonEnvironment(env, dataDir) {
+  const kept = DAEMON_ENV.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]);
+  return { ...Object.fromEntries(kept), SUBSET_TIMER_DATA_DIR: dataDir };
+}
+
+/**
+ * Whether the files of the daemon at `paths` show no alert waiting for, held by or playing in its
+ * handler or its sink. Throws when one cannot be read.
+ */
+function noAlertPlaying(paths) {
+  const read = (path) => {
+    try {
+      return JSON.parse(readFileSync(path, 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT') return {};
+      throw error;
+    }
+  };
+  const [scheduler, journal] = [read(paths.scheduler), read(paths.plays)];
+  const none = (list) => list === undefined || (Array.isArray(list) && list.length === 0);
+  const finished = (list) => list === undefined || (Array.isArray(list) && list.every((play) => play?.finished === true));
+  return none(scheduler.handoffs) && none(scheduler.acknowledged) && finished(scheduler.plays) && finished(journal.plays);
+}
+
 /**
  * A client of the per-user daemon. Each call connects to `daemon.sock`; when the socket is missing
  * or refuses, the client spawns `node <cliPath> daemon run` detached and unreferenced, waits up to
  * `START_TIMEOUT_MS` for the socket (and up to `LOCKED_START_EXTRA_MS` more while a live process
  * still holds `daemon.lock`, such as a daemon shutting down), and otherwise rejects with `DaemonUnavailableError`
- * (`code: 'daemon_unavailable'`). `monotonic` (milliseconds, `performance.now` by default) times that wait.
+ * (`code: 'daemon_unavailable'`). Before each call, a daemon older than `version` is replaced while
+ * it is idle (see `retireOlder`). `monotonic` (milliseconds, `performance.now` by default) times that wait.
  */
 export function createClient({
   dataDir = resolveDataDir(),
@@ -170,10 +213,12 @@ export function createClient({
   env = process.env,
   spawn = nodeSpawn,
   startTimeoutMs = START_TIMEOUT_MS,
+  version = DAEMON_VERSION,
   monotonic = () => performance.now()
 } = {}) {
   const paths = daemonPaths(dataDir);
   let starting = null;
+  let retiring = null;
 
   /** Spawns `daemon run`. Resolves the child's state: `exited` turns true when it ends. */
   function spawnDaemon() {
@@ -184,7 +229,8 @@ export function createClient({
       const child = spawn(execPath, [cliPath, 'daemon', 'run'], {
         detached: true,
         stdio: ['ignore', logFd, logFd],
-        env: { ...env, SUBSET_TIMER_DATA_DIR: dataDir }
+        cwd: dataDir,
+        env: daemonEnvironment(env, resolvePath(dataDir))
       });
       // A failed spawn surfaces as the socket never appearing.
       child.on('error', () => {
@@ -211,6 +257,16 @@ export function createClient({
     } catch {
       return false;
     }
+  }
+
+  /** The `StoreTooNewError` a started daemon refuses `state.json` with, or null. */
+  function newerStore() {
+    try {
+      refuseNewerStore(JSON.parse(readFileSync(paths.state, 'utf8')));
+    } catch (error) {
+      if (error instanceof StoreTooNewError) return error;
+    }
+    return null;
   }
 
   /**
@@ -242,6 +298,9 @@ export function createClient({
         // as no socket) is retried until the deadline.
         lastError = error;
       }
+      // No daemon of this version starts on a newer store, so waiting longer would change nothing.
+      const refused = child.exited && !lockHeld() ? newerStore() : null;
+      if (refused) throw new DaemonUnavailableError(refused.message, refused);
       if (child.exited && spawns < MAX_SPAWNS && !lockHeld()) {
         child = spawnOrFail();
         spawns++;
@@ -263,8 +322,49 @@ export function createClient({
     return starting;
   }
 
-  /** Runs `attempt`, starting a daemon first when none is listening or the one there is shutting down. */
+  /**
+   * Whether the daemon runs no timer and plays no alert. A timer whose time is up counts as running
+   * until the daemon has recorded its alert, so the timers are read before the files.
+   */
+  async function isIdle() {
+    const { status, body } = await socketRequest(paths.socket, 'GET', '/v1/timers', undefined, { timeoutMs: VERSION_CHECK_MS });
+    const stopped = ({ runtime }) => typeof runtime.status === 'string' && runtime.status !== 'running';
+    return status === 200 && body.structuredContent.timers.every(stopped) && noAlertPlaying(paths);
+  }
+
+  /**
+   * Stops a listening daemon older than `version`, such as one an update left in memory, once it is
+   * idle, and waits for it to go, so the call that follows starts this version's. It is stopped by a
+   * signal to the process that both answered and holds `daemon.lock`, as a shutdown request could
+   * reach the daemon another client has just started in its place. Anything that cannot be told leaves
+   * the daemon running, and the call that follows reports what is wrong with it.
+   */
+  async function retireOlder() {
+    try {
+      const { status, body } = await socketRequest(paths.socket, 'GET', '/v1/daemon', undefined, { timeoutMs: VERSION_CHECK_MS });
+      if (status !== 200 || !isOlderVersion(body.version, version) || !(await isIdle())) return;
+      const holdsLock = () => {
+        const holder = readLock(paths.lock);
+        return holder?.pid === body.pid && holderAlive(holder);
+      };
+      if (body.pid === process.pid || !holdsLock()) return;
+      process.kill(body.pid, 'SIGTERM');
+      const deadline = monotonic() + START_TIMEOUT_MS;
+      while (monotonic() < deadline && holdsLock()) await sleep(POLL_MS);
+    } catch {
+      // Not listening, gone meanwhile, or not telling: see above.
+    }
+  }
+
+  /**
+   * Runs `attempt`, starting a daemon first when none is listening, the one there is shutting down,
+   * or it was an older one that is idle.
+   */
   async function withDaemon(attempt) {
+    retiring ??= retireOlder().finally(() => {
+      retiring = null;
+    });
+    await retiring;
     try {
       return checked(await attempt());
     } catch (error) {

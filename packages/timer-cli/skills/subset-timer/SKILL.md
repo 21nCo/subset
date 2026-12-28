@@ -7,8 +7,6 @@ description: Start, check and control countdowns, stopwatches and interval worko
 
 `npx -y subset.dev timer` runs timers in a per-user background daemon on this computer (`subset.dev` is the Subset command; npx fetches it on first use, and `-y` skips npm's prompt). A timer keeps running, and plays its sounds and notifications, after your turn ends and after the command exits. You do not need to keep a process open or poll it.
 
-Before Timer's first release, `npx -y subset.dev timer` works only after Timer is published to npm or a Developer ID-signed Timer app is installed; until then it fails and starts nothing, saying `timer is not on npm yet.`, or, with an unsigned Timer app installed, that the app was not run. If the user runs Timer from a build of the Subset repository, run `node <repository>/packages/timer-cli/dist/cli.mjs` in its place with the same arguments, using the absolute path of their checkout.
-
 Use it when the user asks you to:
 
 - time something ("set a 25 minute timer", "remind me in 90 seconds");
@@ -100,10 +98,10 @@ npx -y subset.dev timer rm t_ab12cd34 --json     # only when the user asks
 Only when the user asks to see or control their timers in a browser:
 
 ```sh
-npx -y subset.dev timer serve --json   # prints { "url", "port" }, opens http://127.0.0.1:4175 (or the next free port) and runs until stopped
+npx -y subset.dev timer serve --json   # prints { "url", "port" }, opens the board on 127.0.0.1 port 4175 (or the next free one) and runs until stopped
 ```
 
-`serve` does not exit by itself, so run it in the background or ask the user to run it in their own terminal, and give them the `url`. It is only a view: timers keep running without it.
+`serve` does not exit by itself, so run it in the background or ask the user to run it in their own terminal, and give them the `url` as printed, including its `#token=` part. It is only a view: timers keep running without it.
 
 ## Errors
 

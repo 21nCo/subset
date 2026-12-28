@@ -7,6 +7,8 @@ struct ClipboardPanelRow: View {
     let isSelected: Bool
     let action: () -> Void
 
+    @State private var loadedPreview: CGImage?
+
     private static let relativeFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .short
@@ -68,6 +70,11 @@ struct ClipboardPanelRow: View {
             .contentShape(cardShape)
         }
         .buttonStyle(.plain)
+        // Read when the card first appears, not when the history loads.
+        .task(id: item.signature) {
+            guard item.kind == .image else { return }
+            loadedPreview = await item.loadPreview()
+        }
     }
 
     private var cardHeader: some View {
@@ -126,10 +133,10 @@ struct ClipboardPanelRow: View {
 
     private var previewArea: some View {
         ZStack {
-            if let image = item.previewImage {
+            if let image = loadedPreview ?? item.cachedPreview {
                 Color.black.opacity(0.05)
 
-                Image(nsImage: image)
+                Image(decorative: image, scale: 1)
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -319,10 +326,7 @@ struct ClipboardPanelRow: View {
         case .text, .url:
             return "\(item.textContent?.count ?? 0) characters"
         case .image:
-            if let image = item.previewImage {
-                return "\(Int(image.size.width)) x \(Int(image.size.height))"
-            }
-            return "Image"
+            return item.imageSizeText ?? "Image"
         case .files:
             return item.filePaths.count == 1 ? "1 file" : "\(item.filePaths.count) files"
         }

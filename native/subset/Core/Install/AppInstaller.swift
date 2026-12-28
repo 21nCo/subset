@@ -97,11 +97,28 @@ public struct AppInstaller: Sendable {
     var finder: InstalledAppFinder { InstalledAppFinder(folders: setup.folders, receipts: setup.receipts) }
 
     /// Whether some installed copy of `app` is running, so the caller can ask before updating or moving it. Throws when
-    /// that cannot be read, or when a copy is this running Subset app; the operation itself then refuses with that reason.
+    /// that cannot be read, or when a copy is this running Subset app or a running one is not signed by Subset; the
+    /// operation itself then refuses with that reason, so the user is never asked to quit it.
     public func isRunning(_ app: CatalogApp) throws -> Bool {
         let copies = finder.copies(of: app)
         try refuseOwnCopy(copies, app, doing: "changed")
-        return try copies.contains { try !running.processes(inside: URL(fileURLWithPath: $0.path)).isEmpty }
+        let live = try copies.filter { try !running.processes(inside: URL(fileURLWithPath: $0.path)).isEmpty }
+        try refuseUnsigned(live, app, "quit")
+        return !live.isEmpty
+    }
+
+    /// Refuses, before anything is quit, replaced or moved, when one of `copies` is not validly signed with Subset's
+    /// Developer ID as `app` (an unsigned app, or another team's): the feed names apps only by name and bundle ID, which
+    /// any app can carry.
+    func refuseUnsigned(_ copies: [InstalledCopy], _ app: CatalogApp, _ doing: String) throws {
+        for copy in copies {
+            do {
+                try verifier.verifyInstalled(URL(fileURLWithPath: copy.path), bundleID: app.bundleID)
+            } catch {
+                let failure = error as? InstallFailure ?? InstallFailure(.signature, error.localizedDescription)
+                throw InstallFailure(failure.step, "\(copy.path) was not \(doing) because \(failure.message)")
+            }
+        }
     }
 
     /// Refuses, before anything changes, when one of `copies` holds this running Subset app: it cannot be quit for the
@@ -146,7 +163,7 @@ public struct AppInstaller: Sendable {
     // MARK: - Update
 
     /// Updates each installed copy of `app` that is older than `release` (UpdateRule), replacing it only once the new
-    /// copy is verified. A running copy is quit just before the swap when `quitAllowed`, otherwise the update is refused.
+    /// copy is verified, and only when each is signed by Subset (`refuseUnsigned`). A running copy is quit just before the swap when `quitAllowed`, otherwise the update is refused.
     public func update(
         _ app: CatalogApp, _ release: ChosenRelease, quitAllowed: Bool, progress: @escaping @Sendable (InstallProgress) -> Void = { _ in }
     ) async throws -> InstallOutcome {
@@ -157,6 +174,7 @@ public struct AppInstaller: Sendable {
                 throw InstallFailure(.install, "no installed copy of \(app.name) is older than \(release.label)")
             }
             try refuseOwnCopy(updates, app, doing: "updated")
+            try refuseUnsigned(updates, app, "quit or replaced")
             // A receipt that cannot be read whole refuses before any download or quit: it could not be put back.
             if updates.contains(where: { receiptDocument(app, release, for: $0) != nil }) {
                 _ = try Self.snapshotReceipt(setup.receipts.appendingPathComponent("\(app.bundleID).json"))
@@ -180,10 +198,18 @@ public struct AppInstaller: Sendable {
                     var placed: FileIdentity?
                     var receiptLeft: ReceiptState?
                     try await stage(app, release, in: target.deletingLastPathComponent(), notes: notes, progress: progress, ready: {
+                        // The signature again: the app's contents may have changed in place during the download. One
+                        // replaced since is refused below, also when it is back by then: its signature was not checked. The
+                        // processes are listed after it, so an app started meanwhile is seen.
+                        let checked = Self.identity(target) == identity
+                        if checked { try refuseUnsigned([copy], app, "quit or replaced") }
                         let pids = try running.processes(inside: target)
-                        guard !pids.isEmpty else { return }
+                        guard !pids.isEmpty else {
+                            guard checked else { throw InstallFailure(.install, "\(target.path) was changed or removed while it was being updated (by the subset command?)") }
+                            return
+                        }
                         guard quitAllowed else { throw InstallFailure(.running, "\(app.name) is running (\(Self.pids(pids))); quit it to update it") }
-                        guard Self.identity(target) == identity else {
+                        guard checked, Self.identity(target) == identity else {
                             throw InstallFailure(.running, "\(copy.path) was replaced since it was checked, so it was not quit or updated")
                         }
                         // A cancel once the copy is verified quits nothing.
@@ -260,7 +286,8 @@ public struct AppInstaller: Sendable {
 
     // MARK: - Move to Trash
 
-    /// Moves every installed copy of `app` to the Trash and removes its receipt; its data stays. A running copy is quit
+    /// Moves every installed copy of `app` to the Trash and removes its receipt; its data stays. Nothing is quit or moved
+    /// unless every copy is signed by Subset (`refuseUnsigned`). A running copy is quit
     /// first when `quitAllowed`, otherwise nothing is moved.
     public func moveToTrash(
         _ app: CatalogApp, quitAllowed: Bool, progress: @escaping @Sendable (InstallProgress) -> Void = { _ in }
@@ -268,6 +295,7 @@ public struct AppInstaller: Sendable {
         try await locked(app) { notes in
             let (copies, identities, before) = try checkedCopies(app)
             try refuseOwnCopy(copies, app, doing: "moved to the Trash")
+            try refuseUnsigned(copies, app, "quit or moved")
             // Every copy is checked, and quit when allowed, before any is moved.
             for copy in copies {
                 let bundle = URL(fileURLWithPath: copy.path)

@@ -37,6 +37,8 @@ final class DictationManager: ObservableObject {
     private var isSessionRequested = false
     /// Incremented whenever a pending or active session is abandoned.
     private var sessionGeneration = 0
+    /// Why the current session's stream failed, so stopping the session does not hide the reason.
+    private var streamFailureStatus: String?
 
     /// True from a start request until the session's audio capture has ended.
     var isSessionActive: Bool { isSessionRequested || transcriptState.isRecording }
@@ -66,9 +68,13 @@ final class DictationManager: ObservableObject {
     }
 
     func updateSettings(_ mutate: (inout DictationSettings) -> Void) {
+        let previous = settings
         mutate(&settings)
         settings.backendKind = .whisperCppLocal
         settings.localModelName = settings.whisperModelPreset.ggmlFilename
+        if settings.whisperModelPreset != previous.whisperModelPreset || settings.useCoreML != previous.useCoreML {
+            WhisperContextCache.shared.release()
+        }
         store.save(settings: settings)
 
         transcriptState.backendKind = .whisperCppLocal
@@ -84,6 +90,7 @@ final class DictationManager: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard generation == sessionGeneration, isSessionRequested else { return }
+            streamFailureStatus = nil
             persistState(status: "Starting local dictation...")
             currentInsertSessionID = UUID()
             if insertionTarget == nil {
@@ -181,7 +188,7 @@ final class DictationManager: ObservableObject {
             microphoneLevel = 0
             insertionTarget = nil
             currentInsertSessionID = nil
-            persistState(status: "Dictation stopped.")
+            persistState(status: streamFailureStatus ?? "Dictation stopped.")
         }
     }
 
@@ -212,7 +219,7 @@ final class DictationManager: ObservableObject {
                 await insertCommittedTextIntoActiveApp(sessionID: insertSessionID)
             } else {
                 insertionTarget = nil
-                persistState(status: "Dictation stopped.")
+                persistState(status: streamFailureStatus ?? "Dictation stopped.")
             }
             currentInsertSessionID = nil
         }
@@ -227,7 +234,7 @@ final class DictationManager: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { isCancelling = false }
-            await backend?.stopStreaming()
+            await backend?.cancelStreaming()
             await streamingTask?.value
             streamingTask = nil
             backend = nil
@@ -280,6 +287,12 @@ final class DictationManager: ObservableObject {
     func refreshSetupStatus() {
         refreshPermissionStatus()
         refreshLocalModelStatus()
+    }
+
+    /// Re-reads only the Accessibility grant; publishes nothing when it has not changed.
+    func refreshAccessibilityStatus() {
+        let isTrusted = AXIsProcessTrusted()
+        if isTrusted != isAccessibilityTrusted { isAccessibilityTrusted = isTrusted }
     }
 
     func requestMicrophoneAccess() {
@@ -400,7 +413,6 @@ final class DictationManager: ObservableObject {
         case .partial(let text):
             transcriptState.partialText = text
             transcriptState.updatedAt = .now
-            store.save(state: transcriptState)
         case .final(let text):
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !normalized.isEmpty else { return }
@@ -430,7 +442,9 @@ final class DictationManager: ObservableObject {
         microphoneLevel = 0
         insertionTarget = nil
         currentInsertSessionID = nil
-        persistState(status: "Stream failed: \(error.localizedDescription)")
+        let status = "Stream failed: \(error.localizedDescription)"
+        streamFailureStatus = status
+        persistState(status: status)
     }
 
     private func persistState(status: String) {

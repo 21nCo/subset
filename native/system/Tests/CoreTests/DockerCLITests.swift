@@ -190,6 +190,22 @@ final class DockerCLITests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: runLog), "the CLI never ran")
     }
 
+    /// The container breakdown and the image report start the CLI responsible for itself, in `/`.
+    func testTheCLIIsResponsibleForItselfAndRunsInTheRootFolder() async throws {
+        let stub = try await warmedStub("pwd >> '\(runLog)'\necho $$ > '\(pidFile)'\nexec sleep 30")
+        let docker = cli([stub], timeout: .seconds(30))
+        for ask in [{ _ = await docker.report() }, { _ = await docker.imageUsage() }] as [@Sendable () async -> Void] {
+            let run = Task { await ask() }
+            let pid = try await waitForStubPID()
+            let responsible = LiveResponsibleProcessReader().responsibleProcess(of: pid)
+            run.cancel()
+            await run.value
+            XCTAssertEqual(responsible, .value(pid, source: .responsibility))
+            try FileManager.default.removeItem(atPath: pidFile)
+        }
+        XCTAssertEqual(try runs(), ["/", "/"])
+    }
+
     func testTheCLIRunsWithoutTheCallersDockerEnvironment() async throws {
         setenv("DOCKER_HOST", "tcp://203.0.113.9:2376", 1)
         setenv("DOCKER_CONTEXT", "remote", 1)
@@ -282,6 +298,54 @@ final class DockerCLITests: XCTestCase {
             "/usr/local/bin/docker", "/opt/homebrew/bin/docker", "/Users/me/.orbstack/bin/docker",
             "/Applications/Docker.app/Contents/Resources/bin/docker"
         ])
+    }
+
+    // MARK: Signature
+
+    func testAnUnsignedCLIIsNeverRun() async throws {
+        let stub = try makeStub("echo \"$1\" >> '\(runLog)'")
+        // The live check: the stub carries no signature.
+        let cli = DockerCLI(home: home, candidates: [stub])
+        let reason = ContainerUnavailable.cliNotTrusted([SkippedDockerCLI(path: stub, signer: .unsigned)])
+
+        let report = await cli.report()
+        XCTAssertEqual(report.outcome, .unavailable(reason))
+        XCTAssertNil(report.executable)
+        XCTAssertNil(cli.executable())
+        let usage = await cli.imageUsage()
+        XCTAssertEqual(usage, .unavailable(reason))
+        guard case .failure(reason) = cli.localTarget() else { return XCTFail("a cleanup would run it") }
+        XCTAssertTrue(reason.reason.contains("\(stub) is not signed"), reason.reason)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: runLog))
+    }
+
+    func testACLIFromAnotherSignerIsSkippedForTheNextCandidate() async throws {
+        let other = try makeStub("echo other >> '\(runLog)'", name: "other")
+        let docker = try makeStub("echo \"$1\" >> '\(runLog)'")
+        // The file a link leads to is the one checked and run.
+        let link = folder.appendingPathComponent("link").path
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: docker)
+        let trusted = resolved(docker)
+        let cli = DockerCLI(home: home, candidates: [other, link], signer: { $0 == trusted ? .trusted : .otherSigner })
+
+        let report = await cli.report()
+
+        XCTAssertEqual(report.executable, link)
+        XCTAssertEqual(report.skipped, [SkippedDockerCLI(path: other, signer: .otherSigner)])
+        XCTAssertEqual(try runs(), ["ps", "stats"])
+        guard case .breakdown = report.outcome else { return XCTFail("\(report.outcome)") }
+    }
+
+    func testACLIReplacedAfterItWasFoundIsNotRun() async throws {
+        let stub = try makeStub("echo \"$1\" >> '\(runLog)'")
+        let log = runLog
+        // Trusted until its first command has run.
+        let cli = DockerCLI(home: home, candidates: [stub], signer: { _ in
+            FileManager.default.fileExists(atPath: log) ? .unverified(-1) : .trusted
+        })
+        let report = await cli.report()
+        XCTAssertEqual(report.outcome, .unavailable(.cliNotTrusted([SkippedDockerCLI(path: stub, signer: .unverified(-1))])))
+        XCTAssertEqual(try runs(), ["ps"])
     }
 
     func testTheRunnerReportsALaunchFailureAndStopsRunawayOutput() async throws {
@@ -566,7 +630,8 @@ final class DockerCLITests: XCTestCase {
     // MARK: Helpers
 
     private func cli(_ candidates: [String], timeout: Duration = .seconds(5), defaultHost: String = DockerCLI.defaultHost) -> DockerCLI {
-        DockerCLI(home: home, candidates: candidates, timeout: timeout, defaultHost: defaultHost)
+        // The stubs are unsigned scripts; the signature check has its own tests.
+        DockerCLI(home: home, candidates: candidates, timeout: timeout, defaultHost: defaultHost, signer: { _ in .trusted })
     }
 
     /// An executable `/bin/sh` script standing in for `docker`. It logs and drops the `--host` the CLI pins, so

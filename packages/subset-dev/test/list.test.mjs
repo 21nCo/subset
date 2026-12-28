@@ -12,6 +12,7 @@ import { PLUTIL } from '../src/macos/apps.mjs';
 import { makeApp, stubPlutil, stubPlutilSkip, writeReceipt } from './helpers.mjs';
 
 const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+const testOverrides = new URL('./test-overrides.mjs', import.meta.url).href;
 const fixturesDir = new URL('../../catalog/feed/fixtures/', import.meta.url);
 const fixtures = readdirSync(fixturesDir).filter((name) => /^catalog-.*\.json$/.test(name)).sort();
 const fixtureUrl = (name) => new URL(name, fixturesDir).href;
@@ -52,7 +53,7 @@ async function list(args, { env, platform = 'darwin', home, now = NOW, plutil = 
 // test's on every platform (HOME, and USERPROFILE on Windows), and the cache is in it: no XDG_CACHE_HOME or
 // LOCALAPPDATA of the user running the tests is inherited, so their own cache is never read or replaced.
 const subset = (args, env) =>
-  spawnSync(process.execPath, [cli, 'list', ...args], { encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: '', LOCALAPPDATA: '', ...env, USERPROFILE: env.HOME ?? '' } });
+  spawnSync(process.execPath, ['--import', testOverrides, cli, 'list', ...args], { encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: '', LOCALAPPDATA: '', ...env, USERPROFILE: env.HOME ?? '' } });
 
 test('takes --beta, --json and --refresh, and nothing else', () => {
   assert.deepEqual(parseListArgs([]), { beta: false, json: false, refresh: false });
@@ -340,6 +341,18 @@ test('refuses an http: catalog URL and a bad SUBSET_APPLICATIONS_DIRS with exit 
   assert.equal(unknown.status, 2);
   assert.equal(unknown.stdout, '');
   assert.match(unknown.stderr, /^subset: subset list does not take the option "--all"/);
+});
+
+test('the command as published refuses a feed on another host or in a file', () => {
+  const { home } = setup();
+  for (const [url, message] of [
+    [fixtureUrl('catalog-valid-live-only.json'), 'SUBSET_CATALOG_URL must be an https: URL, not file:'],
+    ['https://example.test/catalog/v1.json', 'SUBSET_CATALOG_URL names the host example.test, which is not one of catalog.subset.dev, subset.21n.dev']
+  ]) {
+    const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CACHE_HOME: '', LOCALAPPDATA: '', SUBSET_CATALOG_URL: url };
+    const result = spawnSync(process.execPath, [cli, 'list'], { encoding: 'utf8', env });
+    assert.deepEqual([result.status, result.stdout, result.stderr], [1, '', `subset: ${message}\n`]);
+  }
 });
 
 test('says so when the catalog lists nothing', () => {

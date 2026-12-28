@@ -12,5 +12,7 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  // The Node entry has its own configuration, tsconfig.node.json.
+  "exclude": ["src/node.ts"]
 }

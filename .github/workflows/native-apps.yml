@@ -1,0 +1,234 @@
+name: Native apps macOS
+
+# Builds and tests the native apps that have no workflow of their own: clipboard, dictate, launcher, minutes, record,
+# screenshot and annotate as one Xcode matrix, the mgraph Swift package, and the Screenshot share Worker's tests. No
+# signing credentials are available or needed here: the apps are built unsigned, and releases go through
+# release-macos.yml. No secrets.
+#
+# `changes` picks what to run from the changed files, so a change to one app does not use macOS minutes on the others;
+# a change to this file runs everything. Only macOS targets (Mac Catalyst for annotate) are built: the runner image has
+# no matching iOS Simulator runtime, which the iOS targets' asset catalogs need.
+on:
+  pull_request:
+    paths:
+      - 'native/annotate/**'
+      - 'native/clipboard/**'
+      - 'native/dictate/**'
+      - 'native/launcher/**'
+      - 'native/mgraph/**'
+      - 'native/minutes/**'
+      - 'native/record/**'
+      - 'native/screenshot/**'
+      # Minutes embeds the CLI built from these.
+      - 'packages/minutes/**'
+      - 'packages/minutes-cli/**'
+      - '.github/workflows/native-apps.yml'
+  # The same paths as pull_request.
+  push:
+    branches: [dev, main]
+    paths:
+      - 'native/annotate/**'
+      - 'native/clipboard/**'
+      - 'native/dictate/**'
+      - 'native/launcher/**'
+      - 'native/mgraph/**'
+      - 'native/minutes/**'
+      - 'native/record/**'
+      - 'native/screenshot/**'
+      - 'packages/minutes/**'
+      - 'packages/minutes-cli/**'
+      - '.github/workflows/native-apps.yml'
+
+permissions:
+  contents: read
+
+# A pull request's newer run replaces its older one. Each push keeps its own group: it checks only the apps that push
+# changed, so a later push must not cancel it.
+concurrency:
+  group: native-apps-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.pick.outputs.apps }}
+      mgraph: ${{ steps.pick.outputs.mgraph }}
+      share_worker: ${{ steps.pick.outputs.share_worker }}
+    steps:
+      # The whole history, so a push can be compared with the commit the branch was on before it.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick what the change touches
+        id: pick
+        env:
+          BEFORE: ${{ github.event.before }}
+          # One row per app of the matrix. `paths` are the prefixes that select it. The minutes scheme has no
+          # test target, and xcodebuild refuses the test action for such a scheme, so it is only built.
+          APPS: |
+            [
+              { "app": "annotate", "project": "Annotate.xcodeproj", "scheme": "Annotate", "destination": "platform=macOS,variant=Mac Catalyst", "actions": "build test", "paths": ["native/annotate/"] },
+              { "app": "clipboard", "project": "Clipboard.xcodeproj", "scheme": "ClipboardMac", "destination": "platform=macOS", "actions": "build test", "paths": ["native/clipboard/"] },
+              { "app": "dictate", "project": "Dictate.xcodeproj", "scheme": "Dictate", "destination": "platform=macOS", "actions": "build test", "paths": ["native/dictate/"] },
+              { "app": "launcher", "project": "Launcher.xcodeproj", "scheme": "Launcher", "destination": "platform=macOS", "actions": "build test", "paths": ["native/launcher/"] },
+              { "app": "minutes", "project": "Minutes.xcodeproj", "scheme": "Minutes", "destination": "platform=macOS", "actions": "build", "paths": ["native/minutes/", "packages/minutes/", "packages/minutes-cli/"] },
+              { "app": "record", "project": "Record.xcodeproj", "scheme": "Record-macOS", "destination": "platform=macOS", "actions": "build test", "paths": ["native/record/"] },
+              { "app": "screenshot", "project": "Screenshot.xcodeproj", "scheme": "Screenshot", "destination": "platform=macOS", "actions": "build test", "paths": ["native/screenshot/"] }
+            ]
+        run: |
+          changed="$RUNNER_TEMP/changed-files"
+          all=false
+          # A pull request run checks out the merge commit, whose first parent is the base branch.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base='HEAD^1'; else base="$BEFORE"; fi
+          if git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
+            # --no-renames lists both names of a moved file, so the folder it left counts as changed too.
+            git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD > "$changed"
+          else
+            echo "No commit to compare with; checking everything."
+            all=true
+            : > "$changed"
+          fi
+          if grep -qxF '.github/workflows/native-apps.yml' "$changed"; then all=true; fi
+
+          apps="$(jq -c --argjson all "$all" --rawfile changed "$changed" '
+            ($changed | split("\n")) as $files
+            | map(select($all or (.paths as $paths | any($files[]; . as $file | any($paths[]; . as $path | $file | startswith($path))))) | del(.paths))
+          ' <<< "$APPS")"
+          mgraph="$all"
+          if grep -q '^native/mgraph/' "$changed"; then mgraph=true; fi
+          share_worker="$all"
+          if grep -q '^native/screenshot/share-worker/' "$changed"; then share_worker=true; fi
+          {
+            echo "apps=$apps"
+            echo "mgraph=$mgraph"
+            echo "share_worker=$share_worker"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  xcode:
+    name: ${{ matrix.app }}
+    needs: changes
+    if: needs.changes.outputs.apps != '[]'
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.apps) }}
+    defaults:
+      run:
+        working-directory: native/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$xcode" ]; then echo "No Xcode 26 on this runner." >&2; exit 1; fi
+          sudo xcode-select --switch "$xcode/Contents/Developer"
+          xcodebuild -version
+
+      # The project links whisper.xcframework, which is not committed; the script checks the download's SHA-256.
+      - name: Fetch whisper.cpp (dictate)
+        if: matrix.app == 'dictate'
+        run: ./scripts/setup-whispercpp.sh
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: matrix.app == 'minutes'
+        with:
+          node-version: '22'
+          cache: npm
+
+      # Stages packages/minutes-cli/app-runtime, which the app embeds. No dependency's install script is needed.
+      - name: Build the Minutes CLI runtime (minutes)
+        if: matrix.app == 'minutes'
+        working-directory: .
+        run: npm ci --ignore-scripts && npm run build:minutes
+
+      - name: Generated project is current
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: |
+          gem install --user-install xcodeproj -v 1.27.0
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          ruby ProjectGenerator.rb
+          git diff --exit-code -- "$PROJECT"
+          test -z "$(git status --porcelain -- "$PROJECT")"
+
+      - name: Build and test the Xcode project (unsigned)
+        env:
+          PROJECT: ${{ matrix.project }}
+          SCHEME: ${{ matrix.scheme }}
+          DESTINATION: ${{ matrix.destination }}
+          ACTIONS: ${{ matrix.actions }}
+        run: |
+          # ACTIONS is unquoted on purpose: "build test" is two arguments.
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
+            -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= $ACTIONS
+
+      # Minutes has no test target; its smoke test drives the app's real controller against the CLI the build embedded,
+      # up to the CLI refusing an invalid link. It joins no meeting. See native/minutes/README.md.
+      - name: Controller smoke test (minutes)
+        if: matrix.app == 'minutes'
+        timeout-minutes: 5
+        run: |
+          xcrun swiftc -swift-version 6 -o "$RUNNER_TEMP/minutes-controller-smoke" \
+            MacApp/MinutesCLI.swift MacApp/MinutesController.swift Tests/ControllerSmoke/main.swift
+          MINUTES_CLI_PATH="$RUNNER_TEMP/derived/Build/Products/Debug/Minutes.app/Contents/Resources/minutes-cli/dist/cli.mjs" \
+            SUBSET_MINUTES_DATA_DIR="$RUNNER_TEMP/minutes-smoke-data" \
+            "$RUNNER_TEMP/minutes-controller-smoke"
+
+  # A Swift package with no Xcode project.
+  mgraph:
+    needs: changes
+    if: needs.changes.outputs.mgraph == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: native/mgraph
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$xcode" ]; then echo "No Xcode 26 on this runner." >&2; exit 1; fi
+          sudo xcode-select --switch "$xcode/Contents/Developer"
+          xcodebuild -version
+
+      - name: Build the app executable
+        run: swift build
+
+      - name: Package tests
+        run: swift test
+
+  # The share Worker is not an npm workspace (see its README), so it installs from its own lockfile. The tests run the
+  # compiled Worker on Node with in-memory stand-ins; they need no Cloudflare account and no dependency's install script.
+  share-worker:
+    needs: changes
+    if: needs.changes.outputs.share_worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: native/screenshot/share-worker
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: native/screenshot/share-worker/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm test

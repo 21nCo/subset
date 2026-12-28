@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "83F16BBA2B93D750E060AA59"
+               BlueprintIdentifier = "5CCDD96DC2A0867AFEED2132DB27AEEA"
                BuildableName = "Launcher.app"
                BlueprintName = "Launcher"
                ReferencedContainer = "container:Launcher.xcodeproj">
@@ -28,7 +28,7 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "EDABDE96EF61D12BC0B3F15E"
+               BlueprintIdentifier = "CF45F3D793E374E50AEF1D1F4F7AA691"
                BuildableName = "LauncherTests.xctest"
                BlueprintName = "LauncherTests"
                ReferencedContainer = "container:Launcher.xcodeproj">
@@ -44,7 +44,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "83F16BBA2B93D750E060AA59"
+            BlueprintIdentifier = "5CCDD96DC2A0867AFEED2132DB27AEEA"
             BuildableName = "Launcher.app"
             BlueprintName = "Launcher"
             ReferencedContainer = "container:Launcher.xcodeproj">
@@ -55,7 +55,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "EDABDE96EF61D12BC0B3F15E"
+               BlueprintIdentifier = "CF45F3D793E374E50AEF1D1F4F7AA691"
                BuildableName = "LauncherTests.xctest"
                BlueprintName = "LauncherTests"
                ReferencedContainer = "container:Launcher.xcodeproj">
@@ -77,7 +77,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "83F16BBA2B93D750E060AA59"
+            BlueprintIdentifier = "5CCDD96DC2A0867AFEED2132DB27AEEA"
             BuildableName = "Launcher.app"
             BlueprintName = "Launcher"
             ReferencedContainer = "container:Launcher.xcodeproj">
@@ -94,7 +94,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "83F16BBA2B93D750E060AA59"
+            BlueprintIdentifier = "5CCDD96DC2A0867AFEED2132DB27AEEA"
             BuildableName = "Launcher.app"
             BlueprintName = "Launcher"
             ReferencedContainer = "container:Launcher.xcodeproj">

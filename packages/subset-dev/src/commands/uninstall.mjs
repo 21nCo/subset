@@ -1,7 +1,8 @@
 // subset uninstall <app> [--quit]: moves every installed copy of a Subset Mac app (in /Applications and ~/Applications)
 // to the user's Trash (macos/trash.mjs) and deletes its receipt. The app's data (preferences, Application Support,
 // containers) stays. A running app is not moved: the command refuses, or with --quit quits it first. It holds the app's
-// lock (macos/lock.mjs) throughout, and moves only the copies it checked (by device and inode).
+// lock (macos/lock.mjs) throughout, and moves only the copies it checked (by device and inode), each signed with the
+// Subset team's Developer ID as this app.
 import { lstatSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -11,7 +12,8 @@ import { InterruptedError } from '../macos/install.mjs';
 import { LockError, lockApp } from '../macos/lock.mjs';
 import { moveToTrash, prepareTrash, removeLeftCopies, TrashError, trashFolder } from '../macos/trash.mjs';
 import { pids, QUIT_TIMEOUT_MS, quitProcesses, recoverApps, RunningError, runningProcesses, UPDATE_TOOLS } from '../macos/update.mjs';
-import { SIGNALS } from './install.mjs';
+import { VerificationError, verifyInstalled } from '../macos/verify.mjs';
+import { failure, SIGNALS } from './install.mjs';
 
 const USAGE = 'Usage: subset uninstall <app> [--quit]';
 
@@ -39,7 +41,7 @@ const statOf = (file) => {
 /**
  * Runs `subset uninstall <args>`, writing to `stdout` and `stderr`, and returns the exit code: 0 when every copy is in
  * the Trash and the receipt is gone (or a copy installed meanwhile keeps it), 1 when the app is not installed, another
- * subset is working on it, a copy could not be moved or one left in place may be the app (the receipt then stays) or the
+ * subset is working on it, a copy is not signed as this app, a copy could not be moved or one left in place may be the app (the receipt then stays) or the
  * receipt could not be removed, 2 for a usage error, or 128 + the signal number when a signal stopped it.
  */
 export async function runUninstall(args, { env, platform, home, stdout, stderr, fetch, now = Date.now(), clock = Date.now, tools = UPDATE_TOOLS, signals = process, quitTimeoutMs = QUIT_TIMEOUT_MS }) {
@@ -61,7 +63,7 @@ export async function runUninstall(args, { env, platform, home, stdout, stderr, 
   try {
     folders = applicationsFolders({ env, home });
     trash = trashFolder({ env, home });
-    catalog = await loadCatalog({ env, platform, home, now, fetch });
+    catalog = await loadCatalog({ env, platform, home, cacheWhenRefused: true, now, fetch });
   } catch (error) {
     if (!(error instanceof CatalogInvalidError || error instanceof CatalogUnavailableError || error instanceof ApplicationsFoldersError || error instanceof TrashError)) throw error;
     stderr.write(`subset: ${error.message}\n`);
@@ -128,6 +130,7 @@ async function uninstallLocked({ app, options, folders, trash, home, clock, tool
     if (left.length > 0) throw new RunningError(`${app.name} is still running ${quitTimeoutMs / 1000} seconds after it was asked to quit (${pids(left)})`);
   };
   try {
+    for (const copy of copies) await verifyInstalled(copy.path, app.bundleId, { tools, signal: controller.signal });
     prepareTrash(trash);
     // Every copy is checked, and quit with --quit, before any is moved.
     for (const copy of copies) await quitOrRefuse(copy, false);
@@ -146,6 +149,7 @@ async function uninstallLocked({ app, options, folders, trash, home, clock, tool
       say(stderr, `subset: ${notMoved}: interrupted by ${controller.signal.reason.signal}.${left}`);
       return 128 + SIGNALS[controller.signal.reason.signal];
     }
+    if (error instanceof VerificationError) return fail(`${notMoved}: ${failure(error)}; if you want it gone, move it to the Trash in the Finder.`);
     if (error instanceof RunningError || error instanceof TrashError) return fail(`${notMoved}: ${error.message}.`);
     throw error;
   } finally {

@@ -14,12 +14,16 @@ shared_group = main_group.new_group("Shared", "Shared")
 ios_group = main_group.new_group("iOSApp", "iOSApp")
 mac_group = main_group.new_group("MacApp", "MacApp")
 widget_group = main_group.new_group("WidgetExtension", "WidgetExtension")
+tests_group = main_group.new_group("Tests", "Tests")
 
+# Before the app that embeds it: an object's derived ID comes from the first path that reaches it, and through the app's
+# dependency that path would hold the widget's own ID, which then never settles.
+widget_target = project.new_target(:app_extension, "RecordWidgetExtension", :ios, "17.0")
 ios_target = project.new_target(:application, "RecordiOS", :ios, "17.0")
 mac_target = project.new_target(:application, "RecordMac", :osx, "14.0")
-widget_target = project.new_target(:app_extension, "RecordWidgetExtension", :ios, "17.0")
+mac_tests_target = project.new_target(:unit_test_bundle, "RecordMacTests", :osx, "14.0")
 
-[ios_target, mac_target, widget_target].each do |target|
+[ios_target, mac_target, widget_target, mac_tests_target].each do |target|
   project.root_object.attributes["TargetAttributes"][target.uuid] = { "CreatedOnToolsVersion" => "16.4" }
 end
 
@@ -79,11 +83,24 @@ apply_settings(
   "SUPPORTED_PLATFORMS" => "iphoneos iphonesimulator"
 )
 
+# Hostless unit tests: the bundle compiles the shared recording sources directly.
+apply_settings(
+  mac_tests_target,
+  "PRODUCT_NAME" => "$(TARGET_NAME)",
+  "PRODUCT_BUNDLE_IDENTIFIER" => "dev.subset.record.tests",
+  "GENERATE_INFOPLIST_FILE" => "YES",
+  "MACOSX_DEPLOYMENT_TARGET" => "14.0",
+  "LD_RUNPATH_SEARCH_PATHS" => ["$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks"],
+  "SUPPORTED_PLATFORMS" => "macosx"
+)
+
 shared_files = {
   "DurationFormatting.swift" => [ios_target, mac_target, widget_target],
   "WaveformView.swift" => [ios_target, mac_target, widget_target],
   "RecordingDashboardView.swift" => [ios_target, mac_target],
-  "RecordingManager.swift" => [ios_target, mac_target],
+  "RecordingManager.swift" => [ios_target, mac_target, mac_tests_target],
+  "RecordingFiles.swift" => [ios_target, mac_target, mac_tests_target],
+  "RecordingConverter.swift" => [ios_target, mac_target, mac_tests_target],
   "RecordingActivityAttributes.swift" => [ios_target, widget_target],
   "RecordingActivityBridge.swift" => [ios_target],
   "FloatingWindowConfigurator.swift" => [mac_target]
@@ -122,10 +139,17 @@ embed_phase.symbol_dst_subfolder_spec = :plug_ins
 embed_file = embed_phase.add_file_reference(widget_target.product_reference)
 embed_file.settings = { "ATTRIBUTES" => ["CodeSignOnCopy", "RemoveHeadersOnCopy"] }
 
+test_refs = %w[RecordingFilesTests.swift RecordingConverterTests.swift].map { |name| tests_group.new_file(name) }
+mac_tests_target.add_file_references(test_refs)
+
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 project.save
 
-{ "Record-iOS" => ios_target, "Record-macOS" => mac_target }.each do |scheme_name, target|
+{ "Record-iOS" => [ios_target, nil], "Record-macOS" => [mac_target, mac_tests_target] }.each do |scheme_name, (target, tests)|
   scheme = Xcodeproj::XCScheme.new
-  scheme.configure_with_targets(target, nil, launch_target: true)
+  scheme.configure_with_targets(target, tests, launch_target: true)
   scheme.save_as(project_path, scheme_name, true)
 end

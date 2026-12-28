@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { normalizeAmpUsage, readAmpProfile } from '../dist/amp.js';
 import { allowedDevinServer, normalizeDevinStatus, parseDevinCredentials, readDevinProfile } from '../dist/devin.js';
 import { listStoredLogins, storedLoginAccount, normalizeChatgptUsage, normalizeOpencodeGoUsage, readStoredLoginProfile } from '../dist/stored-logins.js';
-import { createUsageStatus, isUsageStatus } from '../dist/index.js';
+import { createUsageStatus, credentialEnvAllowed, isUsageStatus } from '../dist/index.js';
+import { readCursorProfile } from '../dist/cursor.js';
+import { readFactoryProfile } from '../dist/factory.js';
 import { planName, windowResetText } from '../dist/present.js';
 import { claudeTierName } from '../dist/claude-oauth.js';
 
@@ -26,7 +28,7 @@ test('parses amp usage text into credit balances and runs only the usage command
   await writeFile(binary, `#!/bin/sh\n[ "$1" = usage ] && [ "$#" = 1 ] || exit 3\nprintf 'Signed in as %s (x)\\n**Individual credits:** $1 remaining\\n' "\${AMP_API_KEY:-default@example.com}"\n`, { mode: 0o700 });
   const keyed = await readAmpProfile({ id: 'amp_b', label: '', provider: 'amp', credentialEnv: 'AMP_WORK' }, { ampBinary: binary, env: { PATH: process.env.PATH, AMP_WORK: 'work@example.com' } });
   assert.equal(keyed.email, 'work@example.com');
-  assert.equal((await readAmpProfile({ id: 'amp_c', label: '', provider: 'amp', credentialEnv: 'MISSING' }, { ampBinary: binary, env: {} })).state, 'unauthorized');
+  assert.equal((await readAmpProfile({ id: 'amp_c', label: '', provider: 'amp', credentialEnv: 'AMP_MISSING' }, { ampBinary: binary, env: {} })).state, 'unauthorized');
 });
 
 test('reads Devin daily and weekly quota from its stored key on allowed servers only', async (t) => {
@@ -55,6 +57,33 @@ test('reads Devin daily and weekly quota from its stored key on allowed servers 
   assert.equal(unsetKey.state, 'unauthorized');
   assert.equal(unsetKey.errors[0].code, 'devin_missing_key');
   assert.equal(calls.length, 1);
+});
+
+test('a key variable is read only when its name includes the provider\'s name', async () => {
+  for (const [provider, name] of [['cursor', 'CURSOR_TEAM_KEY'], ['cursor', 'WORK_CURSOR_KEY'], ['factory-droid', 'FACTORY_KEY'], ['factory-droid', 'DROID_KEY'], ['amp', 'AMP_WORK'], ['devin', 'DEVIN_WORK'], ['devin', 'WINDSURF_API_KEY']]) {
+    assert.equal(credentialEnvAllowed(provider, name), true, `${provider} ${name}`);
+  }
+  for (const [provider, name] of [['cursor', 'GITHUB_TOKEN'], ['cursor', 'AMP_KEY'], ['cursor', 'PRECURSOR_KEY'], ['amp', 'EXAMPLE_KEY'], ['devin', 'CURSOR_KEY'], ['factory-droid', 'OPENAI_API_KEY'], ['cursor', 'CURSOR-KEY'], ['cursor', undefined], ['claude-code', 'CLAUDE_KEY'], ['__proto__', 'KEY']]) {
+    assert.equal(credentialEnvAllowed(provider, name), false, `${provider} ${name}`);
+  }
+  // A profile saved with another variable's name reports it, and the value is sent nowhere.
+  let calls = 0;
+  const fetch = async () => { calls += 1; return new Response('{}'); };
+  const env = { GITHUB_TOKEN: 'test-other-secret' };
+  const base = { id: 'saved', label: '', credentialEnv: 'GITHUB_TOKEN' };
+  const accounts = [
+    await readCursorProfile({ ...base, provider: 'cursor', cursorUserId: 'user_test' }, { fetch, env }),
+    await readFactoryProfile({ ...base, provider: 'factory-droid', factoryHome: '/unused' }, { localCredentials: true, fetch, env }),
+    await readDevinProfile({ ...base, provider: 'devin' }, { localCredentials: true, fetch, env }),
+    await readAmpProfile({ ...base, provider: 'amp' }, { ampBinary: '/nonexistent/amp', env }),
+  ];
+  for (const account of accounts) {
+    assert.equal(account.state, 'unauthorized');
+    assert.match(account.errors[0].code, /refused_variable$/);
+    assert.doesNotMatch(JSON.stringify(account), /test-other-secret|GITHUB_TOKEN/);
+    valid(account);
+  }
+  assert.equal(calls, 0);
 });
 
 test('reads Pi and OpenCode stored logins by name, without exposing tokens', async (t) => {

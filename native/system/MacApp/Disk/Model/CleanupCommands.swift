@@ -166,22 +166,27 @@ public struct CleanupCommands: Sendable {
     let candidates: @Sendable (CleanupTool) -> [String]
     /// The Docker CLI and its current local socket, or why there are none.
     let dockerTarget: @Sendable () -> Result<(executable: String, endpoint: String), ContainerUnavailable>
+    /// Who signed the Docker CLI's file, checked once more just before it runs; given in tests.
+    let dockerSigner: @Sendable (String) -> ExecutableSigner
 
     /// Commands run in a process group of their own (`ProcessGroupRunner`), so a result comes only once the tool and
     /// every program it started have exited.
     public init(home: String, runner: any GroupCommandRunning = ProcessGroupRunner()) {
         self.init(home: home, runner: runner, timeout: Self.timeout, candidates: { $0.candidatePaths(home: home) },
-                  dockerTarget: { DockerCLI(home: home).localTarget() })
+                  dockerTarget: { DockerCLI(home: home).localTarget() },
+                  dockerSigner: { SecCodeSignatureReader.signer(ofExecutable: $0, teams: DockerCLI.trustedTeams) })
     }
 
     init(home: String, runner: any GroupCommandRunning, timeout: Duration,
          candidates: @escaping @Sendable (CleanupTool) -> [String],
-         dockerTarget: @escaping @Sendable () -> Result<(executable: String, endpoint: String), ContainerUnavailable>) {
+         dockerTarget: @escaping @Sendable () -> Result<(executable: String, endpoint: String), ContainerUnavailable>,
+         dockerSigner: @escaping @Sendable (String) -> ExecutableSigner = { _ in .trusted }) {
         self.home = home
         self.runner = runner
         self.timeout = timeout
         self.candidates = candidates
         self.dockerTarget = dockerTarget
+        self.dockerSigner = dockerSigner
     }
 
     /// The first candidate path that is an executable regular file, following a link only to check it; for Docker,
@@ -226,7 +231,18 @@ public struct CleanupCommands: Sendable {
         case .success:
             break
         }
-        let result = await runner.run(command.executable, arguments: command.arguments,
+        // Docker is run by the file its path leads to, the one whose signature is checked here, so a link repointed since
+        // runs nothing else. The other tools are run by their path: npm and Yarn find their own files from it.
+        var program = command.executable
+        if command.tool == .docker {
+            program = command.realExecutable ?? program
+            let signer = dockerSigner(program)
+            guard signer == .trusted else {
+                let skipped = SkippedDockerCLI(path: command.executable, signer: signer)
+                return .refused(ContainerUnavailable.cliNotTrusted([skipped]).reason)
+            }
+        }
+        let result = await runner.run(program, arguments: command.arguments,
                                       environment: environment(for: command), workingDirectory: Self.workingDirectory,
                                       timeout: timeout)
         let output = CommandExcerpt(stdout: result.stdout, stderr: result.stderr)

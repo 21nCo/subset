@@ -4,6 +4,7 @@ import SwiftUI
 struct DictateApp: App {
     static let mainWindowID = "main"
 
+    @NSApplicationDelegateAdaptor(DictateAppDelegate.self) private var appDelegate
     @StateObject private var appController = DictationAppController()
 
     init() {
@@ -27,6 +28,12 @@ struct DictateApp: App {
         }
         .menuBarExtraStyle(.menu)
     }
+}
+
+/// SwiftUI quits an app whose first scene is a `Window` when that window closes. Dictate keeps running in the
+/// menu bar, so fn still works.
+final class DictateAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { false }
 }
 
 private struct DictateMenuBarLabel: View {

@@ -7,95 +7,95 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		01E07119D8A90C36DBC5FB9E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C737622A79E76F81A9BD692F /* Assets.xcassets */; };
-		2F590CEC0E43F27A8B8C1709 /* MinutesCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C44DADD26D5AD42AF17F5C /* MinutesCLI.swift */; };
-		8167F813EED3B6128211BC80 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 121DDECE99CE97419B0234E5 /* Cocoa.framework */; };
-		913F8DEBE1797C9A3862186E /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9AED256626E11C368523D93 /* ContentView.swift */; };
-		EC7967D0AE9216E523C11DA0 /* MinutesController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C43B328F3E935CCE87387B60 /* MinutesController.swift */; };
-		F7C5F8A5989F04B5F770B241 /* MinutesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5208FC699C6CED32666CD42 /* MinutesApp.swift */; };
+		61873A435D53833D16BD08264E286460 /* MinutesCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88930F4A92F83588F4BD2087D7C6FD81 /* MinutesCLI.swift */; };
+		8E3E867E95D9A5AAFEA3EAE157C960B6 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C057F5873FBCF022A3252AD57004CBC /* ContentView.swift */; };
+		9DD4B3DD11298620568563751C2416C2 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0CAE4ACCA11FAD9C9ED28BA3CD717784 /* Cocoa.framework */; };
+		B43B95FA34358040D8C834745156229A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6BBFDCA948A339A91D8A314DAD8786B7 /* Assets.xcassets */; };
+		D070EF51B156B3E3A07367C7E55874DD /* MinutesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF022DE54D335D2B0B48C7B1788143D3 /* MinutesApp.swift */; };
+		E7977AA8C5D3077F7DE4BD8EDAE0B07A /* MinutesController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5704D4FAD9E6C9730C342AF09A88E8B /* MinutesController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		121DDECE99CE97419B0234E5 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
-		514EDA97C1812D1FD50C43B9 /* macOS-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "macOS-Info.plist"; sourceTree = "<group>"; };
-		9B6156699FF4CABD0ECC9A33 /* Minutes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Minutes.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A7C44DADD26D5AD42AF17F5C /* MinutesCLI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MinutesCLI.swift; sourceTree = "<group>"; };
-		C43B328F3E935CCE87387B60 /* MinutesController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MinutesController.swift; sourceTree = "<group>"; };
-		C5208FC699C6CED32666CD42 /* MinutesApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MinutesApp.swift; sourceTree = "<group>"; };
-		C737622A79E76F81A9BD692F /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		E9AED256626E11C368523D93 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		0C057F5873FBCF022A3252AD57004CBC /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		0CAE4ACCA11FAD9C9ED28BA3CD717784 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
+		2F81EC30A997394E587C07579FBB9253 /* Minutes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Minutes.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6BBFDCA948A339A91D8A314DAD8786B7 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		88930F4A92F83588F4BD2087D7C6FD81 /* MinutesCLI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MinutesCLI.swift; sourceTree = "<group>"; };
+		A5704D4FAD9E6C9730C342AF09A88E8B /* MinutesController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MinutesController.swift; sourceTree = "<group>"; };
+		AF022DE54D335D2B0B48C7B1788143D3 /* MinutesApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MinutesApp.swift; sourceTree = "<group>"; };
+		C5E703357B30806C1029FD6692480E14 /* macOS-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "macOS-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		DF1CD27359E09F7C92C07AE6 /* Frameworks */ = {
+		7416154905369688AC6E353F2B43AA2B /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				8167F813EED3B6128211BC80 /* Cocoa.framework in Frameworks */,
+				9DD4B3DD11298620568563751C2416C2 /* Cocoa.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		1D53C69A9394085DC6BA951F /* Products */ = {
+		2B0C141465776EAA746E264144649F45 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-				9B6156699FF4CABD0ECC9A33 /* Minutes.app */,
-			);
-			name = Products;
-			sourceTree = "<group>";
-		};
-		374F32B6EED66F4A986BC183 = {
-			isa = PBXGroup;
-			children = (
-				1D53C69A9394085DC6BA951F /* Products */,
-				46090D8A8FEBDC1C554A3118 /* Frameworks */,
-				DBAF4F472D40AC32C501E399 /* MacApp */,
-			);
-			sourceTree = "<group>";
-		};
-		46090D8A8FEBDC1C554A3118 /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				C80926B82567F0D309749E53 /* OS X */,
+				419B9E80EF93234B1C6BB885AA512CB5 /* OS X */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		C80926B82567F0D309749E53 /* OS X */ = {
+		32384BFFF58940BCE36D0FB46EFDB06C = {
 			isa = PBXGroup;
 			children = (
-				121DDECE99CE97419B0234E5 /* Cocoa.framework */,
+				FB6BC534178650BE4B3D51167337C12A /* Products */,
+				2B0C141465776EAA746E264144649F45 /* Frameworks */,
+				5B26AD2F72FA487D103FDF7B5C9EB3E5 /* MacApp */,
+			);
+			sourceTree = "<group>";
+		};
+		419B9E80EF93234B1C6BB885AA512CB5 /* OS X */ = {
+			isa = PBXGroup;
+			children = (
+				0CAE4ACCA11FAD9C9ED28BA3CD717784 /* Cocoa.framework */,
 			);
 			name = "OS X";
 			sourceTree = "<group>";
 		};
-		DBAF4F472D40AC32C501E399 /* MacApp */ = {
+		5B26AD2F72FA487D103FDF7B5C9EB3E5 /* MacApp */ = {
 			isa = PBXGroup;
 			children = (
-				C5208FC699C6CED32666CD42 /* MinutesApp.swift */,
-				E9AED256626E11C368523D93 /* ContentView.swift */,
-				C43B328F3E935CCE87387B60 /* MinutesController.swift */,
-				A7C44DADD26D5AD42AF17F5C /* MinutesCLI.swift */,
-				514EDA97C1812D1FD50C43B9 /* macOS-Info.plist */,
-				C737622A79E76F81A9BD692F /* Assets.xcassets */,
+				AF022DE54D335D2B0B48C7B1788143D3 /* MinutesApp.swift */,
+				0C057F5873FBCF022A3252AD57004CBC /* ContentView.swift */,
+				A5704D4FAD9E6C9730C342AF09A88E8B /* MinutesController.swift */,
+				88930F4A92F83588F4BD2087D7C6FD81 /* MinutesCLI.swift */,
+				C5E703357B30806C1029FD6692480E14 /* macOS-Info.plist */,
+				6BBFDCA948A339A91D8A314DAD8786B7 /* Assets.xcassets */,
 			);
 			name = MacApp;
 			path = MacApp;
 			sourceTree = "<group>";
 		};
+		FB6BC534178650BE4B3D51167337C12A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2F81EC30A997394E587C07579FBB9253 /* Minutes.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		3D9D28B6E5118306C0AF5996 /* Minutes */ = {
+		D4F6C12503AEF5202FE3FF5637879B8D /* Minutes */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 3762CD55C727D25456B804E5 /* Build configuration list for PBXNativeTarget "Minutes" */;
+			buildConfigurationList = BDA48C9572D0E95A92F91C483E7DC205 /* Build configuration list for PBXNativeTarget "Minutes" */;
 			buildPhases = (
-				CC3259EEE029944C60B5084C /* Sources */,
-				DF1CD27359E09F7C92C07AE6 /* Frameworks */,
-				A463D037B90CDB83B6FD7E2D /* Resources */,
-				3A82C5C472936B9E499ECEB1 /* Embed Minutes CLI */,
+				9EC6D00CF23C47DE1FB94B69666E4B9E /* Sources */,
+				7416154905369688AC6E353F2B43AA2B /* Frameworks */,
+				B18E8E4361E88EE302DDE49FDC564AAA /* Resources */,
+				40F51748213A60D11858F102AC22B5F5 /* Embed Minutes CLI */,
 			);
 			buildRules = (
 			);
@@ -103,24 +103,24 @@
 			);
 			name = Minutes;
 			productName = Minutes;
-			productReference = 9B6156699FF4CABD0ECC9A33 /* Minutes.app */;
+			productReference = 2F81EC30A997394E587C07579FBB9253 /* Minutes.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		61F3BFEBFD489F945117BF6A /* Project object */ = {
+		FAAA736B1F86AF56C5572E490A65F5CA /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				LastSwiftUpdateCheck = 1640;
 				LastUpgradeCheck = 1640;
 				TargetAttributes = {
-					3D9D28B6E5118306C0AF5996 = {
+					D4F6C12503AEF5202FE3FF5637879B8D = {
 						CreatedOnToolsVersion = 16.4;
 					};
 				};
 			};
-			buildConfigurationList = D0DF776DBCB60BA036801A5C /* Build configuration list for PBXProject "Minutes" */;
+			buildConfigurationList = 1B928D204D322D3B1B1ECD622A57B95D /* Build configuration list for PBXProject "Minutes" */;
 			compatibilityVersion = "Xcode 3.2";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -128,31 +128,31 @@
 				en,
 				Base,
 			);
-			mainGroup = 374F32B6EED66F4A986BC183;
+			mainGroup = 32384BFFF58940BCE36D0FB46EFDB06C;
 			minimizedProjectReferenceProxies = 0;
 			preferredProjectObjectVersion = 77;
-			productRefGroup = 1D53C69A9394085DC6BA951F /* Products */;
+			productRefGroup = FB6BC534178650BE4B3D51167337C12A /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				3D9D28B6E5118306C0AF5996 /* Minutes */,
+				D4F6C12503AEF5202FE3FF5637879B8D /* Minutes */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		A463D037B90CDB83B6FD7E2D /* Resources */ = {
+		B18E8E4361E88EE302DDE49FDC564AAA /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				01E07119D8A90C36DBC5FB9E /* Assets.xcassets in Resources */,
+				B43B95FA34358040D8C834745156229A /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		3A82C5C472936B9E499ECEB1 /* Embed Minutes CLI */ = {
+		40F51748213A60D11858F102AC22B5F5 /* Embed Minutes CLI */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -176,21 +176,21 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		CC3259EEE029944C60B5084C /* Sources */ = {
+		9EC6D00CF23C47DE1FB94B69666E4B9E /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F7C5F8A5989F04B5F770B241 /* MinutesApp.swift in Sources */,
-				913F8DEBE1797C9A3862186E /* ContentView.swift in Sources */,
-				EC7967D0AE9216E523C11DA0 /* MinutesController.swift in Sources */,
-				2F590CEC0E43F27A8B8C1709 /* MinutesCLI.swift in Sources */,
+				D070EF51B156B3E3A07367C7E55874DD /* MinutesApp.swift in Sources */,
+				8E3E867E95D9A5AAFEA3EAE157C960B6 /* ContentView.swift in Sources */,
+				E7977AA8C5D3077F7DE4BD8EDAE0B07A /* MinutesController.swift in Sources */,
+				61873A435D53833D16BD08264E286460 /* MinutesCLI.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		3745FC4C0EBA1539839A0631 /* Debug */ = {
+		76C13B1DEE1BDF6AE55EE56125D8CD66 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -213,7 +213,7 @@
 			};
 			name = Debug;
 		};
-		6FA2D32BA2547338CE69CAD4 /* Debug */ = {
+		9240FCEA47FB32CF695734418F3AFBCB /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -274,7 +274,7 @@
 			};
 			name = Debug;
 		};
-		CA6F9E96D26D3B960716BBF6 /* Release */ = {
+		BA57814CE18D4FEB35EDCF40B75152C0 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -297,7 +297,7 @@
 			};
 			name = Release;
 		};
-		F43DC95AB219431B93691AD4 /* Release */ = {
+		E0A33D3AA191DEAF09D2EAEAB60D26B3 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -354,25 +354,25 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		3762CD55C727D25456B804E5 /* Build configuration list for PBXNativeTarget "Minutes" */ = {
+		1B928D204D322D3B1B1ECD622A57B95D /* Build configuration list for PBXProject "Minutes" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				CA6F9E96D26D3B960716BBF6 /* Release */,
-				3745FC4C0EBA1539839A0631 /* Debug */,
+				9240FCEA47FB32CF695734418F3AFBCB /* Debug */,
+				E0A33D3AA191DEAF09D2EAEAB60D26B3 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		D0DF776DBCB60BA036801A5C /* Build configuration list for PBXProject "Minutes" */ = {
+		BDA48C9572D0E95A92F91C483E7DC205 /* Build configuration list for PBXNativeTarget "Minutes" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				6FA2D32BA2547338CE69CAD4 /* Debug */,
-				F43DC95AB219431B93691AD4 /* Release */,
+				BA57814CE18D4FEB35EDCF40B75152C0 /* Release */,
+				76C13B1DEE1BDF6AE55EE56125D8CD66 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};
-	rootObject = 61F3BFEBFD489F945117BF6A /* Project object */;
+	rootObject = FAAA736B1F86AF56C5572E490A65F5CA /* Project object */;
 }

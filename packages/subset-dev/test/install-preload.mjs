@@ -1,5 +1,5 @@
 // Loaded with `node --import` before src/cli.mjs in the interruption and concurrency tests, which run the real command
-// in its own process so it receives real signals. Test-only: it makes the process report darwin, runs the tool
+// in its own process so it receives real signals. Test-only: it turns the test-only variables on, makes the process report darwin, runs the tool
 // stand-ins of $STUB_TOOL_MAP ({ "/usr/bin/hdiutil": "<stand-in>", ... }) in place of the real tools, and answers
 // every fetch with the bytes of $FAKE_IMAGE in two chunks. With STUB_SIGNAL_AT=download it sends STUB_SIGNAL (default
 // SIGTERM) to this process (with STUB_SIGNAL_GROUP=1, to its process group) between the two chunks.
@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import process from 'node:process';
 import { promisify } from 'node:util';
+import './test-overrides.mjs';
 
 const require = createRequire(import.meta.url);
 const childProcess = require('node:child_process');

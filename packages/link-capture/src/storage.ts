@@ -2,7 +2,7 @@ import type { BrowserFacade } from '@extfn/core';
 
 /** A target's server and API token. */
 export interface StoredToken {
-  /** The server's base URL, for example `https://bookmarks.example.com/`, as `serverUrl` normalizes it. */
+  /** The server's base URL, for example `https://bookmarks.example.com/`, as `serverUrl` normalizes it: https, or http on loopback. */
   serverUrl: string;
   token: string;
 }
@@ -30,7 +30,7 @@ export function createTokenStore(browser: BrowserFacade, targetId: string): Toke
     },
     async set(value) {
       const stored = toStoredToken(value);
-      if (!stored) throw new TypeError('A token needs an http(s) server URL without credentials and a non-empty token');
+      if (!stored) throw new TypeError('A token needs an https server URL (http only for this computer) without credentials and a non-empty token');
       await browser.call('storage.local.set', { [key]: stored });
     },
     async clear() {
@@ -51,8 +51,12 @@ function toStoredToken(value: unknown): StoredToken | undefined {
 // `*` in a name, which a match pattern reads as a wildcard, so it and any other character are refused.
 const LITERAL_HOST = /^(?:[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?|\[[0-9a-f:.]+\])$/;
 
+// This computer, as `URL` normalizes it: browsers never send `localhost` and its subdomains to the network's resolver.
+const LOOPBACK_HOST = /^(?:(?:[a-z0-9_-]+\.)*localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
+
 /**
- * An http(s) server URL without its query and fragment, or undefined for another scheme, a URL with credentials
+ * An https server URL, or an http one on loopback, without its query and fragment. Undefined for plain http to any
+ * other host (which would send the token in cleartext), for another scheme, a URL with credentials
  * (which would end up in storage and in every request's address) or a host that is not literal, such as `*` or
  * `*.example.com` (which would grant access to more than the server).
  */
@@ -65,6 +69,7 @@ export function serverUrl(value: string): string | undefined {
   }
   if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) return undefined;
   if (!LITERAL_HOST.test(url.hostname)) return undefined;
+  if (url.protocol === 'http:' && !LOOPBACK_HOST.test(url.hostname)) return undefined;
   url.search = '';
   url.hash = '';
   return url.href;

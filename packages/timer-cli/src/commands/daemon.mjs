@@ -47,7 +47,7 @@ export const daemonCommands = {
         daemon = await startDaemon({ dataDir: resolveDataDir(env), sink: selectSink({ env }) });
       } catch (error) {
         const reason = error instanceof DaemonRunningError ? `The Timer daemon is ${error.message}.` : `Could not start the Timer daemon: ${error.message}`;
-        throw new CliError('daemon_unavailable', reason);
+        throw new CliError(error.code === 'store_too_new' ? error.code : 'daemon_unavailable', reason);
       }
       // Runs in the foreground until shutdown or the idle exit, then exits the process itself.
       await foreground(daemon);

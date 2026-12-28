@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createClient, pidAlive, startDaemon } from '../../src/daemon/index.mjs';
+import { fileURLToPath } from 'node:url';
+import { DAEMON_VERSION, createClient, pidAlive, socketRequest, startDaemon } from '../../src/daemon/index.mjs';
 import { eventually, startTestDaemon, stopBeforeRemoval, stopChild, tempDataDir, within } from './helpers.mjs';
+
+const VERSIONED_DAEMON = fileURLToPath(new URL('./versioned-daemon.mjs', import.meta.url));
 
 /**
  * Counts the daemons a client starts, using the real spawn. Once the test ends, a daemon that is
@@ -216,4 +219,123 @@ test('a request that meets a real daemon which lost its lock is run by the daemo
   assert.equal(spawner.children.length, 1);
   assert.equal((await client.status()).body.pid, spawner.children[0].child.pid);
   assert.deepEqual((await client.timers()).body.structuredContent.timers.map((timer) => timer.definition.name), ['Moved']);
+});
+
+/** Runs `versioned-daemon.mjs`: a daemon process that reports `version`, or none when it is empty. */
+async function versionedDaemon(dataDir, version, ...options) {
+  const child = spawn(process.execPath, [VERSIONED_DAEMON, dataDir, version, ...options], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  stopBeforeRemoval(dataDir, () => stopChild(child, exited));
+  await within(once(child.stdout, 'data'), 10_000, 'the daemon to listen');
+  const op = (name, input) => socketRequest(join(dataDir, 'daemon.sock'), 'POST', `/v1/ops/${name}`, input);
+  return { child, exited, op };
+}
+
+for (const [label, version] of [['an older daemon', '0.0.1'], ['a daemon that reports no version', '']]) {
+  test(`${label} keeps its running timer, and is replaced once no timer runs`, async (t) => {
+    const dataDir = tempDataDir(t);
+    const older = await versionedDaemon(dataDir, version);
+    const started = await older.op('start', { timer: { kind: 'stopwatch', name: 'Run' } });
+    const spawner = countingSpawn(dataDir);
+    const client = createClient({ dataDir, spawn: spawner.spawn });
+    t.after(() => stopDaemon(client));
+
+    assert.equal((await client.timers()).status, 200);
+    assert.equal((await client.status()).body.pid, older.child.pid);
+
+    await older.op('pause', { id: started.body.timer.definition.id });
+    assert.equal((await client.op('create', { timer: { kind: 'stopwatch', name: 'New' } })).status, 200);
+    assert.equal(await within(older.exited), 0);
+    assert.equal(spawner.children.length, 1);
+    const { body } = await client.status();
+    assert.deepEqual([body.pid, body.version], [spawner.children[0].child.pid, DAEMON_VERSION]);
+    const { timers } = (await client.timers()).body.structuredContent;
+    assert.deepEqual(timers.map(({ definition, runtime }) => [definition.name, runtime.status]), [['Run', 'paused'], ['New', 'idle']]);
+  });
+}
+
+test('an older daemon is left alone while its sink plays an alert', async (t) => {
+  const dataDir = tempDataDir(t);
+  const older = await versionedDaemon(dataDir, '0.0.1', 'playing');
+  await older.op('start', { timer: { kind: 'countdown', durationMs: 1_000, countdownTicks: false } });
+  const saved = (name) => JSON.parse(readFileSync(join(dataDir, name), 'utf8'));
+  await eventually(() => saved('state.json').timers[0].runtime.status === 'finished');
+  assert.deepEqual(saved('plays.json').plays.map((play) => play.finished), [false]);
+  const client = createClient({ dataDir, spawn: countingSpawn(dataDir).spawn });
+  assert.equal((await client.timers()).status, 200);
+  assert.equal((await client.status()).body.pid, older.child.pid);
+});
+
+test('an older daemon whose files cannot be read, or show an unfinished alert, is left alone', async (t) => {
+  const dataDir = tempDataDir(t);
+  const older = await versionedDaemon(dataDir, '0.0.1');
+  const client = createClient({ dataDir, spawn: countingSpawn(dataDir).spawn });
+  const files = [
+    ['scheduler.json', '{'],
+    ['scheduler.json', JSON.stringify({ version: 1, marks: [], handoffs: [{ alertId: 'a1' }] })],
+    ['scheduler.json', JSON.stringify({ version: 1, marks: [], acknowledged: [{ alertId: 'a1' }] })],
+    ['scheduler.json', JSON.stringify({ version: 1, marks: [], plays: [{ alertId: 'a1', finished: false }] })],
+    ['plays.json', '{'],
+    ['plays.json', JSON.stringify({ version: 1, plays: [{ alertId: 'a1', finished: false }] })]
+  ];
+  for (const [name, content] of files) {
+    writeFileSync(join(dataDir, name), content);
+    assert.equal((await client.timers()).status, 200);
+    assert.equal((await client.status()).body.pid, older.child.pid, `${name}: ${content}`);
+    rmSync(join(dataDir, name));
+  }
+});
+
+test('a daemon that is newer, or whose version cannot be read, is left alone', async (t) => {
+  for (const version of ['999.0.0', 'unreadable']) {
+    const dataDir = tempDataDir(t);
+    const other = await versionedDaemon(dataDir, version);
+    const client = createClient({ dataDir, spawn: countingSpawn(dataDir).spawn });
+    assert.equal((await client.timers()).status, 200);
+    assert.equal((await client.status()).body.pid, other.child.pid, version);
+  }
+});
+
+test('clients that meet an older daemon at once replace it with one daemon and lose no timer', async (t) => {
+  const dataDir = tempDataDir(t);
+  const older = await versionedDaemon(dataDir, '0.0.1');
+  const spawner = countingSpawn(dataDir);
+  const clients = Array.from({ length: 3 }, () => createClient({ dataDir, spawn: spawner.spawn }));
+  t.after(() => stopDaemon(clients[0]));
+  const replies = await Promise.all(clients.map((client) => client.op('create', { timer: { kind: 'stopwatch' } })));
+  assert.deepEqual(replies.map((reply) => reply.status), [200, 200, 200]);
+  assert.equal(await within(older.exited), 0);
+  assert.equal((await clients[0].status()).body.version, DAEMON_VERSION);
+  assert.equal((await clients[0].timers()).body.structuredContent.timers.length, 3);
+});
+
+test('a daemon is started in its data directory with only the variables it needs', async (t) => {
+  const dataDir = tempDataDir(t);
+  const started = [];
+  const spawnNothing = (...args) => {
+    started.push(args);
+    return Object.assign(new EventEmitter(), { unref() {} });
+  };
+  const kept = { PATH: '/usr/bin:/bin', HOME: '/home/test', XDG_RUNTIME_DIR: '/run/user/1000', SUBSET_TIMER_ALERTS: 'off' };
+  const env = { ...kept, LANG: undefined, HOST_API_TOKEN: 'test-api-token', NODE_OPTIONS: '--test-option', SUBSET_TIMER_DATA_DIR: '/elsewhere' };
+  await assert.rejects(createClient({ dataDir, spawn: spawnNothing, env, startTimeoutMs: 100 }).timers(), { code: 'daemon_unavailable' });
+  assert.equal(started.length, 1);
+  const options = started[0][2];
+  assert.equal(options.cwd, dataDir);
+  assert.deepEqual(options.env, { ...kept, SUBSET_TIMER_DATA_DIR: dataDir });
+});
+
+test('a store a newer Timer saved is reported without waiting out the start, and left as it is', async (t) => {
+  const dataDir = tempDataDir(t);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const state = join(dataDir, 'state.json');
+  const content = JSON.stringify({ schemaVersion: 2, timers: ['from a newer version'] });
+  writeFileSync(state, content);
+  const spawner = countingSpawn(dataDir);
+  const client = createClient({ dataDir, spawn: spawner.spawn, startTimeoutMs: 10_000 });
+  await assert.rejects(client.timers(), (error) => error.code === 'daemon_unavailable' && error.cause?.code === 'store_too_new' && /saved by a newer version of Timer/.test(error.message));
+  assert.equal(spawner.children.length, 1);
+  assert.equal(spawner.children[0].child.exitCode, 1);
+  assert.equal(readFileSync(state, 'utf8'), content);
+  assert.match(readFileSync(join(dataDir, 'daemon.log'), 'utf8'), /saved by a newer version of Timer/);
 });

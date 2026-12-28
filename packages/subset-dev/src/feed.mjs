@@ -1,18 +1,25 @@
 // The Subset catalog feed (subset.catalog@1, packages/catalog/README.md): where it is, fetching it with the reader
 // rules (at most 256 KiB as received, the closed schema, unique IDs), and the copy cached for 5 minutes. An invalid
-// feed is refused whole, never partly used, and does not replace the cached copy.
+// feed, or one generated before the cached copy, is refused whole, never partly used, and does not replace the cached
+// copy.
 import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { testOverridesAllowed } from './overrides.mjs';
 import { compileSchema } from './schema.mjs';
 
-export const DEFAULT_CATALOG_URL = 'https://subset.21n.dev/catalog/v1.json';
+export const DEFAULT_CATALOG_URL = 'https://catalog.subset.dev/catalog/v1.json';
+/** The hosts the feed may be fetched from. Both serve the same document; subset.21n.dev is the earlier address. */
+export const CATALOG_HOSTS = Object.freeze(['catalog.subset.dev', 'subset.21n.dev']);
 export const CATALOG_SCHEMA = 'subset.catalog@1';
 export const MAX_FEED_BYTES = 256 * 1024;
 export const FRESH_MS = 5 * 60 * 1000;
 export const STALE_LIMIT_MS = 7 * 24 * 60 * 60 * 1000;
+// How far a feed's generatedAt may be ahead of this computer's clock. Once cached, one dated further ahead would make
+// every later feed look older, so it is refused, and a cached one counts as no copy.
+const MAX_AHEAD_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 20_000;
 const CACHE_SCHEMA = 'subset.catalog-cache@1';
 // The cache holds the feed as a JSON string, whose escapes can make it several times longer than the feed.
@@ -36,7 +43,7 @@ export const printable = (text) =>
 
 /** The catalog could not be fetched (no network, a timeout, an HTTP error, a missing file): a cached copy may do. */
 export class CatalogUnavailableError extends Error {}
-/** The catalog was fetched but is refused by the reader rules: never used, and no cached copy stands in for it. */
+/** The feed URL or the fetched catalog is refused: invalid by the reader rules, or older than the cached copy. */
 export class CatalogInvalidError extends Error {}
 
 // Values the schema cannot keep unique (README, Reader rules 4).
@@ -74,8 +81,9 @@ export function parseFeed(bytes) {
 }
 
 /**
- * The feed URL: SUBSET_CATALOG_URL when set (an https: or file: URL), otherwise the default. Throws a
- * CatalogInvalidError for any other URL, or one with a user name or password.
+ * The feed URL: SUBSET_CATALOG_URL when set (an https: URL on one of CATALOG_HOSTS), otherwise the default. Throws a
+ * CatalogInvalidError for any other URL, or one with a user name or password. In tests (overrides.mjs) it may be any
+ * https: or file: URL.
  */
 export function catalogUrl(env) {
   const overridden = env.SUBSET_CATALOG_URL !== undefined && env.SUBSET_CATALOG_URL !== '';
@@ -86,9 +94,14 @@ export function catalogUrl(env) {
   } catch {
     throw new CatalogInvalidError(`SUBSET_CATALOG_URL is not a URL: ${printable(text)}`);
   }
-  const allowed = overridden ? ['https:', 'file:'] : ['https:'];
-  if (!allowed.includes(url.protocol)) throw new CatalogInvalidError(`SUBSET_CATALOG_URL must be an https: or file: URL, not ${url.protocol}`);
+  const testing = testOverridesAllowed();
+  if (url.protocol !== 'https:' && !(testing && url.protocol === 'file:')) {
+    throw new CatalogInvalidError(`SUBSET_CATALOG_URL must be an https:${testing ? ' or file:' : ''} URL, not ${url.protocol}`);
+  }
   if (url.username !== '' || url.password !== '') throw new CatalogInvalidError('SUBSET_CATALOG_URL must not contain a user name or password');
+  if (!testing && !CATALOG_HOSTS.includes(url.hostname)) {
+    throw new CatalogInvalidError(`SUBSET_CATALOG_URL names the host ${printable(url.hostname)}, which is not one of ${CATALOG_HOSTS.join(', ')}`);
+  }
   return url;
 }
 
@@ -127,9 +140,9 @@ export function readBounded(file, limit) {
 
 /**
  * The feed's bytes, at most MAX_FEED_BYTES + 1 of them however large the chunks it arrives in, so an oversized feed is
- * known to be too large without keeping it. https: fetches refuse redirects and time out after 20 s.
+ * known to be too large without keeping it. https: fetches refuse redirects and time out after `timeoutMs`.
  */
-export async function download(url, fetchImpl) {
+export async function download(url, fetchImpl, { timeoutMs = FETCH_TIMEOUT_MS } = {}) {
   if (url.protocol === 'file:') {
     try {
       return readBounded(fileURLToPath(url), MAX_FEED_BYTES);
@@ -139,9 +152,9 @@ export async function download(url, fetchImpl) {
   }
   let response;
   try {
-    response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { accept: 'application/json' } });
+    response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json' } });
   } catch (error) {
-    throw new CatalogUnavailableError(networkReason(error));
+    throw new CatalogUnavailableError(networkReason(error, timeoutMs));
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
@@ -160,13 +173,13 @@ export async function download(url, fetchImpl) {
       }
     }
   } catch (error) {
-    throw new CatalogUnavailableError(networkReason(error));
+    throw new CatalogUnavailableError(networkReason(error, timeoutMs));
   }
   return kept.subarray(0, size);
 }
 
-function networkReason(error) {
-  if (error?.name === 'TimeoutError') return `no answer within ${FETCH_TIMEOUT_MS / 1000} seconds`;
+function networkReason(error, timeoutMs) {
+  if (error?.name === 'TimeoutError') return `no answer within ${timeoutMs / 1000} seconds`;
   const cause = error?.cause;
   return cause?.code ?? cause?.message ?? error?.message ?? String(error);
 }
@@ -190,6 +203,8 @@ function readCache(file, url, now) {
     return undefined;
   }
 }
+
+const tooFarAhead = (feed, now) => Date.parse(feed.generatedAt) - now > MAX_AHEAD_MS;
 
 // Replaces the cached copy atomically (a uniquely named temporary file renamed over it). The cache is best-effort: when
 // any step fails (naming the temporary file, making the folder, writing, renaming: not a folder, no permission, a full
@@ -222,17 +237,20 @@ export function age(ms) {
 /**
  * The catalog feed, from the cache when it is younger than 5 minutes (unless `refresh`), otherwise fetched, validated
  * and cached. When it cannot be fetched (and `refresh` is not set), a cached copy younger than 7 days is used with a
- * warning. Returns { feed, url, fetchedAt, cached, warning? }; throws a CatalogInvalidError or a
- * CatalogUnavailableError with the message to show.
+ * warning. A fetched feed that is invalid, or generated before the cached copy (a rollback), is refused and the cache
+ * kept: it is an error, or with `cacheWhenRefused` (and no `refresh`) a cached copy younger than 7 days is used with a
+ * one-line warning. `timeoutMs` limits the fetch. Returns { feed, url, fetchedAt, cached, warning? }; throws a
+ * CatalogInvalidError or a CatalogUnavailableError with the message to show.
  */
-export async function loadCatalog({ env, platform, home, refresh = false, now = Date.now(), fetch: fetchImpl = globalThis.fetch }) {
+export async function loadCatalog({ env, platform, home, refresh = false, cacheWhenRefused = false, timeoutMs, now = Date.now(), fetch: fetchImpl = globalThis.fetch }) {
   const url = catalogUrl(env);
   const file = cacheFile({ platform, env, home });
-  const cached = refresh ? undefined : readCache(file, url, now);
+  const usable = (entry) => (entry && !tooFarAhead(entry.feed, now) ? entry : undefined);
+  const cached = refresh ? undefined : usable(readCache(file, url, now));
   if (cached && now - cached.fetchedAt < FRESH_MS) return { feed: cached.feed, url: url.href, fetchedAt: cached.fetchedAt, cached: true };
   let bytes;
   try {
-    bytes = await download(url, fetchImpl);
+    bytes = await download(url, fetchImpl, { timeoutMs });
   } catch (error) {
     if (!(error instanceof CatalogUnavailableError)) throw error;
     const reason = `could not fetch the catalog from ${url.href} (${printable(error.message)})`;
@@ -243,9 +261,23 @@ export async function loadCatalog({ env, platform, home, refresh = false, now = 
     if (cached) throw new CatalogUnavailableError(`${reason}, and the cached copy is ${age(now - cached.fetchedAt)} old, more than 7 days.`);
     throw new CatalogUnavailableError(`${reason}${refresh ? '' : ', and there is no cached copy'}.`);
   }
-  const { feed, problems } = parseFeed(bytes);
-  // A problem can quote the refused feed (a property name, a JSON parse snippet), so each is made printable.
-  if (problems) throw new CatalogInvalidError(`the catalog at ${url.href} is not a valid ${CATALOG_SCHEMA} feed, so it is not used:\n  ${problems.map(printable).join('\n  ')}`);
+  const parsed = parseFeed(bytes);
+  const { feed } = parsed;
+  const problems = feed && tooFarAhead(feed, now) ? [`generatedAt ${feed.generatedAt} is more than a day ahead of this computer's clock`] : parsed.problems;
+  // Read again, whenever it was fetched: another subset, or Subset for Mac, may have cached a newer feed meanwhile, and
+  // `refresh` has not read it. With `refresh` it never stands in for the feed, but a feed older than it is still refused.
+  const previous = usable(readCache(file, url, Infinity));
+  // generatedAt is always YYYY-MM-DDTHH:MM:SSZ, so its text sorts by time.
+  const older = feed !== undefined && previous !== undefined && feed.generatedAt < previous.feed.generatedAt;
+  if (problems || older) {
+    const what = problems ? `the catalog at ${url.href} is not a valid ${CATALOG_SCHEMA} feed` : `the catalog at ${url.href} (generated ${feed.generatedAt}) is older than the cached copy (generated ${previous.feed.generatedAt})`;
+    // A problem can quote the refused feed (a property name, a JSON parse snippet), so each is made printable.
+    if (cacheWhenRefused && !refresh && previous && now - previous.fetchedAt < STALE_LIMIT_MS) {
+      const warning = `${what}${problems ? ` (${printable(problems[0])})` : ''}; using the copy cached ${age(Math.max(0, now - previous.fetchedAt))} ago.`;
+      return { feed: previous.feed, url: url.href, fetchedAt: previous.fetchedAt, cached: true, warning };
+    }
+    throw new CatalogInvalidError(`${what}, so it is not used${problems ? `:\n  ${problems.map(printable).join('\n  ')}` : '.'}`);
+  }
   writeCache(file, url, bytes, now);
   return { feed, url: url.href, fetchedAt: now, cached: false };
 }

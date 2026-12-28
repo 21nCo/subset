@@ -90,15 +90,20 @@ enum ActiveAppPasteService {
         return false
     }
 
-    /// `didWrite` receives the pasteboard change count of Clipboard's own write, before any
-    /// await, so the monitor can skip exactly that change.
+    /// `didWrite` receives the pasteboard change count of Clipboard's own write, with no
+    /// await in between, so the monitor can skip exactly that change.
     static func paste(
         item: ClipboardItem,
         to target: ActiveAppTarget?,
         didWrite: (Int) -> Void = { _ in }
     ) async throws {
+        // Reading and converting a large image takes a while, so it happens off the main actor.
+        var image: ClipboardItem.ImageRepresentations?
+        if item.kind == .image {
+            image = await Task.detached(priority: .userInitiated) { item.imageRepresentations() }.value
+        }
         let pasteboard = NSPasteboard.general
-        guard item.write(to: pasteboard) else {
+        guard item.write(to: pasteboard, image: image) else {
             throw ActiveAppPasteServiceError.clipboardWriteFailed
         }
         didWrite(pasteboard.changeCount)

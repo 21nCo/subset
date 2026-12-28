@@ -77,7 +77,7 @@ export const capabilities = [
     availableSurfaces: []
   },
   {
-    id: 'pdf-review',
+    id: 'annotate',
     name: 'Annotate',
     summary: 'Mark up a PDF with ink, highlights, notes, shapes, and links, then export an annotated copy while the original stays untouched.',
     state: 'building',
@@ -144,7 +144,7 @@ export const capabilities = [
   {
     id: 'hop',
     name: 'Hop',
-    summary: 'Switch between individual windows from the keyboard on the Mac, with app icons, titles, and optional live previews.',
+    summary: 'Switch between individual windows from the keyboard on the Mac, with app icons, titles, and optional window previews.',
     state: 'planned',
     proposedSurfaces: ['macos'],
     availableSurfaces: []

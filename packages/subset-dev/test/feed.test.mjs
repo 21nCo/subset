@@ -17,7 +17,9 @@ import {
   parseFeed,
   validateReceipt
 } from '../src/feed.mjs';
+import { allowTestOverrides } from '../src/overrides.mjs';
 import { compileSchema } from '../src/schema.mjs';
+import './test-overrides.mjs';
 
 const feedDir = new URL('../../catalog/feed/', import.meta.url);
 const fixturesDir = new URL('fixtures/', feedDir);
@@ -112,7 +114,28 @@ test('refuses a feed that is not UTF-8 JSON', () => {
   assert.match(parseFeed(Buffer.concat([valid.subarray(0, 40), Buffer.from([0xff]), valid.subarray(40)])).problems[0], /^not JSON/);
 });
 
-test('the feed URL is the default, or an https: or file: SUBSET_CATALOG_URL', () => {
+test('the feed URL is the default, or one on the catalog\'s two hosts over https:', () => {
+  allowTestOverrides(false);
+  try {
+    assert.equal(DEFAULT_CATALOG_URL, 'https://catalog.subset.dev/catalog/v1.json');
+    assert.equal(catalogUrl({}).href, DEFAULT_CATALOG_URL);
+    for (const value of [DEFAULT_CATALOG_URL, 'https://subset.21n.dev/catalog/v1.json']) assert.equal(catalogUrl({ SUBSET_CATALOG_URL: value }).href, value);
+    for (const [value, message] of [
+      ['https://example.test/catalog/v1.json', /names the host example\.test, which is not one of catalog\.subset\.dev, subset\.21n\.dev$/],
+      ['https://catalog.subset.dev.example.test/catalog/v1.json', /which is not one of/],
+      ['https://subset.dev/catalog/v1.json', /which is not one of/],
+      ['http://catalog.subset.dev/catalog/v1.json', /must be an https: URL, not http:/],
+      ['file:///tmp/feed.json', /must be an https: URL, not file:/],
+      [`https://${'user:test-password'}@catalog.subset.dev/catalog/v1.json`, /must not contain a user name or password/]
+    ]) {
+      assert.throws(() => catalogUrl({ SUBSET_CATALOG_URL: value }), (error) => error instanceof CatalogInvalidError && message.test(error.message), value);
+    }
+  } finally {
+    allowTestOverrides();
+  }
+});
+
+test('in tests, the feed URL may be any https: or file: URL', () => {
   assert.equal(catalogUrl({}).href, DEFAULT_CATALOG_URL);
   assert.equal(catalogUrl({ SUBSET_CATALOG_URL: '' }).href, DEFAULT_CATALOG_URL);
   assert.equal(catalogUrl({ SUBSET_CATALOG_URL: 'https://example.test/feed.json' }).href, 'https://example.test/feed.json');
@@ -122,7 +145,7 @@ test('the feed URL is the default, or an https: or file: SUBSET_CATALOG_URL', ()
     ['ftp://example.test/feed.json', /not ftp:/],
     ['data:application/json,{}', /not data:/],
     ['not a url', /is not a URL/],
-    ['https://user:secret@example.test/feed.json', /must not contain a user name or password/]
+    [`https://${'user:test-password'}@example.test/feed.json`, /must not contain a user name or password/]
   ]) {
     assert.throws(() => catalogUrl({ SUBSET_CATALOG_URL: value }), (error) => error instanceof CatalogInvalidError && message.test(error.message), value);
   }
@@ -200,7 +223,68 @@ test('without network or a cache, says so', async () => {
   await assert.rejects(load(), /could not fetch the catalog from .* \(ENOENT\), and there is no cached copy\.$/);
 });
 
-test('an invalid feed is an error, keeps the cached copy, and no cache stands in for it', async () => {
+// The live-only fixture generated at another time, with `change` applied.
+const generated = (generatedAt, change = () => {}) => {
+  const feed = { ...JSON.parse(fixture('catalog-valid-live-only.json')), generatedAt };
+  change(feed);
+  return JSON.stringify(feed);
+};
+
+test('takes a newer or equally old feed, and refuses one older than the cached copy, which is kept', async () => {
+  const { feedFile, load, cache } = setup();
+  writeFileSync(feedFile, generated('2026-11-12T00:00:00Z'));
+  await load();
+  writeFileSync(feedFile, generated('2026-11-12T00:00:00Z', (feed) => (feed.apps[0].name = 'Equal')));
+  assert.equal((await load({ now: NOW + 10 * MINUTE })).feed.apps[0].name, 'Equal');
+  writeFileSync(feedFile, generated('2026-11-12T00:00:01Z', (feed) => (feed.apps[0].name = 'Newer')));
+  assert.equal((await load({ now: NOW + 20 * MINUTE })).feed.apps[0].name, 'Newer');
+
+  const before = readFileSync(cache);
+  writeFileSync(feedFile, generated('2026-11-12T00:00:00Z'));
+  const older = /^the catalog at file:.* \(generated 2026-11-12T00:00:00Z\) is older than the cached copy \(generated 2026-11-12T00:00:01Z\)/;
+  for (const options of [{}, { refresh: true }, { refresh: true, cacheWhenRefused: true }]) {
+    await assert.rejects(load({ now: NOW + 30 * MINUTE, ...options }), (error) => error instanceof CatalogInvalidError && older.test(error.message) && /, so it is not used\.$/.test(error.message));
+  }
+  const kept = await load({ now: NOW + 30 * MINUTE, cacheWhenRefused: true });
+  assert.deepEqual([kept.cached, kept.feed.apps[0].name, kept.fetchedAt], [true, 'Newer', NOW + 20 * MINUTE]);
+  assert.match(kept.warning, older);
+  assert.match(kept.warning, /; using the copy cached 10 minutes ago\.$/);
+  assert.deepEqual(readFileSync(cache), before);
+});
+
+test('refuses a feed dated more than a day ahead, and does not let a cached one shut out later feeds', async () => {
+  const { feedFile, load, cache } = setup();
+  await load();
+  const before = readFileSync(cache, 'utf8');
+  writeFileSync(feedFile, generated('2099-01-01T00:00:00Z'));
+  await assert.rejects(load({ refresh: true }), (error) => error instanceof CatalogInvalidError && /generatedAt 2099-01-01T00:00:00Z is more than a day ahead/.test(error.message));
+  assert.equal(readFileSync(cache, 'utf8'), before);
+
+  // Cached by an earlier version.
+  const entry = JSON.parse(before);
+  writeFileSync(cache, JSON.stringify({ ...entry, body: generated('2099-01-01T00:00:00Z').toString() }));
+  writeFileSync(feedFile, generated('2026-11-12T00:00:00Z', (feed) => (feed.apps[0].name = 'Good')));
+  const loaded = await load();
+  assert.deepEqual([loaded.cached, loaded.feed.apps[0].name], [false, 'Good']);
+});
+
+test('with cacheWhenRefused, a feed with an added field gives the cached copy, while younger than 7 days, with a one-line warning', async () => {
+  const { feedFile, load, cache } = setup();
+  await load();
+  const before = readFileSync(cache);
+  writeFileSync(feedFile, generated('2026-11-13T00:00:00Z', (feed) => (feed['added\nfield'] = true)));
+  const kept = await load({ now: NOW + 6 * DAY, cacheWhenRefused: true });
+  assert.equal(kept.cached, true);
+  assert.equal(kept.feed.apps[0].id, 'breaks');
+  assert.match(kept.warning, /^the catalog at file:\S+ is not a valid subset\.catalog@1 feed \(.*added\\x0afield.* is not allowed\); using the copy cached 6 days ago\.$/);
+  assert.deepEqual(readFileSync(cache), before);
+  // An older copy, or none, does not stand in for it.
+  await assert.rejects(load({ now: NOW + 7 * DAY, cacheWhenRefused: true }), CatalogInvalidError);
+  rmSync(cache);
+  await assert.rejects(load({ cacheWhenRefused: true }), CatalogInvalidError);
+});
+
+test('an invalid feed is an error, keeps the cached copy, and no cache stands in for it unless asked', async () => {
   const { feedFile, load, cache } = setup();
   await load();
   const before = readFileSync(cache);

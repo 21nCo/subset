@@ -23,6 +23,10 @@ struct ContainerVMsView: View {
                         Text("On this Mac: \(Self.usage(memory: group.totals.memory, cpu: group.totals.cpuPercent)) · "
                             + "\(group.totals.processCount) processes")
                         breakdown(report?.status(of: group.runtime) ?? .notMeasured)
+                        // With no CLI run at all, the reason above names them already.
+                        if let report, report.executable != nil, !report.skipped.isEmpty {
+                            Text(SkippedDockerCLI.summary(report.skipped)).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }

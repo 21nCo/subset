@@ -59,10 +59,12 @@ final class InstallReceiptAndActionsTests: XCTestCase {
 
     private func actions(
         running: FakeRunning = FakeRunning(), images: FakeImages = FakeImages(), verifier: FakeVerifier = FakeVerifier(),
-        finder: (any InstalledAppDetecting)? = nil, catalogs: [Catalog] = [InstallReceiptAndActionsTests.catalog([AppInstallerTests.breaks])]
+        finder: (any InstalledAppDetecting)? = nil, catalogs: [Catalog] = [InstallReceiptAndActionsTests.catalog([AppInstallerTests.breaks])],
+        loads: [LoadedCatalog]? = nil
     ) async -> (AppActions, AppListModel) {
-        let url = URL(string: "https://subset.21n.dev/catalog/v1.json")!
-        let loader = RecordedLoader(catalogs.map { .success(LoadedCatalog(catalog: $0, url: url, fetchedAt: Date(), cached: false)) })
+        let url = CatalogLocation.defaultURL
+        let loads = loads ?? catalogs.map { LoadedCatalog(catalog: $0, url: url, fetchedAt: Date(), cached: false) }
+        let loader = RecordedLoader(loads.map { .success($0) })
         let finder = finder ?? InstalledAppFinder(folders: folders, receipts: receipts)
         let model = AppListModel(loader: loader, finder: finder, defaults: UserDefaults(suiteName: "subset-actions-\(UUID().uuidString)")!)
         await model.refresh()
@@ -240,8 +242,8 @@ final class InstallReceiptAndActionsTests: XCTestCase {
         XCTAssertEqual(running.quits.get(), [])
     }
 
-    // The row comes back only once a look for installed apps begun after its operation ended is published, however
-    // long that look is held up: until then its buttons stay disabled (an Install chosen from the state before the
+    // The row comes back only once a look for its app begun after its operation ended is published, or `lookWait` has
+    // passed: until then its buttons stay disabled (an Install chosen from the state before the
     // operation would put a second copy in place), it says the list is still being read, and Install or Move to Trash
     // pressed meanwhile starts nothing. Once the look is published, the note goes and the row offers what is installed.
     func testARowComesBackOnlyOnceALookBegunAfterItsOperationIsPublished() async throws {
@@ -255,7 +257,7 @@ final class InstallReceiptAndActionsTests: XCTestCase {
         let installed = "Installed 0.1.0 in \(system.path)."
         XCTAssertEqual(row.activities["breaks"], .succeeded(installed), "the result shows at once")
         try await Task.sleep(for: .milliseconds(600))
-        XCTAssertTrue(row.isBusy("breaks"), "the row waits for the look, with no time limit")
+        XCTAssertTrue(row.isBusy("breaks"), "the row waits for the look")
         XCTAssertEqual(row.activities["breaks"], .succeeded("\(installed) \(AppActions.listPending)"))
         XCTAssertEqual(model.installed["breaks"] ?? [], [], "only the state before the install is known")
         // With /Applications not writable, a stale Install would put a second copy in ~/Applications.
@@ -278,8 +280,8 @@ final class InstallReceiptAndActionsTests: XCTestCase {
     }
 
     // The look after an install never ends (a folder that stays stalled): it is given up and the next look shows the
-    // install, so the row comes back; when every look stalls, the row stays disabled with its note, and Refresh still
-    // ends.
+    // install, so the row comes back; when every look stalls, the row stays disabled with its note (until `lookWait`, not
+    // reached here), and Refresh still ends.
     func testARowComesBackAfterAStalledLookIsGivenUpAndOtherwiseStaysDisabled() async throws {
         let stuck = GatedFinder(InstalledAppFinder(folders: folders, receipts: receipts), gatedCalls: [2])
         let (row, model) = await actions(finder: stuck)
@@ -306,6 +308,125 @@ final class InstallReceiptAndActionsTests: XCTestCase {
         XCTAssertFalse(laterModel.isRefreshing, "Refresh ends")
         XCTAssertTrue(later.isBusy("breaks"))
         for _ in 0..<20 { allStuck.release() }
+    }
+
+    // Every look after the move stalls: the row is released after `lookWait` with the move's result and its app not known,
+    // so it offers nothing, and works again once a look is published.
+    func testARowWhoseLooksStallIsReleasedWithItsAppNotKnown() async throws {
+        try makeBundle(system.appendingPathComponent("Breaks.app"), bundleID: "dev.subset.breaks", version: "0.0.9")
+        let stuck = GatedFinder(InstalledAppFinder(folders: folders, receipts: receipts), gatedCalls: [2, 3], readsAfterGate: true)
+        let (actions, model) = await actions(finder: stuck)
+        model.scanStall = .milliseconds(50)
+        actions.listNoteDelay = .milliseconds(50)
+        actions.lookWait = .seconds(1)
+        actions.moveToTrash("breaks")
+        try await waitFor {
+            guard case .succeeded(let text)? = actions.activities["breaks"] else { return false }
+            return text.contains(AppActions.listPending)
+        }
+        let started = Date()
+        await actions.wait("breaks")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertFalse(actions.isBusy("breaks"), "released")
+        XCTAssertFalse(actions.acceptsActions("breaks"))
+        XCTAssertEqual(model.rows.first?.known, false)
+        guard case .succeeded(let text)? = actions.activities["breaks"] else { return XCTFail("\(String(describing: actions.activities["breaks"]))") }
+        XCTAssertTrue(text.hasPrefix("Moved to the Trash."), text)
+        XCTAssertFalse(text.contains(AppActions.listPending), text)
+        stuck.release()
+        stuck.release()
+        try await waitFor { actions.acceptsActions("breaks") }
+        XCTAssertEqual(model.rows.first?.installed, [])
+    }
+
+    // A running app that is not signed by Subset: the user is not asked to quit it, and the row says why.
+    func testARunningAppNotSignedBySubsetIsRefusedWithoutAQuestion() async throws {
+        let path = system.appendingPathComponent("Breaks.app").path
+        try makeBundle(URL(fileURLWithPath: path), bundleID: "dev.subset.breaks", version: "0.0.9")
+        let running = FakeRunning()
+        running.running.update { $0.insert(path) }
+        var verifier = FakeVerifier()
+        verifier.installedRefusal = { _ in InstallFailure(.team, "it is not signed by the Subset team") }
+        let (actions, _) = await actions(running: running, verifier: verifier)
+        actions.moveToTrash("breaks")
+        await actions.wait("breaks")
+        XCTAssertNil(actions.quitRequest)
+        XCTAssertEqual(actions.activities["breaks"], .failed("Breaks was not moved to the Trash: the team check failed: \(path) was not quit or moved because it is not signed by the Subset team."))
+        actions.update("breaks")
+        await actions.wait("breaks")
+        XCTAssertNil(actions.quitRequest)
+        XCTAssertEqual(actions.activities["breaks"], .failed("Breaks was not updated to 0.1.0: the team check failed: \(path) was not quit or replaced because it is not signed by the Subset team."))
+        XCTAssertEqual(running.quits.get(), [])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: system.path), ["Breaks.app"])
+    }
+
+    // Confirming a question again after its operation ended, or an earlier question the row has gone on from, leaves the
+    // operation's result on the row.
+    func testAReplayedConfirmationLeavesTheFinishedResult() async throws {
+        let path = system.appendingPathComponent("Breaks.app").path
+        try makeBundle(URL(fileURLWithPath: path), bundleID: "dev.subset.breaks", version: "0.0.9")
+        let running = FakeRunning()
+        running.running.update { $0.insert(path) }
+        let (actions, _) = await actions(running: running)
+        actions.update("breaks")
+        await actions.wait("breaks")
+        let earlier = try XCTUnwrap(actions.quitRequest)
+        actions.dismissQuit(earlier)
+        actions.moveToTrash("breaks")
+        await actions.wait("breaks")
+        let confirmed = try XCTUnwrap(actions.quitRequest)
+        actions.confirmQuit(confirmed)
+        await actions.wait("breaks")
+        let result = actions.activities["breaks"]
+        guard case .succeeded? = result else { return XCTFail("\(String(describing: result))") }
+        actions.confirmQuit(confirmed)
+        actions.confirmQuit(earlier)
+        XCTAssertEqual(actions.activities["breaks"], result)
+        XCTAssertFalse(actions.isBusy("breaks"))
+        XCTAssertEqual(running.quits.get(), [path])
+    }
+
+    // The next question comes only once the answered one's alert had time to close, also when its own check of whether
+    // the app runs ends within that time.
+    func testTheNextQuestionWaitsForTheAnsweredAlertToClose() async throws {
+        let paths = ["Breaks", "Other"].map { system.appendingPathComponent("\($0).app").path }
+        try makeBundle(URL(fileURLWithPath: paths[0]), bundleID: "dev.subset.breaks", version: "0.0.9")
+        try makeBundle(URL(fileURLWithPath: paths[1]), bundleID: "dev.subset.other", version: "0.0.9")
+        let other = CatalogApp(id: "other", name: "Other", summary: "s", appName: "Other", bundleID: "dev.subset.other", live: AppInstallerTests.breaks.live, beta: nil)
+        let running = FakeRunning()
+        running.running.update { $0.formUnion(paths) }
+        let (actions, _) = await actions(running: running, catalogs: [Self.catalog([AppInstallerTests.breaks, other])])
+        actions.questionGap = .milliseconds(400)
+        actions.moveToTrash("breaks")
+        await actions.wait("breaks")
+        let first = try XCTUnwrap(actions.quitRequest)
+        let gate = DispatchSemaphore(value: 0)
+        let held = Recorder(0)
+        running.hold = {
+            held.update { $0 += 1 }
+            gate.wait()
+        }
+        actions.moveToTrash("other")
+        try await waitFor { held.get() == 1 }
+        actions.dismissQuit(first)
+        let answered = Date()
+        gate.signal()
+        await actions.wait("other")
+        XCTAssertNil(actions.quitRequest, "the answered alert may still be closing")
+        try await waitFor { actions.quitRequest != nil }
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(answered), 0.35)
+        XCTAssertEqual(actions.quitRequest?.asks("other", other, kind: .moveToTrash), true)
+    }
+
+    // While the fetched feed is refused, Install starts nothing.
+    func testNothingIsInstalledWhileTheFeedIsRefused() async throws {
+        let catalog = Self.catalog([AppInstallerTests.breaks])
+        let loaded = LoadedCatalog(catalog: catalog, url: CatalogLocation.defaultURL, fetchedAt: Date(), cached: true, warning: "refused", refused: true)
+        let (actions, model) = await actions(loads: [loaded])
+        XCTAssertTrue(model.feedRefused)
+        actions.install("breaks")
+        XCTAssertFalse(actions.isWorking)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: system.path), [])
     }
 
     // A row's buttons depend on what the model knows of its app, so a change of the model is a change of the actions,

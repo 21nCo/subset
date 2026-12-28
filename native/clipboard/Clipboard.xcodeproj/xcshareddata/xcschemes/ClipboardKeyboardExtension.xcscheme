@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "BDA6D7EB195DA8DABC147C20"
+               BlueprintIdentifier = "BE541119607EDDDB5EBEAEE08EB1866A"
                BuildableName = "ClipboardKeyboardExtension.appex"
                BlueprintName = "ClipboardKeyboardExtension"
                ReferencedContainer = "container:Clipboard.xcodeproj">
