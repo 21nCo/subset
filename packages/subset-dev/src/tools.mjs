@@ -33,7 +33,7 @@ export const TOOLS = Object.freeze({
     app: app('timer', 'Timer', 'dev.subset.timer', 'Contents/Resources/timer-cli/dist/cli.mjs', 'node'),
     summary: 'Multi-timers and interval workouts with sound and notifications'
   }),
-  usage: Object.freeze({ package: '@subset.dev/usage', version: '0.2.2', bin: 'subset-usage', summary: 'Local dashboard and CLI for AI subscription usage' })
+  usage: Object.freeze({ package: '@subset.dev/usage', version: '0.3.0', bin: 'subset-usage', summary: 'Local dashboard and CLI for AI subscription usage' })
 });
 
 /** Where a tool comes from, for the help: its npm package, its app, or both. */
