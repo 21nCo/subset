@@ -17,7 +17,7 @@
   import UsageDashboard from '@subset.dev/usage-core/view';
   import ProviderIcon from '@subset.dev/usage-core/provider-icon';
   import BrandMark from './BrandMark.svelte';
-  import { createUsageStatus, isUsageStatus, type UsageAccount, type UsageProvider, type UsageStatus } from '@subset.dev/usage-core';
+  import { createUsageStatus, readUsageStatus, type UsageAccount, type UsageProvider, type UsageStatus } from '@subset.dev/usage-core';
   import { emptyUsageHistory, isUsageHistory, type UsageHistory } from '@subset.dev/usage-core/history';
   import { accountBadge, accountName, agoText, providerMeta, type PercentMode, type SortMode } from '@subset.dev/usage-core/present';
 
@@ -53,6 +53,7 @@
   const refreshChoices = [0, 5, 15, 30];
 
   let status = $state<UsageStatus>(createUsageStatus([]));
+  let leftOut = $state(0);
   let usageHistory = $state<UsageHistory>(emptyUsageHistory());
   let installing = $state<string | null>(null);
   let installNow = $state(true);
@@ -244,9 +245,10 @@
       const response = await fetch('/api/status', { cache: 'no-store', headers: requestHeaders() });
       if (response.status === 401) throw new SessionError();
       if (!response.ok) throw new Error('Status service is unavailable.');
-      const data = await response.json();
-      if (!isUsageStatus(data)) throw new Error('Status response is invalid.');
-      status = data;
+      const read = readUsageStatus(await response.json());
+      if (!read) throw new Error('Status response is invalid.');
+      status = read.status;
+      leftOut = read.leftOut;
       loaded = true;
       statusError = '';
       void loadHistory();
@@ -475,8 +477,10 @@
         if (event.source !== window.parent || event.origin !== parentOrigin) return;
         const data = event.data;
         if (data?.viewId !== 'subset.usage.dashboard@1') return;
-        if (!isUsageStatus(data?.status)) { statusError = 'The host sent invalid usage status. The last valid observation is retained.'; return; }
-        status = data.status;
+        const read = readUsageStatus(data?.status);
+        if (!read) { statusError = 'The host sent invalid usage status. The last valid observation is retained.'; return; }
+        status = read.status;
+        leftOut = read.leftOut;
         statusError = '';
       };
       window.addEventListener('message', receive);

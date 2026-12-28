@@ -832,3 +832,39 @@ test('the view reports its size to the host once connected, and only when it cha
   bridge.sizeChanged(600, 520);
   assert.deepEqual(host.sent.filter((message) => message.method === 'ui/notifications/size-changed').map((message) => message.params), [{ width: 600, height: 400 }, { width: 600, height: 520 }]);
 });
+
+test('a newer account does not hide the dashboard or the readable accounts in the MCP App', async (t) => {
+  const { host, bridge } = await connectedBridge(t);
+  for (const patch of [{ provider: 'future' }, { measures: [{ type: 'future' }] }]) {
+    const input = fixtureStatus();
+    input.accounts[1] = { ...input.accounts[1], ...patch };
+    host.notify('ui/notifications/tool-result', toolResult(input));
+    const { status, leftOut, toolError } = bridge.state();
+    assert.deepEqual([leftOut, toolError], [0, null]);
+    assert.equal(status.accounts[1].errors[0].kind, 'newer_version');
+    assert.deepEqual(status.accounts[0], input.accounts[0]);
+    assert.deepEqual(status.accounts[2], input.accounts[2]);
+    for (const markup of [rendered(bridge), view.render(view.UsageDashboard, { props: { status } }).body]) {
+      for (const label of ['Main ChatGPT', 'Work Claude', 'Amp CLI', 'Needs a newer Subset']) assert.ok(markup.includes(label), label);
+      assert.doesNotMatch(markup, /not a usage status|Could not refresh/);
+    }
+  }
+});
+
+test('Refresh keeps the first 50 accounts, counts omissions and clears the count on a complete result', async (t) => {
+  const { host, bridge } = await connectedBridge(t);
+  host.withhold = ({ name }) => name === 'usage_status';
+  const refresh = bridge.refresh();
+  await host.idle();
+  const accounts = Array.from({ length: 51 }, (_, i) => account(`work_${i}`, 'cursor'));
+  accounts[2].windows = [window(-1)];
+  host.answerLast(toolResult(createUsageStatus(accounts)));
+  await Promise.all([refresh, host.idle()]);
+  const { status, refreshError, leftOut } = bridge.state();
+  assert.deepEqual([status.accounts.length, leftOut, refreshError], [50, 1, null]);
+  assert.equal(status.accounts[2].errors[0].kind, 'bad_answer');
+  assert.equal(status.accounts.at(-1).id, 'work_49');
+  assert.doesNotMatch(rendered(bridge), /not a usage status|Could not refresh/);
+  host.notify('ui/notifications/tool-result', toolResult(fixtureStatus()));
+  assert.equal(bridge.state().leftOut, 0);
+});

@@ -32,6 +32,14 @@
       "types": "./dist/history.d.ts",
       "default": "./dist/history.js"
     },
+    "./measures": {
+      "types": "./dist/measures.d.ts",
+      "default": "./dist/measures.js"
+    },
+    "./measure-history": {
+      "types": "./dist/measure-history.d.ts",
+      "default": "./dist/measure-history.js"
+    },
     "./amp": {
       "types": "./dist/amp.d.ts",
       "default": "./dist/amp.js"
