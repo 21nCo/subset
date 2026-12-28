@@ -87,7 +87,7 @@ public struct DaemonClient: Sendable {
         defer { connection.cancel() }
         connection.setDeadline(timeout)
         try await connection.open()
-        try await connection.send(Self.request(method, path, body: body))
+        await connection.send(Self.request(method, path, body: body))
         var parser = HTTPResponseParser()
         var status: Int?
         var data = Data()
@@ -171,7 +171,7 @@ public struct DaemonClient: Sendable {
         do {
             connection.setDeadline(10)
             try await connection.open()
-            try await connection.send(Self.request("GET", "/v1/events", body: nil))
+            await connection.send(Self.request("GET", "/v1/events", body: nil))
             let reader = EventReader(connection: connection, idleTimeout: streamIdleTimeout)
             var head: HTTPResponseHead?
             while head == nil {
@@ -421,9 +421,13 @@ final class SocketConnection: @unchecked Sendable {
                     switch state {
                     case .ready: once.run { continuation.resume() }
                     // A missing socket leaves the connection waiting to retry; this client fails at once instead.
+                    // Once open, it also fails when the daemon closes its end, which it does right after a reply;
+                    // cancelling it then would throw away a reply that has not been read yet.
                     case .waiting(let error), .failed(let error):
-                        connection.cancel()
-                        once.run { continuation.resume(throwing: mapped(error)) }
+                        once.run {
+                            connection.cancel()
+                            continuation.resume(throwing: mapped(error))
+                        }
                     case .cancelled: once.run { continuation.resume(throwing: mapped(CancellationError())) }
                     default: break
                     }
@@ -435,11 +439,10 @@ final class SocketConnection: @unchecked Sendable {
         }
     }
 
-    func send(_ data: Data) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            connection.send(content: data, completion: .contentProcessed { [self] error in
-                if let error { continuation.resume(throwing: mapped(error)) } else { continuation.resume() }
-            })
+    /// Sends `data`. An error is left to the next `receive()`: the daemon may already have replied and closed its end.
+    func send(_ data: Data) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            connection.send(content: data, completion: .contentProcessed { _ in continuation.resume() })
         }
     }
 

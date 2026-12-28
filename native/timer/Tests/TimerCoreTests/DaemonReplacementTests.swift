@@ -79,6 +79,28 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
     for unreadable in ["", "0.1", "v0.0.1", "old"] { #expect(!DaemonVersion.isOlder(unreadable, than: "0.1.0"), "\(unreadable)") }
 }
 
+/// The daemon closes its end right after its reply, which on a busy Mac happens before the client reads.
+@Test(.timeLimit(.minutes(1))) func aReplyIsReadAfterTheDaemonHasClosedItsEnd() async throws {
+    let daemon = try FakeVersionedDaemon(version: "0.1.0")
+    defer { daemon.stop() }
+    let connection = SocketConnection(path: daemon.paths.socket)
+    defer { connection.cancel() }
+    connection.setDeadline(10)
+    try await connection.open()
+    await connection.send(DaemonClient.request("GET", "/v1/daemon", body: nil))
+    try await Task.sleep(for: .milliseconds(300))
+    var parser = HTTPResponseParser()
+    var status: Int?
+    var ended = false
+    while !ended {
+        for event in try await connection.parse(&parser) {
+            if case .head(let head) = event { status = head.status }
+            if case .end = event { ended = true }
+        }
+    }
+    #expect(status == 200)
+}
+
 @Test(.timeLimit(.minutes(1)), arguments: ["0.0.9", nil] as [String?])
 func anIdleOlderDaemonIsStopped(version: String?) async throws {
     let finished = #"{"version":1,"plays":[{"alertId":"a1","finished":true}]}"#
