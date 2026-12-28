@@ -56,6 +56,8 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
 
     /// Whether a client of version 0.1.0 stops the daemon.
     func isRetired() async -> Bool {
+        #expect((try? await DaemonClient(paths: paths).info()) != nil, "the daemon answers")
+        #expect((try? await DaemonClient(paths: paths).send("GET", "/v1/timers"))?.status == 200, "it lists its timers")
         await DaemonClient(paths: paths).retireOlderDaemon(than: "0.1.0")
         return DaemonLock.holder(at: paths.lock) == nil
     }
