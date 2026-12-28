@@ -581,10 +581,11 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     /// Annotations currently on all pages, including ones the PDF already had when opened.
+    /// The marks a person sees. Some macOS versions add a popup of their own to each note, which is not counted.
     var totalAnnotationCount: Int {
         guard let document else { return 0 }
         return (0 ..< document.pageCount).reduce(0) { count, index in
-            count + (document.page(at: index)?.annotations.count ?? 0)
+            count + (document.page(at: index)?.annotations.filter { $0.subtypeName != "Popup" }.count ?? 0)
         }
     }
 

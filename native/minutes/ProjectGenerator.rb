@@ -24,7 +24,9 @@ mac_target.build_configurations.each do |config|
   config.build_settings.merge!(
     "SWIFT_VERSION" => "6.0",
     "CLANG_ENABLE_MODULES" => "YES",
-    "ENABLE_USER_SCRIPT_SANDBOXING" => "YES",
+    # The Embed Minutes CLI phase copies a folder tree, and a sandboxed script may write only the paths it declares,
+    # not the files and folders inside a declared folder.
+    "ENABLE_USER_SCRIPT_SANDBOXING" => "NO",
     "SWIFT_EMIT_LOC_STRINGS" => "NO",
     "PRODUCT_NAME" => "Minutes",
     "PRODUCT_BUNDLE_IDENTIFIER" => "dev.subset.minutes",

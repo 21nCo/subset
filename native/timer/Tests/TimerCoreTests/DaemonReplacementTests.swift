@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 import Testing
 @testable import TimerCore
 
@@ -9,6 +10,8 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
     let paths: DaemonPaths
     let process: Process
     private let listener: Int32
+    /// How many connections it has replied on and closed.
+    let closed = OSAllocatedUnfairLock(initialState: 0)
 
     init(version: String?, timerStatus: String = "paused", scheduler: String? = nil, plays: String? = nil) throws {
         paths = DaemonPaths(dataDir: "/tmp/tv-" + UUID().uuidString.prefix(8).lowercased())
@@ -30,11 +33,11 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
         let reported = version.map { "\"version\":\"\($0)\"," } ?? ""
         let info = "{\(reported)\"pid\":\(process.processIdentifier),\"dataDir\":\"\(paths.dataDir)\",\"socket\":\"\(paths.socket)\",\"alerts\":\"off\",\"startedAt\":0}"
         let board = "{\"structuredContent\":{\"timers\":[{\"runtime\":{\"status\":\"\(timerStatus)\"}}]}}"
-        Thread.detachNewThread { [listener] in Self.serve(listener, info: info, board: board) }
+        Thread.detachNewThread { [listener, closed] in Self.serve(listener, closed: closed, info: info, board: board) }
     }
 
     /// Answers one request per connection until the listener is closed.
-    private static func serve(_ listener: Int32, info: String, board: String) {
+    private static func serve(_ listener: Int32, closed: OSAllocatedUnfairLock<Int>, info: String, board: String) {
         while true {
             let fd = accept(listener, nil, nil)
             guard fd >= 0 else { return }
@@ -51,11 +54,14 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
             let reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
             _ = Array(reply.utf8).withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
             close(fd)
+            closed.withLock { $0 += 1 }
         }
     }
 
     /// Whether a client of version 0.1.0 stops the daemon.
     func isRetired() async -> Bool {
+        #expect((try? await DaemonClient(paths: paths).info()) != nil, "the daemon answers")
+        #expect((try? await DaemonClient(paths: paths).send("GET", "/v1/timers"))?.status == 200, "it lists its timers")
         await DaemonClient(paths: paths).retireOlderDaemon(than: "0.1.0")
         return DaemonLock.holder(at: paths.lock) == nil
     }
@@ -77,6 +83,30 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
     }
     #expect(DaemonVersion.isOlder(nil, than: "0.1.0"))
     for unreadable in ["", "0.1", "v0.0.1", "old"] { #expect(!DaemonVersion.isOlder(unreadable, than: "0.1.0"), "\(unreadable)") }
+}
+
+/// The daemon closes its end right after its reply, which on a busy Mac happens before the client reads.
+@Test(.timeLimit(.minutes(1))) func aReplyIsReadAfterTheDaemonHasClosedItsEnd() async throws {
+    let daemon = try FakeVersionedDaemon(version: "0.1.0")
+    defer { daemon.stop() }
+    let connection = SocketConnection(path: daemon.paths.socket)
+    defer { connection.cancel() }
+    connection.setDeadline(10)
+    try await connection.open()
+    await connection.send(DaemonClient.request("GET", "/v1/daemon", body: nil))
+    while daemon.closed.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    // The connection hears of it a moment later.
+    try await Task.sleep(for: .milliseconds(300))
+    var parser = HTTPResponseParser()
+    var status: Int?
+    var ended = false
+    while !ended {
+        for event in try await connection.parse(&parser) {
+            if case .head(let head) = event { status = head.status }
+            if case .end = event { ended = true }
+        }
+    }
+    #expect(status == 200)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: ["0.0.9", nil] as [String?])
