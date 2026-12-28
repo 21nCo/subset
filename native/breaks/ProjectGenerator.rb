@@ -1,5 +1,8 @@
 # Regenerates Breaks.xcodeproj. Run from this directory: `ruby ProjectGenerator.rb`.
 # Requires the `xcodeproj` gem.
+# Pin the gem CI installs: newer releases write a different preferredProjectObjectVersion, so a plain require would
+# make the committed project depend on whichever xcodeproj the host happens to have.
+gem "xcodeproj", "= 1.27.0"
 require "xcodeproj"
 require "fileutils"
 
