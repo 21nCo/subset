@@ -293,13 +293,14 @@ final class AppState: ObservableObject {
             recordingMarker.end(url)
             return
         }
-        let size = await ScreenRecordingService.playableSize(of: url)
-        recordingMarker.end(url)
-        guard let size else {
+        guard let size = await ScreenRecordingService.playableSize(of: url) else {
+            recordingMarker.end(url)
             showError("Screenshot closed while recording, and the unfinished recording cannot be played. The file was left at \(url.path).")
             return
         }
         _ = history.saveRecording(at: url, kind: .recording, pixelSize: size)
+        // Not saved: the note stays, so the next launch lists the recording.
+        if history.persistenceError == nil { recordingMarker.end(url) }
         showError("Screenshot closed before a recording was finished. What was recorded is kept as \(url.path) and listed in Capture History; the last seconds may be missing.")
         reportHistoryPersistenceError()
     }

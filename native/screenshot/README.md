@@ -60,8 +60,8 @@ Requires macOS 14+ and Xcode 26.
 
 ```sh
 cd native/screenshot
-gem install --user-install xcodeproj   # only to regenerate the project
-ruby ProjectGenerator.rb               # optional; the generated project is committed
+gem install --user-install xcodeproj -v 1.27.0   # only to regenerate the project
+ruby ProjectGenerator.rb                         # optional; the generated project is committed
 xcodebuild -project Screenshot.xcodeproj -scheme Screenshot \
   -destination 'platform=macOS' -derivedDataPath .derived-data \
   CODE_SIGNING_ALLOWED=NO test

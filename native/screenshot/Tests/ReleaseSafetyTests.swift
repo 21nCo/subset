@@ -296,6 +296,28 @@ final class ReleaseSafetyTests: XCTestCase {
         XCTAssertNil(appState.lastError)
     }
 
+    func testAnInterruptedRecordingThatCouldNotBeSavedIsListedAtTheNextLaunch() async throws {
+        let recording = directory.appendingPathComponent("Cut off.mp4")
+        try await writeVideo(to: recording)
+        let marker = RecordingMarker(directory: directory)
+        marker.begin(recording)
+
+        let appState = makeAppState()
+        // A folder in the place of history.json makes writing it fail.
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+        await appState.recoverInterruptedRecording()
+        XCTAssertNotNil(appState.history.persistenceError)
+        XCTAssertEqual(marker.pending()?.path, recording.path)
+
+        try FileManager.default.removeItem(at: index)
+        let relaunched = makeAppState()
+        XCTAssertTrue(relaunched.history.records.isEmpty)
+        await relaunched.recoverInterruptedRecording()
+        XCTAssertEqual(relaunched.history.records.map(\.fileURL.path), [recording.path])
+        XCTAssertNil(relaunched.history.persistenceError)
+        XCTAssertNil(marker.pending())
+    }
+
     func testAnUnplayableInterruptedRecordingIsKeptAndReported() async throws {
         let recording = directory.appendingPathComponent("Broken.mp4")
         try Data("not a video".utf8).write(to: recording)
