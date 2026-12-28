@@ -23,6 +23,8 @@ final class HistoryStore: ObservableObject {
     /// Set when the last write of `history.json` failed, so callers can tell the user that
     /// entries will not survive a relaunch; cleared by the next successful write.
     private(set) var persistenceError: String?
+    /// False when the last write of `history.json` failed. A recording that could only not be copied is still saved.
+    private(set) var isIndexSaved = true
     /// Set at launch when `history.json` could not be read in full, saying where it was kept.
     private(set) var loadWarning: String?
     /// True when a `history.json` this version cannot read could not be moved aside. It is then
@@ -213,7 +215,16 @@ final class HistoryStore: ObservableObject {
         }
     }
 
+    /// Removes the history's own copy of a recording whose entry could not be saved, which no later run would find.
+    /// It stays listed from its original file.
+    func removeUnsavedCopy(of record: CaptureRecord) {
+        guard let index = records.firstIndex(where: { $0.id == record.id }), let copy = records[index].thumbnailURL else { return }
+        try? fileManager.removeItem(at: copy)
+        records[index].thumbnailURL = nil
+    }
+
     private func persist() {
+        isIndexSaved = false
         guard !isIndexProtected else {
             persistenceError = "The capture history could not be updated, because \(indexURL.path) cannot be read by this version and could not be moved aside. The latest change will be missing after Screenshot restarts."
             return
@@ -221,6 +232,7 @@ final class HistoryStore: ObservableObject {
         do {
             try encoder.encode(HistoryIndex(records: records)).write(to: indexURL, options: .atomic)
             persistenceError = nil
+            isIndexSaved = true
         } catch {
             NSLog("Screenshot: saving the capture history failed: %@", error.localizedDescription)
             persistenceError = "The capture history could not be updated, so the latest change will be missing after Screenshot restarts: \(error.localizedDescription)"

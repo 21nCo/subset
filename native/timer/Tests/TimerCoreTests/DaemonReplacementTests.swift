@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 import Testing
 @testable import TimerCore
 
@@ -9,6 +10,8 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
     let paths: DaemonPaths
     let process: Process
     private let listener: Int32
+    /// How many connections it has replied on and closed.
+    let closed = OSAllocatedUnfairLock(initialState: 0)
 
     init(version: String?, timerStatus: String = "paused", scheduler: String? = nil, plays: String? = nil) throws {
         paths = DaemonPaths(dataDir: "/tmp/tv-" + UUID().uuidString.prefix(8).lowercased())
@@ -30,11 +33,11 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
         let reported = version.map { "\"version\":\"\($0)\"," } ?? ""
         let info = "{\(reported)\"pid\":\(process.processIdentifier),\"dataDir\":\"\(paths.dataDir)\",\"socket\":\"\(paths.socket)\",\"alerts\":\"off\",\"startedAt\":0}"
         let board = "{\"structuredContent\":{\"timers\":[{\"runtime\":{\"status\":\"\(timerStatus)\"}}]}}"
-        Thread.detachNewThread { [listener] in Self.serve(listener, info: info, board: board) }
+        Thread.detachNewThread { [listener, closed] in Self.serve(listener, closed: closed, info: info, board: board) }
     }
 
     /// Answers one request per connection until the listener is closed.
-    private static func serve(_ listener: Int32, info: String, board: String) {
+    private static func serve(_ listener: Int32, closed: OSAllocatedUnfairLock<Int>, info: String, board: String) {
         while true {
             let fd = accept(listener, nil, nil)
             guard fd >= 0 else { return }
@@ -51,6 +54,7 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
             let reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
             _ = Array(reply.utf8).withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
             close(fd)
+            closed.withLock { $0 += 1 }
         }
     }
 
@@ -90,6 +94,8 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
     connection.setDeadline(10)
     try await connection.open()
     await connection.send(DaemonClient.request("GET", "/v1/daemon", body: nil))
+    while daemon.closed.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    // The connection hears of it a moment later.
     try await Task.sleep(for: .milliseconds(300))
     var parser = HTTPResponseParser()
     var status: Int?

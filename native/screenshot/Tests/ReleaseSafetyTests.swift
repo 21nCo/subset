@@ -171,6 +171,7 @@ final class ReleaseSafetyTests: XCTestCase {
     // MARK: - History file
 
     private var index: URL { directory.appendingPathComponent("history.json") }
+    private var media: URL { directory.appendingPathComponent("Media") }
 
     private func recordJSON(name: String) -> String {
         let created = ISO8601DateFormatter().string(from: Date())
@@ -308,6 +309,8 @@ final class ReleaseSafetyTests: XCTestCase {
         await appState.recoverInterruptedRecording()
         XCTAssertNotNil(appState.history.persistenceError)
         XCTAssertEqual(marker.pending()?.path, recording.path)
+        XCTAssertEqual(appState.history.records.map(\.fileURL.path), [recording.path])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: media.path), [], "No copy is left behind")
 
         try FileManager.default.removeItem(at: index)
         let relaunched = makeAppState()
@@ -316,6 +319,26 @@ final class ReleaseSafetyTests: XCTestCase {
         XCTAssertEqual(relaunched.history.records.map(\.fileURL.path), [recording.path])
         XCTAssertNil(relaunched.history.persistenceError)
         XCTAssertNil(marker.pending())
+    }
+
+    func testAnInterruptedRecordingListedWithoutACopyIsNotListedAgainOnceDeleted() async throws {
+        let recording = directory.appendingPathComponent("Cut off.mp4")
+        try await writeVideo(to: recording)
+        let marker = RecordingMarker(directory: directory)
+        marker.begin(recording)
+
+        let appState = makeAppState()
+        // A file in the place of the Media folder makes only the copy fail.
+        try FileManager.default.removeItem(at: media)
+        try Data().write(to: media)
+        await appState.recoverInterruptedRecording()
+        XCTAssertNotNil(appState.history.persistenceError)
+        XCTAssertNil(marker.pending())
+
+        appState.history.delete(try XCTUnwrap(appState.history.records.first))
+        let relaunched = makeAppState()
+        await relaunched.recoverInterruptedRecording()
+        XCTAssertTrue(relaunched.history.records.isEmpty)
     }
 
     func testAnUnplayableInterruptedRecordingIsKeptAndReported() async throws {

@@ -298,9 +298,13 @@ final class AppState: ObservableObject {
             showError("Screenshot closed while recording, and the unfinished recording cannot be played. The file was left at \(url.path).")
             return
         }
-        _ = history.saveRecording(at: url, kind: .recording, pixelSize: size)
-        // Not saved: the note stays, so the next launch lists the recording.
-        if history.persistenceError == nil { recordingMarker.end(url) }
+        let record = history.saveRecording(at: url, kind: .recording, pixelSize: size)
+        if history.isIndexSaved {
+            recordingMarker.end(url)
+        } else {
+            // The note stays, so the next launch lists the recording, and makes a copy of its own.
+            history.removeUnsavedCopy(of: record)
+        }
         showError("Screenshot closed before a recording was finished. What was recorded is kept as \(url.path) and listed in Capture History; the last seconds may be missing.")
         reportHistoryPersistenceError()
     }
