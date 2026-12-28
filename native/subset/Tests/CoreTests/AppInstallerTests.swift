@@ -595,6 +595,124 @@ final class AppInstallerTests: XCTestCase {
         assertNoLeftovers()
     }
 
+    // The installed app is checked again once the new copy is verified: changed in place during the download, it is not
+    // quit or replaced.
+    func testAnAppChangedInPlaceDuringTheDownloadIsNotQuitOrReplaced() async throws {
+        for runs in [false, true] {
+            let old = try installOld()
+            if runs { running.running.update { $0.insert(target.path) } }
+            let checks = Recorder<Int>(0)
+            // The installed app changes once the check of the new copy has begun, so only a check after that sees it.
+            let changed = Recorder<Bool>(false)
+            verifier.during = { _ in changed.update { $0 = true } }
+            verifier.installedRefusal = { _ in
+                checks.update { $0 += 1 }
+                return changed.get() ? InstallFailure(.team, "it is not signed by the Subset team") : nil
+            }
+            let refused = await failure { try await $0.update(Self.breaks, Self.live, quitAllowed: true) }
+            XCTAssertEqual(refused?.step, .team, "runs=\(runs)")
+            XCTAssertEqual(checks.get(), 2, "runs=\(runs)")
+            XCTAssertEqual(running.quits.get(), [], "runs=\(runs)")
+            XCTAssertEqual(AppInstaller.identity(target), old, "runs=\(runs)")
+        }
+    }
+
+    // Away as that check would run, and back (the same folder, changed) as the processes are listed: its signature was
+    // not checked, so it is not quit or replaced.
+    func testAnAppAwayDuringTheSecondCheckAndBackChangedIsNotQuitOrReplaced() async throws {
+        let target = target
+        let aside = root.appendingPathComponent("aside.app")
+        for runs in [false, true] {
+            let old = try installOld()
+            let changed = Recorder<Bool>(false)
+            if runs { running.running.update { $0.insert(target.path) } }
+            verifier.during = { _ in try FileManager.default.moveItem(at: target, to: aside) }
+            running.hold = {
+                guard (try? FileManager.default.moveItem(at: aside, to: target)) != nil else { return }
+                changed.update { $0 = true }
+            }
+            verifier.installedRefusal = { _ in changed.get() ? InstallFailure(.team, "it is not signed by the Subset team") : nil }
+            let refused = await failure { try await $0.update(Self.breaks, Self.live, quitAllowed: true) }
+            XCTAssertTrue(changed.get(), "runs=\(runs)")
+            XCTAssertEqual(refused?.step, runs ? .running : .install, "runs=\(runs)")
+            XCTAssertEqual(running.quits.get(), [], "runs=\(runs)")
+            XCTAssertEqual(AppInstaller.identity(target), old, "runs=\(runs)")
+            XCTAssertEqual(names(trashFolder), [], "runs=\(runs)")
+            assertNoLeftovers()
+        }
+    }
+
+    // The processes are listed after that check: an app started during it is not replaced while it runs.
+    func testAnAppStartedWhileItsSignatureIsCheckedAgainIsNotReplacedWhileItRuns() async throws {
+        for quitAllowed in [false, true] {
+            let old = try installOld()
+            let staged = Recorder<Bool>(false)
+            let open = running.running
+            verifier.during = { _ in staged.update { $0 = true } }
+            verifier.installedRefusal = { path in
+                if staged.get() { open.update { $0.insert(path) } }
+                return nil
+            }
+            if quitAllowed {
+                _ = try await installer().update(Self.breaks, Self.live, quitAllowed: true)
+                XCTAssertEqual(running.quits.get(), [target.path])
+                XCTAssertNotEqual(AppInstaller.identity(target), old)
+            } else {
+                let refused = await failure { try await $0.update(Self.breaks, Self.live, quitAllowed: false) }
+                XCTAssertEqual(refused?.step, .running)
+                XCTAssertEqual(running.quits.get(), [])
+                XCTAssertEqual(AppInstaller.identity(target), old)
+                open.update { $0 = [] }
+            }
+        }
+    }
+
+    // An installed app that is not signed by Subset (unsigned, or another team's app with this name and bundle ID) is
+    // never quit, replaced or moved, even with the user's consent and when only one of two copies is not Subset's, and
+    // nothing is downloaded for it.
+    func testAnAppNotSignedBySubsetIsNeverQuitReplacedOrMoved() async throws {
+        let refusals = [
+            InstallFailure(.signature, "the code signature is not valid (code object is not signed at all)"),
+            InstallFailure(.team, "it is not signed by the Subset team SAZVPX4CAA as dev.subset.breaks (TeamIdentifier: ABCDE12345, identifier: dev.subset.breaks)")
+        ]
+        for refusal in refusals {
+            for operation in ["update", "moveToTrash"] {
+                for refusedInUser in [false, true] {
+                    for quitAllowed in [false, true] {
+                        try tearDownWithError()
+                        try setUpWithError()
+                        let label = "\(refusal.step) \(operation) refusedInUser=\(refusedInUser) quitAllowed=\(quitAllowed)"
+                        let old = try installOld()
+                        let second = user.appendingPathComponent("Breaks.app")
+                        try makeBundle(second, bundleID: "dev.subset.breaks", version: "0.0.8")
+                        let secondBefore = AppInstaller.identity(second)
+                        let receiptBefore = try Data(contentsOf: receiptFile)
+                        let paths = [target.path, second.path]
+                        running.running.update { $0.formUnion(paths) }
+                        let refusedPath = refusedInUser ? second.path : target.path
+                        verifier.installedRefusal = { $0 == refusedPath ? refusal : nil }
+                        let refused = await failure { installer in
+                            operation == "update" ? try await installer.update(Self.breaks, Self.live, quitAllowed: quitAllowed)
+                                : try await installer.moveToTrash(Self.breaks, quitAllowed: quitAllowed)
+                        }
+                        let doing = operation == "update" ? "quit or replaced" : "quit or moved"
+                        XCTAssertEqual(refused?.step, refusal.step, label)
+                        XCTAssertEqual(refused?.message, "\(refusedPath) was not \(doing) because \(refusal.message)", label)
+                        XCTAssertEqual(refused?.partial, false, label)
+                        XCTAssertThrowsError(try installer().isRunning(Self.breaks), label)
+                        XCTAssertEqual(running.quits.get(), [], label)
+                        XCTAssertEqual(downloader.calls.get(), 0, label)
+                        XCTAssertEqual(AppInstaller.identity(target), old, label)
+                        XCTAssertEqual(AppInstaller.identity(second), secondBefore, label)
+                        XCTAssertEqual(names(trashFolder), [], label)
+                        XCTAssertEqual(try Data(contentsOf: receiptFile), receiptBefore, label)
+                        assertNoLeftovers()
+                    }
+                }
+            }
+        }
+    }
+
     func testMoveToTrashOfARunningAppNeedsConsent() async throws {
         try installOld()
         running.running.update { $0.insert(target.path) }

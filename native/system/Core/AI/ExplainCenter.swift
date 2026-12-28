@@ -197,7 +197,8 @@ public final class ExplainCenter {
         if stored == .openRouter, openRouter.map({ $0.presence == .absent }) ?? true {
             choice = .appleIntelligence
             defaults.set(AIProviderChoice.appleIntelligence.rawValue, forKey: Self.choiceKey)
-            notice = Self.notice(.noKey)
+            // Without the account, OpenRouter is not offered, so nothing names it.
+            notice = openRouter == nil ? nil : Self.notice(.noKey)
         } else {
             choice = stored
         }
@@ -215,8 +216,9 @@ public final class ExplainCenter {
         }
     }
 
-    /// This Mac's account, with placeholders keyed for this session, and OpenRouter with `openRouter`'s key and model.
-    public static func live(openRouter: OpenRouterAccount) -> ExplainCenter {
+    /// This Mac's account, with placeholders keyed for this session, and OpenRouter with `openRouter`'s key and model;
+    /// without it, OpenRouter is not offered.
+    public static func live(openRouter: OpenRouterAccount?) -> ExplainCenter {
         ExplainCenter(redactor: .live(sendFolderNames: false, key: ExplainRedactor.sessionKey()), openRouter: openRouter)
     }
 

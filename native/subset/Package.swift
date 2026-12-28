@@ -19,7 +19,7 @@ let package = Package(
             name: "Subset",
             dependencies: ["SubsetCore"],
             path: "MacApp",
-            exclude: ["Info.plist", "Subset.entitlements"]
+            exclude: ["Assets.xcassets", "Info.plist", "Subset.entitlements"]
         ),
         .testTarget(
             name: "SubsetCoreTests",

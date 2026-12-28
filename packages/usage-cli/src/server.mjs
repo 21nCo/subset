@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { dirname, extname, resolve, sep } from 'node:path';
+import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createUsageStatus } from '@subset.dev/usage-core';
 import { readCodexProfile } from '@subset.dev/usage-core/codex';
@@ -20,6 +21,12 @@ import { listStoredLogins, memoizedStoredLogins, readStoredLoginProfile, storedL
 import { consumeCodexResetCredit } from '@subset.dev/usage-core/codex';
 import { emptyUsageHistory, isUsageHistory, recordUsageHistory, removeHistoryAccount } from '@subset.dev/usage-core/history';
 import { createAccounts } from './accounts.mjs';
+import { claimServe } from './instance.mjs';
+import { createThrottle, withDeadline } from './reads.mjs';
+import { removeOpeningPages, writeOpeningPage } from './opening-page.mjs';
+import { ownFolder, ownSignIns, removeForeignCollectors, safeAbove } from './own-folder.mjs';
+import { createSession } from './session.mjs';
+import { readStateFile, setAsidePrefix, valueToReplace, writeStateFile } from './state-files.mjs';
 
 // Source (src/server.mjs) and bundle (dist/cli.mjs) both sit one level below the package root.
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -52,58 +59,42 @@ const dataRoot = dataDirectory ?? resolve(homedir(), '.local/share/subset');
 // Usage history holds only observation times and percentages for trend charts.
 const historyFile = resolve(dataRoot, 'usage-history.json');
 let historyQueue = Promise.resolve();
+const logFailure = (what, error) => process.stderr.write(`subset-usage: ${what} failed (${error?.code ?? error?.cause?.code ?? error?.cause?.name ?? error?.name ?? 'unknown'})\n`);
 /** The stored history; no file is an empty history, and an unreadable or invalid file is an error. */
 async function readStoredHistory() {
-  let text;
-  try { text = await readFile(historyFile, 'utf8'); }
-  catch (error) { if (error?.code === 'ENOENT') return emptyUsageHistory(); throw error; }
-  const value = JSON.parse(text);
-  if (!isUsageHistory(value)) throw new Error('The usage history file is not valid.');
-  return value;
+  const read = await readStateFile(historyFile, isUsageHistory);
+  if (read.state === 'ok') return read.value;
+  if (read.state === 'missing') return emptyUsageHistory();
+  throw read.error;
 }
-// The dashboard starts over from an empty history when the file cannot be read.
+// The dashboard shows an empty history when the file cannot be read; the next write keeps that file aside.
 const loadHistory = () => readStoredHistory().catch(() => emptyUsageHistory());
 function recordHistory(current) { return updateHistory((history) => recordUsageHistory(history, current)); }
 function updateHistory(change) {
   historyQueue = historyQueue.then(async () => {
-    const next = change(await loadHistory());
-    await mkdir(dirname(historyFile), { recursive: true, mode: 0o700 });
-    const temporary = `${historyFile}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
-      await rename(temporary, historyFile);
-    } finally { await rm(temporary, { force: true }).catch(() => {}); }
-  }).catch(() => {});
+    const history = await valueToReplace(historyFile, isUsageHistory) ?? emptyUsageHistory();
+    await writeStateFile(historyFile, JSON.stringify(change(history)));
+  }).catch((error) => logFailure('saving the usage history', error));
   return historyQueue;
 }
-
-// Live reads of undocumented usage endpoints are rate-limited by their providers. Reuse a recent good
-// result, and after a 429 keep showing the last values (with their original observation time) until
-// the provider's Retry-After, or five minutes, has passed.
-const liveCache = new Map();
-// Reads already in flight are shared, so concurrent refreshes call each provider once.
-const inFlight = new Map();
-async function throttled(key, minIntervalMs, read) {
-  const now = Date.now();
-  const entry = liveCache.get(key);
-  if (entry?.account && now - entry.at < minIntervalMs) return entry.account;
-  if (entry?.cooldownUntil > now) return entry.account ?? entry.error;
-  // The shared promise includes the cache and rate-limit handling, so every concurrent caller gets the same answer.
-  if (inFlight.has(key)) return inFlight.get(key);
-  const pending = (async () => {
-    const result = await read();
-    const limited = result.errors?.some((error) => /rate_limited$/.test(error.code));
-    if (limited) {
-      liveCache.set(key, { ...entry, error: result, cooldownUntil: now + (result.retryAfterMs ?? 5 * 60_000) });
-      return entry?.account ?? result;
-    }
-    if (result.observedAt && ['ok', 'partial'].includes(result.state)) liveCache.set(key, { account: result, at: now });
-    else liveCache.delete(key);
-    return result;
-  })().finally(() => inFlight.delete(key));
-  inFlight.set(key, pending);
-  return pending;
+/** Deletes the history, with any unreadable copies kept aside. */
+function clearHistory() {
+  const clearing = historyQueue.then(async () => {
+    const names = await readdir(dirname(historyFile)).catch(() => []);
+    for (const name of names) if (name.startsWith(basename(setAsidePrefix(historyFile)))) await rm(resolve(dirname(historyFile), name), { force: true });
+    await rm(historyFile, { force: true });
+  });
+  historyQueue = clearing.catch(() => {});
+  return clearing;
 }
+
+const throttled = createThrottle();
+const codexKey = (profile) => `codex:${profile.id}:${profile.codexHome}`;
+// No account may hold up the others for longer. A Claude read stops waiting for its live part (which
+// can show several keychain prompts) earlier, so its collected snapshot still shows.
+const ACCOUNT_DEADLINE_MS = 90_000;
+const CLAUDE_LIVE_DEADLINE_MS = 75_000;
+const timedOut = { code: 'read_timed_out', message: 'Reading this account took too long. The next refresh shows it if the read has finished.' };
 // Readers attach retryAfterMs for the throttle and workspaceId for login matching; neither is sent.
 const publicAccount = ({ retryAfterMs: _retry, workspaceId: _workspace, ...account }) => account;
 const needsLocalSignIns = (profile, tool) => ({
@@ -116,15 +107,10 @@ const needsLocalSignIns = (profile, tool) => ({
 // account and is not shown under the new one.
 const identitiesFile = resolve(dataRoot, 'claude-identities.json');
 let identityQueue = Promise.resolve();
-async function claudeIdentities() {
-  try { const value = JSON.parse(await readFile(identitiesFile, 'utf8')); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
-  catch { return {}; }
-}
 /** For an MCP session: the file's entries, `{}` when there is no file, or null when it cannot be read or is not an object. */
 async function claudeIdentityRecord() {
-  let text;
-  try { text = await readFile(identitiesFile, 'utf8'); } catch (error) { return error?.code === 'ENOENT' ? {} : null; }
-  try { const value = JSON.parse(text); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; } catch { return null; }
+  const read = await readStateFile(identitiesFile);
+  return read.state === 'ok' ? read.value : read.state === 'missing' ? {} : null;
 }
 
 /**
@@ -146,9 +132,17 @@ async function status({ persist = true, identitySession } = {}) {
     configured = [...await accounts.profiles(), ...(candidate ? [candidate] : [])];
   }
   // A session reads the file as it binds each account, below.
-  const identities = identitySession ? {} : await claudeIdentities();
+  const recorded = identitySession ? null : await readStateFile(identitiesFile);
+  const identities = recorded?.state === 'ok' ? recorded.value : {};
   // Only the entries this read changed are written back; others may have been updated concurrently.
   const changedIdentities = new Set();
+  if (recorded?.state === 'unreadable' || recorded?.state === 'failed') {
+    // It is unknown who the earlier snapshots belong to, so every account starts a new period.
+    for (const profile of configured) if (profile.claudeConfigDir) {
+      identities[profile.id] = { email: '', since: Date.now() };
+      changedIdentities.add(profile.id);
+    }
+  }
   const boundToIdentity = async (profile, snapshot, auth, queriedAt) => {
     const email = auth?.email?.toLowerCase();
     if (!email) return snapshot;
@@ -163,10 +157,11 @@ async function status({ persist = true, identitySession } = {}) {
       const stored = record && (Object.hasOwn(record, profile.id) ? record[profile.id] : undefined);
       ({ since, current, unknown } = identitySession.bind(profile.id, stored, { email, observedAt: queriedAt }));
     } else {
-      const known = identities[profile.id];
-      if (!known || known.email !== email) {
+      const known = Object.hasOwn(identities, profile.id) ? identities[profile.id] : undefined;
+      unknown = known !== undefined && !(known?.email && Number.isFinite(known.since));
+      if (!known || known.email !== email || unknown) {
         // First sighting adopts existing snapshots; a change starts a new identity period.
-        identities[profile.id] = { email, since: known ? Date.now() : 0 };
+        identities[profile.id] = { email, since: known !== undefined ? Date.now() : 0 };
         changedIdentities.add(profile.id);
       }
       ({ since } = identities[profile.id]);
@@ -190,7 +185,7 @@ async function status({ persist = true, identitySession } = {}) {
     [profile.id, localCredentials ? await storedLoginAccount(profile, entries).catch(() => null) : null])));
 
   const readOne = async (profile) => {
-    if (profile.provider === 'cursor') return readCursorProfile(profile);
+    if (profile.provider === 'cursor') return { ...publicAccount(await throttled(`cursor:${profile.id}:${profile.credentialEnv}:${profile.cursorUserId}`, 60_000, () => readCursorProfile(profile))), label: profile.label };
     if (profile.provider === 'factory-droid') return publicAccount(await throttled(`factory:${profile.id}:${localCredentials}`, 60_000, () => readFactoryProfile(profile, { localCredentials })));
     if (profile.provider === 'cursor-local') {
       if (!localCredentials) return needsLocalSignIns(profile, 'Cursor');
@@ -212,12 +207,12 @@ async function status({ persist = true, identitySession } = {}) {
       const authed = withClaudeAuth(snapshot, auth);
       const fallback = identityError && auth?.loggedIn ? { ...authed, errors: [identityError] } : authed;
       if (!localCredentials || auth?.loggedIn === false) return fallback;
-      const live = await throttled(`claude:${profile.id}:${auth?.email ?? ''}`, 300_000, async () => {
+      const live = await withDeadline(throttled(`claude:${profile.id}:${auth?.email ?? ''}`, 300_000, async () => {
         const result = await readClaudeOAuthUsage(profile, { isDefault: profile.claudeConfigDir === claudeBuiltInConfigDir() });
         if (result.kind === 'ok') return result.account;
         if (result.kind === 'no-credential') return { noCredential: true, errors: [] };
         return { liveError: result, errors: [{ code: result.code, message: result.message }], retryAfterMs: result.retryAfterMs };
-      });
+      }), CLAUDE_LIVE_DEADLINE_MS, () => ({ liveError: { ...timedOut, state: 'unavailable' } }));
       // A live read without windows does not replace collected snapshot windows.
       if (live.observedAt && (live.windows.length || !snapshot.windows.length)) return withClaudeAuth({ ...live, plan: live.plan ?? snapshot.plan }, auth);
       if (live.observedAt || live.noCredential) return fallback;
@@ -233,15 +228,19 @@ async function status({ persist = true, identitySession } = {}) {
       return email ? { ...account, email } : account;
     }
     if (profile.provider === 'claude-code') return readSnapshotProfile(profile);
-    return readCodexProfile(profile);
+    // Each read starts a codex app-server. The workspace ID stays for login matching, below.
+    return { ...await throttled(codexKey(profile), 30_000, () => readCodexProfile(profile)), label: profile.label };
   };
+  const readInTime = (profile) => withDeadline(readOne(profile), ACCOUNT_DEADLINE_MS, () => ({
+    id: profile.id, label: profile.label, provider: profile.provider, source: 'Not read', plan: null, observedAt: null, state: 'unavailable', windows: [], resetCredits: null, errors: [timedOut],
+  }));
 
   // One account signed in to several harnesses gets one card when its identity is proven: the
   // direct ChatGPT or Claude account (or the first harness) is read, and the others are listed in `alsoIn`. Another
   // harness is read only as a fallback when the main read has no usage, and never over an
   // explicit access denial.
   const results = new Map();
-  await Promise.all(configured.filter((profile) => !isHarnessLogin(profile)).map(async (profile) => { results.set(profile.id, await readOne(profile)); }));
+  await Promise.all(configured.filter((profile) => !isHarnessLogin(profile)).map(async (profile) => { results.set(profile.id, await readInTime(profile)); }));
   // A login joins another's card only with a proven identity: for ChatGPT the email and the
   // ChatGPT workspace ID, both required; for Claude, which has no workspace, the email. Missing
   // identity data keeps cards separate, never merges them.
@@ -271,13 +270,13 @@ async function status({ persist = true, identitySession } = {}) {
     if (!ownerId) {
       ownerId = members[0].id;
       rest = members.slice(1);
-      results.set(ownerId, await readOne(members[0]));
+      results.set(ownerId, await readInTime(members[0]));
     }
     for (const profile of rest) {
       merged.add(profile.id);
       const owner = results.get(ownerId);
       if (!usable(owner) && owner.state !== 'blocked') {
-        const fallback = await readOne(profile);
+        const fallback = await readInTime(profile);
         if (fallback.windows.length) {
           // The main read's errors stay visible next to the fallback values.
           results.set(ownerId, { ...owner, windows: fallback.windows, state: fallback.state, observedAt: fallback.observedAt, plan: owner.plan ?? fallback.plan,
@@ -288,18 +287,14 @@ async function status({ persist = true, identitySession } = {}) {
       if (profile.provider !== current.provider) results.set(ownerId, { ...current, alsoIn: [...new Set([...(current.alsoIn ?? []), profile.provider])] });
     }
   }));
-  if (persist && changedIdentities.size) {
+  // After a read error that may pass, nothing is written: the file may hold everything still.
+  if (persist && changedIdentities.size && recorded?.state !== 'failed') {
     // Atomic and serialized: a torn file would reset identities and re-attribute old snapshots.
     identityQueue = identityQueue.then(async () => {
-      await mkdir(dirname(identitiesFile), { recursive: true, mode: 0o700 });
-      const current = await claudeIdentities();
-      const temporary = `${identitiesFile}.${randomUUID()}.tmp`;
-      try {
-        const updates = Object.fromEntries([...changedIdentities].map((id) => [id, identities[id]]));
-        await writeFile(temporary, JSON.stringify({ ...current, ...updates }), { mode: 0o600, flag: 'wx' });
-        await rename(temporary, identitiesFile);
-      } finally { await rm(temporary, { force: true }).catch(() => {}); }
-    }).catch(() => {});
+      const current = await valueToReplace(identitiesFile) ?? {};
+      const updates = Object.fromEntries([...changedIdentities].map((id) => [id, identities[id]]));
+      await writeStateFile(identitiesFile, JSON.stringify({ ...current, ...updates }));
+    }).catch((error) => logFailure('saving the Claude sign-in record', error));
     await identityQueue;
   }
   return createUsageStatus(configured.filter((profile) => !merged.has(profile.id)).map((profile) => publicAccount(results.get(profile.id))));
@@ -420,6 +415,7 @@ const publicErrors = new Set([
   'Enter the Factory home as an absolute or ~/ path.', 'Invalid settings.',
   'Choose which stored login to read.', 'Invalid reset request.', 'Codex could not use a reset.',
   "Another account's collector uses this CLI's status line. Uninstall it from that account first.",
+  'Use a variable name that includes the provider\'s name, such as CURSOR_TEAM_KEY.',
   'Could not restore the CLI status line for this account. Fix its settings.json, then remove the account again.',
 ]);
 
@@ -431,7 +427,7 @@ const usage = `Usage: ${commandName} [serve|status|mcp|collect] [options]
 
   serve                 Open the local usage dashboard (default)
     --port <number>     Port on 127.0.0.1 (default 4174, or the next free one)
-    --no-open           Do not open a browser
+    --no-open           Do not open a browser; print a one-time link that opens the dashboard
     --web-dir <path>    Serve the dashboard from another build (development)
   status                Print current usage as JSON
   mcp                   Run a read-only MCP server on stdin and stdout until stdin closes
@@ -449,8 +445,12 @@ if (flag('--help') || flag('-h')) {
 } else if (flag('--version') || flag('-v')) {
   process.stdout.write(`${await packageVersion()}\n`);
 } else if (command === 'status') {
-  try { process.stdout.write(`${JSON.stringify(await status({ persist: false }))}\n`); }
-  catch { process.stderr.write('Could not read usage configuration.\n'); process.exitCode = 1; }
+  try {
+    const current = await status({ persist: false });
+    await new Promise((resolveDrain) => process.stdout.write(`${JSON.stringify(current)}\n`, resolveDrain));
+    // A read past its deadline would keep the process alive.
+    process.exit(0);
+  } catch { process.stderr.write('Could not read usage configuration.\n'); process.exitCode = 1; }
 } else if (command === 'mcp') {
   if (args.length > 1) { process.stderr.write(usage); process.exit(2); }
   // Loaded only here, so the other commands (collect runs on every status-line update) skip the MCP code.
@@ -498,6 +498,60 @@ if (flag('--help') || flag('-h')) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) { process.stderr.write('Invalid port.\n'); process.exit(2); }
   try { await readFile(resolve(web, 'index.html')); }
   catch { process.stderr.write(`The dashboard files were not found in ${web}. Build the web app first.\n`); process.exit(1); }
+  const noOpen = flag('--no-open') || !!process.env.SUBSET_USAGE_NO_OPEN;
+  const printLink = (link) => new Promise((resolvePrinted) => { process.stdout.write(`Open ${link}\n`, resolvePrinted); });
+  // The browser's program gets a private page that forwards to the link, as others can read its arguments.
+  // The link is printed when no browser is opened, and off the Mac always: a Linux browser in a sandbox
+  // (snap, flatpak) starts but cannot read the page, and on Windows no page is written.
+  const showDashboard = async (link) => {
+    const mac = process.platform === 'darwin';
+    if (noOpen || !mac) await printLink(link);
+    if (noOpen) return;
+    try {
+      const page = await writeOpeningPage(dataRoot, link, web);
+      const child = spawn(mac ? 'open' : 'xdg-open', [page], { stdio: 'ignore', detached: true });
+      child.unref();
+      await once(child, 'spawn');
+    } catch {
+      removeOpeningPages(dataRoot, link.split('#session=')[1]);
+      process.stderr.write(`Could not open a browser. Run ${commandName} serve --no-open in another terminal for a link.\n`);
+      if (mac) await printLink(link);
+    }
+  };
+  // The browser cookie jar is shared by every port of 127.0.0.1, so the name carries the port.
+  const session = createSession(() => `subset_usage_${port}`);
+  // The link never has the plain name over http: browsers may look for a `.localhost` name on [::1] first, where
+  // another user could listen on this port and read the code. With https, only DevFn's proxy has the certificate.
+  let address;
+  const openingUrl = () => `${address}/#session=${session.nonce()}`;
+  // Two servers must not write the same files: the data directory, and the profiles and preferences.
+  const details = { profilesFile, dataRoot, web };
+  let claim;
+  try {
+    await safeAbove(dataRoot);
+    for (const folder of [dataRoot, dirname(collectorShim)]) await ownFolder(folder);
+    await ownSignIns(resolve(dataRoot, 'codex-accounts'));
+    await removeForeignCollectors(dirname(collectorShim));
+    claim = await claimServe({ dataDirectory: dataRoot, directories: [dirname(profilesFile)], details, openUrl: openingUrl });
+  } catch (error) { process.stderr.write(`Could not start the dashboard: its data folder ${dataRoot} or ${dirname(profilesFile)} cannot be written (${error?.code ?? 'unknown'}).\n`); process.exit(1); }
+  if (claim.running) {
+    const { running } = claim;
+    // Only a dashboard's own link is ever opened, whatever answered on the socket.
+    const same = /^(?:http:\/\/127\.0\.0\.1:\d{1,5}|https:\/\/subset-usage\.localhost(?::\d{1,5})?)\/#session=[\w-]+$/.test(running.openUrl ?? '') && Object.keys(details).every((key) => running.details?.[key] === details[key]) && (requested === undefined || running.port === port);
+    const name = `Subset usage is already running${running.url ? ` at ${running.url}` : ''}${running.pid ? ` (PID ${running.pid})` : ''}`;
+    if (same) {
+      process.stdout.write(`${name}.\n`);
+      await showDashboard(running.openUrl);
+      process.exit(0);
+    }
+    const hint = running.openUrl ? ' It was started with other options.' : ` If it is not running, delete ${running.lockFile}.`;
+    process.stderr.write(`${name} and uses the same files. Stop it first, then start this one.${hint}\n`);
+    process.exit(1);
+  }
+  // The pages of a server that was killed, and at the end those of this one.
+  removeOpeningPages(dataRoot);
+  process.once('exit', () => removeOpeningPages(dataRoot));
+  await accounts.sweepSignIns().catch((error) => logFailure('removing abandoned sign-ins', error));
   await writeCollectorShim().catch(() => process.stderr.write('Could not write the collector shim; installed status lines may not collect.\n'));
   const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
   // Every accepted Host with the one Origin that belongs to it; filled once the port is known.
@@ -508,7 +562,7 @@ if (flag('--help') || flag('-h')) {
     if (!ownOrigin) { response.writeHead(403).end(); return; }
     const origin = request.headers.origin;
     if (origin && origin !== ownOrigin) { response.writeHead(403).end(); return; }
-    const path = new URL(request.url ?? '/', `http://${host}`).pathname;
+    const { pathname: path, searchParams } = new URL(request.url ?? '/', `http://${host}`);
     // API calls need the dashboard's own header, which a cross-site page cannot send without a
     // CORS preflight this server never approves; browsers that report the request site are checked too.
     if (path.startsWith('/api/') && (request.headers['x-subset-request'] !== '1' || ['cross-site', 'same-site'].includes(request.headers['sec-fetch-site']))) {
@@ -516,8 +570,20 @@ if (flag('--help') || flag('-h')) {
     }
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' http://127.0.0.1:* http://localhost:*");
+    // Another local page may frame only the embedded view, which has no controls and calls no API.
+    const embedded = (path === '/' || path === '/index.html') && searchParams.get('embedded') === '1';
+    response.setHeader('Content-Security-Policy', `default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'${embedded ? ' http://127.0.0.1:* http://localhost:*' : ''}`);
     try {
+      if (path === '/api/session' && request.method === 'POST') {
+        if (origin !== ownOrigin) { response.writeHead(403).end(); return; }
+        const nonce = (await readJson(request))?.nonce;
+        const opened = session.exchange(nonce);
+        if (!opened) { json(response, 401, { error: 'This link was already used.' }); return; }
+        removeOpeningPages(dataRoot, nonce);
+        response.setHeader('Set-Cookie', opened.cookie);
+        json(response, 200, { session: opened.key }); return;
+      }
+      if (path.startsWith('/api/') && !session.accepts(request.headers.cookie, request.headers['x-subset-session'])) { json(response, 401, { error: 'The dashboard has no session.' }); return; }
       if (path === '/api/status' && request.method === 'GET') {
         const current = await status();
         await recordHistory(current);
@@ -556,8 +622,7 @@ if (flag('--help') || flag('-h')) {
         if (path === '/api/profiles/claude-default' && request.method === 'POST') { json(response, 201, await accounts.ensureDefaultClaude({ force: true })); return; }
         if (path === '/api/preferences' && request.method === 'PUT') { json(response, 200, await accounts.setUsagePreferences(await readJson(request))); return; }
         if (path === '/api/history' && request.method === 'DELETE') {
-          historyQueue = historyQueue.then(() => rm(historyFile, { force: true })).catch(() => {});
-          await historyQueue;
+          await clearHistory();
           json(response, 200, { cleared: true }); return;
         }
         const resetMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/reset$/);
@@ -568,6 +633,8 @@ if (flag('--help') || flag('-h')) {
           if (!profile) throw new Error('Account was not found.');
           try { json(response, 200, { outcome: await consumeCodexResetCredit(profile, { idempotencyKey: body.idempotencyKey }) }); }
           catch { throw new Error('Codex could not use a reset.'); }
+          // The windows changed, also when the answer to the reset was lost.
+          finally { throttled.forget(codexKey(profile)); }
           return;
         }
         const collectorMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/collector$/);
@@ -599,12 +666,22 @@ if (flag('--help') || flag('-h')) {
       }
       if (request.method !== 'GET') { response.writeHead(405).end(); return; }
     } catch (error) {
-      json(response, 400, { error: publicErrors.has(error?.message) ? error.message : 'Could not update usage accounts. Check the connection configuration.' });
+      const known = publicErrors.has(error?.message);
+      // A known message without an underlying error is about the request; anything else failed here.
+      const fault = !known || !!error?.cause;
+      if (fault) logFailure(`${request.method} ${path}`, error);
+      json(response, fault ? 500 : 400, { error: known ? error.message : 'Could not update usage accounts. Check the connection configuration.' });
       return;
     }
     const target = resolve(web, `.${path === '/' ? '/index.html' : path}`);
     if (target !== web && !target.startsWith(web + sep)) { response.writeHead(404).end(); return; }
-    try { const body = await readFile(target); response.setHeader('Content-Type', mime[extname(target)] ?? 'application/octet-stream'); response.writeHead(200).end(body); }
+    try {
+      // The real paths decide, so that no link and no other spelling leads to a file of the data folder.
+      const [file, data, root] = await Promise.all([target, dataRoot, web].map((path) => realpath(path)));
+      const inside = (path, folder) => path.startsWith(folder + sep);
+      if (inside(file, data) && !(inside(file, root) && inside(root, data))) { response.writeHead(404).end(); return; }
+      const body = await readFile(file); response.setHeader('Content-Type', mime[extname(target)] ?? 'application/octet-stream'); response.writeHead(200).end(body);
+    }
     catch { response.writeHead(404).end(); }
   });
   // An explicit port must be free; the default moves to the next free port.
@@ -625,6 +702,7 @@ if (flag('--help') || flag('-h')) {
     origins.set(host, origin);
   }
   origins.set('subset-usage.localhost', 'https://subset-usage.localhost');
+  address = `http://127.0.0.1:${port}`;
   // DevFn may ask its one-time question or wait for its proxy, so stopping has to work from here on.
   const stop = new AbortController();
   const named = attachPlainName(port, stop.signal);
@@ -641,15 +719,16 @@ if (flag('--help') || flag('-h')) {
       process.exit(released.status === 'rejected' ? 1 : 0);
     });
   });
+  // A second `serve` gets an answer already while DevFn is asked.
+  await claim.ready(address, port).catch((error) => logFailure('recording the dashboard address', error));
   const { url, urls = [], reason } = await named;
   // The name on DevFn's own port, which a browser sends as part of Host and Origin.
   for (const { host, origin } of urls.map((item) => new URL(item))) origins.set(host, origin);
-  if (!stop.signal.aborted) process.stdout.write(`Subset usage listening on ${url}\n${reason ? `${reason}\n` : ''}Press Ctrl-C to stop.\n`);
-  if (!stop.signal.aborted && !flag('--no-open') && !process.env.SUBSET_USAGE_NO_OPEN) {
-    const [opener, openerArgs] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
-    const child = spawn(opener, openerArgs, { stdio: 'ignore', detached: true });
-    child.on('error', () => {});
-    child.unref();
+  if (url.startsWith('https:')) address = url;
+  if (!stop.signal.aborted) {
+    await claim.ready(url, port).catch((error) => logFailure('recording the dashboard address', error));
+    process.stdout.write(`Subset usage listening on ${url}\n${reason ? `${reason}\n` : ''}Press Ctrl-C to stop.\n`);
+    await showDashboard(openingUrl());
   }
 } else {
   process.stderr.write(usage);

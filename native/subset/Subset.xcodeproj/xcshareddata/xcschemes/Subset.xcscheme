@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "201925DB89B64758FD8623FA83EE6981"
+               BlueprintIdentifier = "FEB6705542C5E064FD01AEF8A8CA9A8D"
                BuildableName = "Subset.app"
                BlueprintName = "Subset"
                ReferencedContainer = "container:Subset.xcodeproj">
@@ -44,7 +44,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "201925DB89B64758FD8623FA83EE6981"
+            BlueprintIdentifier = "FEB6705542C5E064FD01AEF8A8CA9A8D"
             BuildableName = "Subset.app"
             BlueprintName = "Subset"
             ReferencedContainer = "container:Subset.xcodeproj">
@@ -77,7 +77,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "201925DB89B64758FD8623FA83EE6981"
+            BlueprintIdentifier = "FEB6705542C5E064FD01AEF8A8CA9A8D"
             BuildableName = "Subset.app"
             BlueprintName = "Subset"
             ReferencedContainer = "container:Subset.xcodeproj">
@@ -94,7 +94,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "201925DB89B64758FD8623FA83EE6981"
+            BlueprintIdentifier = "FEB6705542C5E064FD01AEF8A8CA9A8D"
             BuildableName = "Subset.app"
             BlueprintName = "Subset"
             ReferencedContainer = "container:Subset.xcodeproj">

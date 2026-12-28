@@ -38,8 +38,11 @@ struct SharedTranscriptStore {
         return state
     }
 
+    /// Partial transcripts stay in memory; only final text is written to disk.
     func save(state: SharedTranscriptState) {
-        guard let data = try? JSONEncoder().encode(state) else { return }
+        var persistedState = state
+        persistedState.partialText = ""
+        guard let data = try? JSONEncoder().encode(persistedState) else { return }
         defaults.set(data, forKey: stateKey)
     }
 }

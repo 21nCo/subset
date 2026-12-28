@@ -151,6 +151,11 @@ extension DiskWindowModel {
     }
 
     public var isCleaning: Bool { cleanupTask != nil }
+
+    /// Returns once no cleanup runs, at once when none does, so quitting can wait for one.
+    public func waitForCleanup() async {
+        while let task = cleanupTask { await task.value }
+    }
 }
 
 /// What a cleanup needs from this Mac, injected so tests use fixtures and a stub executable.

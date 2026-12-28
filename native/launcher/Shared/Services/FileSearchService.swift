@@ -1,10 +1,18 @@
 import Foundation
 
 final class FileSearchService: @unchecked Sendable {
+    private let spotlightTool: URL
+    private let timeout: Duration
     private let fileManager = FileManager.default
     private var lastQuery = ""
     private var lastFilter: SearchFilter = .all
     private var lastResults: [SearchResult] = []
+
+    /// `timeout` bounds one Spotlight search; a search that reaches it returns what it found so far.
+    init(spotlightTool: URL = URL(fileURLWithPath: "/usr/bin/mdfind"), timeout: Duration = .seconds(10)) {
+        self.spotlightTool = spotlightTool
+        self.timeout = timeout
+    }
 
     private var searchRoots: [URL] {
         [
@@ -55,6 +63,9 @@ final class FileSearchService: @unchecked Sendable {
             .prefix(limit)
             .map { $0 }
 
+        // A cancelled search stopped early; its partial results are not this query's answer.
+        guard !Task.isCancelled else { return [] }
+
         lastQuery = normalizedQuery
         lastFilter = filter
         lastResults = results
@@ -75,43 +86,74 @@ final class FileSearchService: @unchecked Sendable {
             predicates.append("kMDItemContentTypeTree == 'public.text'")
         }
 
+        // Filter while reading, then stop at the limit, so rejected hits do not crowd out valid matches.
+        var results: [SearchResult] = []
+        readPaths(arguments: ["-0", predicates.joined(separator: " && ")]) { path in
+            let url = URL(fileURLWithPath: path)
+            guard isSearchableFile(url) else { return true }
+            let result = SearchResult.file(url: url)
+            if filter == .images, !result.isImageFile { return true }
+            if filter == .text, !result.isTextFile { return true }
+            results.append(result)
+            return results.count < limit
+        }
+        return results
+    }
+
+    /// Runs the Spotlight tool and passes each NUL-separated path to `handle` as it arrives. Stops,
+    /// and ends the tool, when `handle` returns false, the current task is cancelled, or the timeout passes.
+    private func readPaths(arguments: [String], handle: (String) -> Bool) {
+        guard !Task.isCancelled else { return }
+
         let process = Process()
         let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
-        process.arguments = ["-0", predicates.joined(separator: " && ")]
+        process.executableURL = spotlightTool
+        process.arguments = arguments
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
 
+        let deadline = ContinuousClock.now + timeout
         do {
             try process.run()
         } catch {
-            return []
+            return
+        }
+        defer {
+            // The tool only reads, so it is killed outright: a stalled one may not act on a polite request.
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            try? pipe.fileHandleForReading.close()
         }
 
-        // Drain stdout before waiting: a broad query can fill the pipe buffer and block mdfind forever.
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard !data.isEmpty else { return [] }
+        let descriptor = pipe.fileHandleForReading.fileDescriptor
+        var chunk = [UInt8](repeating: 0, count: 65_536)
+        var path: [UInt8] = []
 
-        // Filter while consuming, then cap, so rejected hits do not crowd out valid matches.
-        let urls = data
-            .split(separator: 0)
-            .lazy
-            .map { Data($0) }
-            .compactMap { String(data: $0, encoding: .utf8) }
-            .map { URL(fileURLWithPath: $0) }
-            .filter(isSearchableFile)
-            .filter { url in
-                if filter == .images {
-                    return SearchResult.file(url: url).isImageFile
-                }
-                if filter == .text {
-                    return SearchResult.file(url: url).isTextFile
-                }
-                return true
+        // Never block in `read`: wait briefly for output, so a silent tool cannot delay a cancel or the timeout.
+        while !Task.isCancelled, ContinuousClock.now < deadline {
+            var event = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&event, 1, 50)
+            if ready == 0 || (ready < 0 && errno == EINTR) { continue }
+            guard ready > 0 else { return }
+
+            let count = chunk.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, $0.count) }
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else {
+                // End of output: the last path may lack its separator.
+                if !path.isEmpty, let last = String(bytes: path, encoding: .utf8) { _ = handle(last) }
+                return
             }
-            .prefix(limit)
-        return Array(urls.map(SearchResult.file(url:)))
+
+            for byte in chunk[..<count] {
+                guard byte == 0 else {
+                    path.append(byte)
+                    continue
+                }
+                guard !path.isEmpty else { continue }
+                if Task.isCancelled || ContinuousClock.now >= deadline { return }
+                if let next = String(bytes: path, encoding: .utf8), !handle(next) { return }
+                path.removeAll(keepingCapacity: true)
+            }
+        }
     }
 
     private func children(in directory: URL, limit: Int) -> [SearchResult] {

@@ -16,12 +16,18 @@ export type LinkFetchErrorCode =
   | 'blocked_port'
   | 'timeout'
   | 'too_many_redirects'
+  | 'insecure_redirect'
   | 'http_status'
   | 'too_large'
   | 'network'
   | 'unsupported_type';
 
-/** The error `fetchLinkDetails` and `fetchResource` reject with. */
+/**
+ * The error `fetchLinkDetails` and `fetchResource` reject with. `cause`, when present, is internal: it is the raw
+ * runtime error, can name resolved addresses and other host details, and has no stable shape. The `message` of a
+ * `network` error can repeat its text. Log both on the host if needed; never show them to a user, return them to a
+ * client or branch on them. Use `code`.
+ */
 export class LinkFetchError extends Error {
   readonly code: LinkFetchErrorCode;
   /** The HTTP status, for `http_status`. */
@@ -46,8 +52,7 @@ export type FetchFunction = (input: string, init: RequestInit) => Promise<Respon
 /**
  * Resolves a hostname to its IP addresses, for example with Node's `dns.lookup(hostname, { all: true })`.
  * This is a check before each request only: `fetch` resolves the name again when it connects, so it does not
- * stop DNS rebinding. A Node host that needs that pins the connection too, for example with an undici `Agent`
- * whose `connect.lookup` rejects any address for which `isBlockedAddress` is true, on every redirect hop.
+ * stop DNS rebinding. On Node, `@subset.dev/links/node` checks the address it connects to instead.
  */
 export type ResolveHost = (hostname: string) => readonly string[] | Promise<readonly string[]>;
 
@@ -55,10 +60,12 @@ export interface SafeFetchOptions {
   /** Defaults to the global `fetch`. */
   fetch?: FetchFunction;
   /**
-   * When given, every address it returns for a hostname is checked before that hostname is fetched. A check
-   * before the request only, not a defense against DNS rebinding: see `ResolveHost`.
+   * Required, so that fetching a hostname without an address check is the caller's explicit choice. Every address
+   * the function returns for a hostname is checked before that hostname is fetched: a check before the request only,
+   * not a defense against DNS rebinding (see `ResolveHost`). `false` skips the check: use it only where the runtime
+   * cannot reach a private network (a Worker), or where `fetch` checks the address it connects to.
    */
-  resolveHost?: ResolveHost;
+  resolveHost: ResolveHost | false;
   /**
    * Limit for the whole operation, redirects, resolution and body included, even when every step is ready at once.
    * Defaults to 5,000 ms; at most 2,147,483,647.
@@ -112,7 +119,7 @@ const BASE_KEYS = new Set(['version', 'url', 'icons', 'contentType']);
 
 interface Settings {
   fetch: FetchFunction;
-  resolveHost?: ResolveHost;
+  resolveHost: ResolveHost | false;
   timeoutMs: number;
   maxBytes: number;
   maxRedirects: number;
@@ -123,11 +130,11 @@ interface Settings {
 /**
  * Fetches an http(s) page and reads its link details. Every hop, including each redirect, is checked
  * against the blocked hostnames, addresses and ports before any request is made to it, and against the
- * addresses `resolveHost` returns when it is given. HTML is parsed with `parseLinkDetails`; another media
- * type yields the URL, content type and a title from the file name, without reading the body. Rejects with
+ * addresses `resolveHost` returns unless it is `false`. A redirect from https to http is refused. HTML is
+ * parsed with `parseLinkDetails`; another media type yields the URL, content type and a title from the file name, without reading the body. Rejects with
  * `LinkFetchError`, or with a `TypeError` or `RangeError` for invalid options.
  */
-export async function fetchLinkDetails(input: string | URL, options: FetchLinkDetailsOptions = {}): Promise<LinkDetailsV1> {
+export async function fetchLinkDetails(input: string | URL, options: FetchLinkDetailsOptions): Promise<LinkDetailsV1> {
   const settings = settle(options);
   const deadline = new Deadline(settings.timeoutMs);
   try {
@@ -161,7 +168,7 @@ export async function fetchLinkDetails(input: string | URL, options: FetchLinkDe
  * Rejects with `unsupported_type` when the media type matches no `accept` range and with `too_large` when
  * the body exceeds `maxBytes` (default 2,000,000).
  */
-export async function fetchResource(input: string | URL, options: FetchResourceOptions = {}): Promise<FetchedResource> {
+export async function fetchResource(input: string | URL, options: FetchResourceOptions): Promise<FetchedResource> {
   const settings = settle(options);
   const accept = mediaRanges(options.accept);
   const deadline = new Deadline(settings.timeoutMs);
@@ -225,7 +232,12 @@ async function open(input: string | URL, settings: Settings, accept: string, dea
       if (redirects >= settings.maxRedirects) {
         throw new LinkFetchError('too_many_redirects', `More than ${settings.maxRedirects} redirects`, { url: url.href });
       }
-      url = target(location, url);
+      const next = target(location, url);
+      // The URL, its query included, would be sent in cleartext, and the answer could be altered on the way.
+      if (url.protocol === 'https:' && next.protocol === 'http:') {
+        throw new LinkFetchError('insecure_redirect', 'The redirect leaves https for http', { url: url.href });
+      }
+      url = next;
       continue;
     }
     if (response.status < 200 || response.status > 299) {
@@ -257,20 +269,16 @@ function followedRedirect(response: Response, url: URL): boolean {
   return actual.href !== requested.href;
 }
 
-/** Parses a URL (relative to `base` for a redirect), removing any credentials so they are never sent. */
+/** Parses a URL (relative to `base` for a redirect). `parseHttpUrl` removes any credentials, so they are never sent. */
 function target(input: string | URL, base?: URL): URL {
-  let url: URL;
   try {
-    url = parseHttpUrl(input, base);
+    return parseHttpUrl(input, base);
   } catch (error) {
     throw new LinkFetchError('invalid_url', base ? 'The redirect target is not an http or https URL' : 'Expected an absolute http or https URL', {
       url: base?.href,
       cause: error
     });
   }
-  url.username = '';
-  url.password = '';
-  return url;
 }
 
 async function check(url: URL, settings: Settings, deadline: Deadline): Promise<void> {
@@ -484,7 +492,9 @@ function settle(options: SafeFetchOptions): Settings {
   if (typeof options !== 'object' || options === null) throw new TypeError('Expected an options object');
   const fetchFunction = options.fetch ?? globalFetch();
   if (typeof fetchFunction !== 'function') throw new TypeError('options.fetch must be a function');
-  if (options.resolveHost !== undefined && typeof options.resolveHost !== 'function') throw new TypeError('options.resolveHost must be a function');
+  if (options.resolveHost !== false && typeof options.resolveHost !== 'function') {
+    throw new TypeError('options.resolveHost must be a function, or false to fetch hostnames without checking their addresses');
+  }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   // setTimeout fires at once for a delay above 2^31 - 1 ms.
   if (typeof timeoutMs !== 'number' || !(timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS)) {

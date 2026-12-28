@@ -381,6 +381,15 @@ function swiftPackageArgs(manifest, appId) {
   return usesPackages ? ['-onlyUsePackageVersionsFromResolvedFile'] : [];
 }
 
+// A Mac Catalyst app is built for the Catalyst variant of macOS.
+export function macDestination(project) {
+  return /\bSUPPORTS_MACCATALYST = YES;/.test(project) ? 'generic/platform=macOS,variant=Mac Catalyst' : 'generic/platform=macOS';
+}
+
+function appDestination(manifest, appId) {
+  return macDestination(readFileSync(path.join(repoRoot, 'native', appId, manifest.project, 'project.pbxproj'), 'utf8'));
+}
+
 // Reads the version from the project. Only used where the project is built anyway: it can evaluate Swift package
 // manifests.
 function projectVersion(options, manifest) {
@@ -388,7 +397,7 @@ function projectVersion(options, manifest) {
   const settings = JSON.parse(
     run(
       'xcodebuild',
-      ['-showBuildSettings', '-json', '-project', project, '-scheme', manifest.scheme, '-configuration', 'Release', '-destination', 'generic/platform=macOS', ...swiftPackageArgs(manifest, options.appId)],
+      ['-showBuildSettings', '-json', '-project', project, '-scheme', manifest.scheme, '-configuration', 'Release', '-destination', appDestination(manifest, options.appId), ...swiftPackageArgs(manifest, options.appId)],
       { capture: true }
     )
   );
@@ -414,7 +423,7 @@ function archiveApp({ appId, manifest, team, version }, prerelease, workDir) {
     '-project', path.join(repoRoot, 'native', appId, manifest.project),
     '-scheme', manifest.scheme,
     '-configuration', 'Release',
-    '-destination', 'generic/platform=macOS',
+    '-destination', appDestination(manifest, appId),
     '-archivePath', archivePath,
     '-derivedDataPath', path.join(workDir, 'DerivedData'),
     ...swiftPackageArgs(manifest, appId),

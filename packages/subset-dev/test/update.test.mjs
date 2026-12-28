@@ -19,11 +19,12 @@ import { receiptFile } from '../src/macos/apps.mjs';
 import { moveToTrash, prepareTrash, removeLeftCopies, renameIntoTrash, trashFolder, trashName } from '../src/macos/trash.mjs';
 import { LockError, lockApp, lockKey, locksFolder } from '../src/macos/lock.mjs';
 import { decideUpdate, recoverApps, swapApp, UPDATE_TOOLS } from '../src/macos/update.mjs';
-import { makeApp, writeReceipt } from './helpers.mjs';
-import { appFiles, attachedImages, makeImage, stubTools, stubToolsSkip } from './install-stubs.mjs';
+import { makeApp as makeUnsignedApp, writeReceipt } from './helpers.mjs';
+import { appFiles, attachedImages, makeImage, stubTools, stubToolsSkip, SUBSET_SIGNATURE } from './install-stubs.mjs';
 
 const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
 const preload = new URL('./install-preload.mjs', import.meta.url).href;
+const testOverrides = new URL('./test-overrides.mjs', import.meta.url).href;
 const template = JSON.parse(readFileSync(new URL('../../catalog/feed/fixtures/catalog-valid-live-and-beta.json', import.meta.url), 'utf8'));
 const LIVE_URL = template.apps[0].channels.live.url;
 const BETA_URL = template.apps[0].channels.beta.url;
@@ -36,6 +37,16 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const skip = stubToolsSkip;
 const BUNDLE_ID = 'dev.subset.breaks';
+
+// An installed app with a stand-in signature (install-stubs.mjs): the Subset team's, unless `signature` says otherwise.
+function makeApp(dir, appName, { signature = SUBSET_SIGNATURE, ...options }) {
+  const bundle = makeUnsignedApp(dir, appName, options);
+  if (signature) {
+    mkdirSync(path.join(bundle, 'Contents', '_CodeSignature'), { recursive: true });
+    writeFileSync(path.join(bundle, 'Contents', '_CodeSignature', 'stub.json'), JSON.stringify(signature));
+  }
+  return bundle;
+}
 
 let count = 0;
 // A case folder: a home, stand-ins for /Applications and ~/Applications, a Trash, a temporary folder and a stub log.
@@ -72,8 +83,8 @@ function feed(c, { live, beta }) {
 const breaksImage = (options) => makeImage({ ...appFiles('Breaks.app', options), Applications: 'link' });
 
 // The installed Breaks in the /Applications stand-in, with a file marking this copy, and its receipt when `channel`.
-function installed(c, { version = '0.1.0', build = '1', channel, dir = c.system } = {}) {
-  const bundle = makeApp(dir, 'Breaks', { bundleId: BUNDLE_ID, version, build });
+function installed(c, { version = '0.1.0', build = '1', channel, dir = c.system, signature } = {}) {
+  const bundle = makeApp(dir, 'Breaks', { bundleId: BUNDLE_ID, version, build, signature });
   writeFileSync(path.join(bundle, 'Contents', 'old-copy'), version);
   if (channel) {
     writeReceipt(c.home, BUNDLE_ID, {
@@ -214,7 +225,8 @@ test('updates to a newer live version: the old copy goes to the Trash and the re
   assert.deepEqual(receipt(c), { schema: 'subset.receipt@1', channel: 'live', version: '0.1.1', sha256: sha256(image), installedAt: '2026-11-14T12:00:00Z', path: '/Applications/Breaks.app' });
   // Running is checked before the download and again once the new copy is verified; a named app gives no npm hint.
   const log = steps(c).map((entry) => entry.step);
-  assert.deepEqual([log[0], log.at(-3)], ['ps', 'ps']);
+  // The signature is checked again after the download, then ps says whether the app runs.
+  assert.deepEqual([log[0], log.at(-4), log.at(-3)], ['ps', 'codesign-installed', 'ps']);
   assert.equal(log.indexOf('sw_vers') < log.lastIndexOf('ps'), true);
   assert.deepEqual(fetch.calls, [LIVE_URL]);
 });
@@ -334,6 +346,91 @@ test('a running app is not replaced without --quit: exit 1 naming it, before any
   }
 });
 
+test('an app started while its signature is checked again is not replaced, and with --quit is quit first', { skip }, async () => {
+  for (const quit of [false, true]) {
+    const c = setup();
+    const image = breaksImage({ version: '0.1.1' });
+    feed(c, { live: { version: '0.1.1', image } });
+    const old = installed(c, { channel: 'live' });
+    const app = await fakeApp(c);
+    try {
+      // Not listed by ps until the installed app's signature is checked with the new copy staged.
+      const pending = path.join(c.base, 'started.json');
+      renameSync(app.env.STUB_PS_FILE, pending);
+      writeFileSync(app.env.STUB_PS_FILE, '[]');
+      const result = await update(c, ['breaks', ...(quit ? ['--quit'] : [])], { fetch: fakeFetch({ [LIVE_URL]: image }), extraEnv: { ...app.env, STUB_PS_START: pending } });
+      assert.equal(existsSync(pending), false, 'the app was started during the check');
+      if (quit) {
+        assert.equal(result.code, 0, result.stderr);
+        assert.equal(await app.exited, 'SIGTERM');
+        assertUpdated(c, '0.1.1', '0.1.0');
+      } else {
+        assert.equal(result.code, 1);
+        assert.match(result.stderr, new RegExp(`Breaks is running \\(pid ${app.child.pid}\\); quit it`));
+        assertOldUntouched(c, old);
+      }
+    } finally {
+      app.child.kill('SIGKILL');
+    }
+  }
+});
+
+test('an app away while its signature would be checked again, and back changed, is not quit or replaced', { skip }, async () => {
+  for (const runs of [false, true]) {
+    const c = setup();
+    const image = breaksImage({ version: '0.1.1' });
+    feed(c, { live: { version: '0.1.1', image } });
+    const old = installed(c, { channel: 'live' });
+    const app = runs ? await fakeApp(c) : undefined;
+    try {
+      // Moved aside as the new copy's last check runs, and put back, changed, as the processes are listed.
+      const aside = path.join(c.base, 'aside.app');
+      const changed = path.join(c.base, 'changed.json');
+      writeFileSync(changed, JSON.stringify({ ...SUBSET_SIGNATURE, team: 'ABCDE12345' }));
+      const wrap = (name, tool, line) => {
+        const file = path.join(c.base, name);
+        writeFileSync(file, `#!/bin/sh\n${line}\nexec '${tool}' "$@"\n`);
+        chmodSync(file, 0o755);
+        return file;
+      };
+      const swVers = wrap('sw_vers', tools.swVers, `mv '${c.app}' '${aside}'`);
+      const ps = wrap('ps', tools.ps, `if [ -d '${aside}' ]; then mv '${aside}' '${c.app}' && cp '${changed}' '${c.app}/Contents/_CodeSignature/stub.json'; fi`);
+      const result = await update(c, ['breaks', '--quit'], { fetch: fakeFetch({ [LIVE_URL]: image }), extraEnv: app?.env ?? {}, tools: { ...tools, swVers, ps } });
+      assert.equal(readFileSync(path.join(c.app, 'Contents', '_CodeSignature', 'stub.json'), 'utf8'), readFileSync(changed, 'utf8'), 'the changed app is still in place');
+      assert.equal(result.code, 1);
+      assert.match(result.stderr, runs ? /was replaced since it was checked/ : /the install step failed: .*was changed or removed while it was being updated/);
+      assert.doesNotMatch(result.stderr, /Quitting/);
+      assertOldUntouched(c, old);
+      if (runs) assert.equal(app.child.exitCode ?? app.child.signalCode, null, 'still running');
+    } finally {
+      app?.child.kill('SIGKILL');
+    }
+  }
+});
+
+test('an app changed in place during the download is not quit or replaced', { skip }, async () => {
+  const c = setup();
+  const image = breaksImage({ version: '0.1.1' });
+  feed(c, { live: { version: '0.1.1', image } });
+  const old = installed(c, { channel: 'live' });
+  const app = await fakeApp(c);
+  try {
+    const served = fakeFetch({ [LIVE_URL]: image });
+    const fetch = async (url) => {
+      writeFileSync(path.join(c.app, 'Contents', '_CodeSignature', 'stub.json'), JSON.stringify({ ...SUBSET_SIGNATURE, team: 'ABCDE12345' }));
+      return served(url);
+    };
+    const result = await update(c, ['breaks', '--quit'], { fetch, extraEnv: app.env });
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /the team check failed/);
+    assert.doesNotMatch(result.stderr, /Quitting/);
+    assert.equal(app.child.exitCode ?? app.child.signalCode, null, 'still running');
+    assertOldUntouched(c, old);
+  } finally {
+    app.child.kill('SIGKILL');
+  }
+});
+
 test('--quit quits a running app with SIGTERM, updates it and reopens it with open -b', { skip }, async () => {
   const c = setup();
   const image = breaksImage({ version: '0.1.1' });
@@ -428,7 +525,7 @@ test('the real subset update with no apps says when a newer subset.dev is on npm
   writeFileSync(c.feedFile, JSON.stringify(template));
   const stub = `globalThis.fetch = async (url) => String(url) === ${JSON.stringify(NPM_LATEST_URL)} ? new Response('{"version":"99.0.0"}') : new Response('', { status: 404 });`;
   const env = { ...process.env, ...c.env, HOME: c.home, XDG_CACHE_HOME: path.join(c.home, '.cache') };
-  const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(stub)}`, cli, 'update'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--import', testOverrides, '--import', `data:text/javascript,${encodeURIComponent(stub)}`, cli, 'update'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -583,6 +680,88 @@ test('uninstall refuses a running app without --quit, and quits it with --quit',
   }
 });
 
+// A feed can name any app's name and bundle ID, so what is quit or moved must be signed as that app by the Subset team.
+const notOurs = [
+  ['an app of another team', { valid: true, team: 'ABCDE12345', notarized: true }, /the team check failed: .*Breaks\.app is not signed as dev\.subset\.breaks with the Developer ID of the Subset team SAZVPX4CAA/],
+  ['another app of the Subset team', { ...SUBSET_SIGNATURE, identifier: 'dev.subset.timer' }, /the team check failed: .*Breaks\.app is not signed as dev\.subset\.breaks/],
+  ['an ad-hoc signed app', { valid: true, team: null }, /the team check failed/],
+  ['an app changed since it was signed', { ...SUBSET_SIGNATURE, valid: false }, /the signature check failed: the code signature of .*Breaks\.app is not valid/],
+  ['an unsigned app', null, /the signature check failed: the code signature of .*Breaks\.app is not valid/]
+];
+for (const [name, signature, message] of notOurs) {
+  test(`uninstall --quit and update --quit neither quit nor move ${name}`, { skip }, async () => {
+    const c = setup();
+    const image = breaksImage({ version: '0.1.1' });
+    feed(c, { live: { version: '0.1.1', image } });
+    const old = installed(c, { channel: 'live', signature });
+    // A copy that is ours stays too: every copy is checked before any is quit or moved.
+    const ours = installed(c, { dir: c.user });
+    const app = await fakeApp(c);
+    try {
+      const removed = await uninstall(c, ['breaks', '--quit'], { extraEnv: app.env });
+      assert.equal(removed.code, 1);
+      assert.equal(removed.stdout, '');
+      assert.match(removed.stderr, /^subset: Breaks was not uninstalled: /);
+      assert.match(removed.stderr, message);
+      assertOldUntouched(c, old);
+      assert.equal(lstatSync(ours.bundle).ino, ours.ino);
+      rmSync(ours.bundle, { recursive: true });
+
+      const fetch = fakeFetch({ [LIVE_URL]: image });
+      const updated = await update(c, ['breaks', '--quit'], { fetch, extraEnv: app.env });
+      assert.equal(updated.code, 1);
+      assert.match(updated.stderr, /^subset: Breaks in \/Applications was not updated to 0\.1\.1: /);
+      assert.match(updated.stderr, message);
+      assert.deepEqual(fetch.calls, [], 'refused before the download');
+      assertOldUntouched(c, old);
+      assert.deepEqual([app.child.exitCode, app.child.signalCode], [null, null], 'still running');
+    } finally {
+      app.child.kill('SIGKILL');
+    }
+  });
+}
+
+test('uninstall refuses when codesign cannot be started', { skip }, async () => {
+  const c = setup();
+  feed(c, { live: { version: '0.1.0', image: breaksImage() } });
+  const old = installed(c, { channel: 'live' });
+  const result = await uninstall(c, ['breaks'], { tools: { ...tools, codesign: path.join(c.base, 'no-codesign') } });
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /the signature check failed: codesign could not check .*Breaks\.app \(ENOENT\)/);
+  assertOldUntouched(c, old);
+});
+
+test('an invalid or older feed: uninstall and update use the cached one with a one-line warning, install refuses', { skip }, async () => {
+  const later = NOW + 600_000;
+  const added = structuredClone(template);
+  added.apps[0].channels.live.size = 1;
+  const older = { ...structuredClone(template), generatedAt: '2026-11-11T23:59:59Z' };
+  for (const [document, reason] of [[added, /is not a valid subset\.catalog@1 feed/], [older, /is older than the cached copy/]]) {
+    const c = setup();
+    const image = breaksImage({ version: '0.1.1' });
+    feed(c, { live: { version: '0.1.1', image } });
+    installed(c, { channel: 'live' });
+    const list = await run(runList, c, [], { plutil: tools?.plutil });
+    assert.equal(list.code, 0, list.stderr);
+    writeFileSync(c.feedFile, JSON.stringify(document));
+
+    const refused = await run(runInstall, c, ['timer', '--beta'], { now: later });
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /^subset: the catalog at /);
+    assert.match(refused.stderr, reason);
+    assert.match(refused.stderr, /so it is not used/);
+
+    const updated = await update(c, ['breaks'], { fetch: fakeFetch({ [LIVE_URL]: image }), now: later });
+    assert.equal(updated.code, 0, updated.stderr);
+    assert.match(updated.stderr.split('\n')[0], /^subset: the catalog at .*; using the copy cached 10 minutes ago\.$/);
+    assert.equal(plistVersion(c.app), '0.1.1');
+    const removed = await uninstall(c, ['breaks'], { now: later });
+    assert.equal(removed.code, 0, removed.stderr);
+    assert.match(removed.stderr, /^subset: the catalog at .*; using the copy cached 10 minutes ago\.\n$/);
+    assert.deepEqual(readdirSync(c.system), []);
+  }
+});
+
 // Runs the real command in its own process with the stand-in tools (install-preload.mjs); the fetch serves $FAKE_IMAGE.
 function spawnCommand(c, image, args, extraEnv = {}, { group = false } = {}) {
   const imageFile = path.join(c.base, `image-${Math.random().toString(16).slice(2)}.dmg`);
@@ -597,9 +776,9 @@ function spawnCommand(c, image, args, extraEnv = {}, { group = false } = {}) {
   return new Promise((resolve) => child.on('close', (status, signal) => resolve({ status, signal, stdout, stderr })));
 }
 
-// Every point where a signal can arrive before the swap: the running check, the download, each tool of the install, and
+// Every point where a signal can arrive before the swap: the running check, the installed copy's signature, the download, each tool of the install, and
 // the running check after verification (the last ps).
-const boundaries = ['ps', 'download', 'hdiutil-attach', 'ditto', 'find-chflags', 'find-chmod', 'codesign-verify', 'codesign-display', 'spctl', 'plutil', 'sw_vers'];
+const boundaries = ['ps', 'codesign-installed', 'download', 'hdiutil-attach', 'ditto', 'find-chflags', 'find-chmod', 'codesign-verify', 'spctl', 'plutil', 'sw_vers'];
 for (const boundary of boundaries) {
   test(`SIGTERM at ${boundary} leaves the old app in place, untouched`, { skip }, async () => {
     const c = setup();

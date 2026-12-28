@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "EFDD836A0E9A4DA9D7F91849"
+               BlueprintIdentifier = "645F62187604073592B54918601ADECD"
                BuildableName = "ClipboardiOS.app"
                BlueprintName = "ClipboardiOS"
                ReferencedContainer = "container:Clipboard.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "EFDD836A0E9A4DA9D7F91849"
+            BlueprintIdentifier = "645F62187604073592B54918601ADECD"
             BuildableName = "ClipboardiOS.app"
             BlueprintName = "ClipboardiOS"
             ReferencedContainer = "container:Clipboard.xcodeproj">
@@ -53,7 +53,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "EFDD836A0E9A4DA9D7F91849"
+            BlueprintIdentifier = "645F62187604073592B54918601ADECD"
             BuildableName = "ClipboardiOS.app"
             BlueprintName = "ClipboardiOS"
             ReferencedContainer = "container:Clipboard.xcodeproj">
@@ -70,7 +70,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "EFDD836A0E9A4DA9D7F91849"
+            BlueprintIdentifier = "645F62187604073592B54918601ADECD"
             BuildableName = "ClipboardiOS.app"
             BlueprintName = "ClipboardiOS"
             ReferencedContainer = "container:Clipboard.xcodeproj">

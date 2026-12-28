@@ -25,7 +25,18 @@ final class GlobalHotkeyMonitor {
         self.onPress = onPress
         self.onRelease = onRelease
         self.onCancel = onCancel
+        installMonitors()
+    }
 
+    /// Installs the event monitors again without ending a held key. macOS delivers key events only to a monitor
+    /// of a trusted app, so the ones installed at launch are replaced once Accessibility is granted.
+    func reinstallMonitors() {
+        guard onPress != nil else { return }
+        removeMonitors()
+        installMonitors()
+    }
+
+    private func installMonitors() {
         // keyDown is observed only to detect Esc while fn is held; key contents are not stored.
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
             Task { @MainActor [weak self] in
@@ -39,7 +50,7 @@ final class GlobalHotkeyMonitor {
         }
     }
 
-    func stop() {
+    private func removeMonitors() {
         if let globalMonitor {
             NSEvent.removeMonitor(globalMonitor)
         }
@@ -48,6 +59,10 @@ final class GlobalHotkeyMonitor {
         }
         globalMonitor = nil
         localMonitor = nil
+    }
+
+    func stop() {
+        removeMonitors()
         onPress = nil
         onRelease = nil
         onCancel = nil

@@ -138,7 +138,7 @@ final class BreakEngine: ObservableObject {
         } else if command == "focus:on", settings.smartPause.focusMode {
             perform { $0.pause(reason: .focus, now: $1) }
         } else if command == "focus:off", snapshot.phase == .paused, snapshot.pauseReason == .focus {
-            resume()
+            perform { $0.resume(now: $1) }
         } else if command.hasPrefix("planned:"), let id = UUID(uuidString: String(command.dropFirst("planned:".count))) {
             // The monitor started this break at its scheduled time; join it for the time that is left.
             perform { $0.startPlannedBreak(id: id, now: $1) }
@@ -174,8 +174,9 @@ final class BreakEngine: ObservableObject {
         perform { $0.pause(now: $1) }
     }
 
+    /// The user's own resume: the header button, ⇧⌘P, and the resume App Intent.
     func resume() {
-        perform { $0.resume(now: $1) }
+        perform { $0.resumeByUser(now: $1) }
     }
 
     func resetToday() {

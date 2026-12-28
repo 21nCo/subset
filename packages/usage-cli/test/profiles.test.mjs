@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readSnapshotProfile } from '@subset.dev/usage-core/snapshots';
@@ -128,8 +128,12 @@ test('validates provider additions as configuration only, without accepting cred
   await assert.rejects(accounts.addProvider({ provider: 'claude-code', label: 'Claude', credentialEnv: 'TOKEN' }), /Invalid usage account configuration/);
   await assert.rejects(accounts.addProvider({ provider: 'codex-chatgpt', label: 'Codex' }), /Unsupported usage provider/);
   await assert.rejects(accounts.addProvider({ provider: 'claude-code', label: 'x'.repeat(81) }), /Enter an account name/);
+  // The variable's value goes to the provider, so another service's variable is refused.
+  for (const input of [{ ...cursor, credentialEnv: 'GITHUB_TOKEN' }, { provider: 'factory-droid', credentialEnv: 'GITHUB_TOKEN' }, { provider: 'amp', credentialEnv: 'CURSOR_KEY' }, { provider: 'devin', credentialEnv: 'AMP_KEY' }]) {
+    await assert.rejects(accounts.addProvider(input), /Use a variable name that includes the provider's name/);
+  }
   assert.deepEqual(await accounts.list(), []);
-  await accounts.addProvider({ ...cursor, credentialEnv: `_${'a'.repeat(127)}`, cursorUserId: `user_${'b'.repeat(251)}` });
+  await accounts.addProvider({ ...cursor, credentialEnv: `CURSOR_${'a'.repeat(121)}`, cursorUserId: `user_${'b'.repeat(251)}` });
 });
 
 test('enforces one serialized 20-account cap across all providers', async (t) => {
@@ -411,6 +415,47 @@ test('installing without a previous status line removes the key on uninstall and
   const brokenProfile = await accounts.addProvider({ provider: 'claude-code', label: 'Broken', claudeConfigDir: broken });
   await assert.rejects(accounts.installCollector(brokenProfile.id, 'c'), /not valid JSON/);
   assert.equal(await readFile(join(broken, 'settings.json'), 'utf8'), '{ not json');
+});
+
+test('a collector install that cannot change the settings leaves the earlier record as it was', async (t) => {
+  const { accounts, options, root } = await fixture(t);
+  const configDir = join(root, 'claude');
+  await mkdir(configDir);
+  const settingsFile = join(configDir, 'settings.json');
+  await writeFile(settingsFile, JSON.stringify({ statusLine: { type: 'command', command: 'first-line' } }));
+  await writeFile(`${settingsFile}.subset-backup`, '{}');
+  const added = await accounts.addProvider({ provider: 'claude-code', label: 'Work', claudeConfigDir: configDir });
+  const recordFile = join(options.snapshotRoot, `${added.id}.statusline.json`);
+  // New files cannot be created in the settings directory, so the settings cannot be replaced.
+  if (process.getuid?.() !== 0) {
+    await chmod(configDir, 0o500);
+    try { await assert.rejects(accounts.installCollector(added.id, 'collect --account x'), { code: 'EACCES' }); }
+    finally { await chmod(configDir, 0o700); }
+    await assert.rejects(stat(recordFile), { code: 'ENOENT' });
+  }
+  await accounts.installCollector(added.id, 'collect --account x');
+  assert.equal((await stat(recordFile)).mode & 0o077, 0);
+  const recorded = JSON.parse(await readFile(recordFile, 'utf8'));
+  if (process.getuid?.() !== 0) {
+    await writeFile(settingsFile, JSON.stringify({ statusLine: { type: 'command', command: 'second-line' } }));
+    await chmod(configDir, 0o500);
+    try { await assert.rejects(accounts.installCollector(added.id, 'collect --account x'), { code: 'EACCES' }); }
+    finally { await chmod(configDir, 0o700); }
+    assert.deepEqual(JSON.parse(await readFile(recordFile, 'utf8')), recorded);
+  }
+});
+
+test('unreadable preferences are kept aside, and local sign-ins stay off until chosen again', async (t) => {
+  const { accounts, options, root } = await fixture(t);
+  const preferencesFile = join(options.profilesFile, '..', 'usage-preferences.json');
+  await mkdir(join(root, 'config'));
+  await writeFile(preferencesFile, '{"localCredentials":true,');
+  assert.deepEqual(await accounts.usagePreferences(), { localCredentials: false, localCredentialsChosen: false });
+  await accounts.setUsagePreferences({ localCredentials: false });
+  const kept = (await readdir(join(root, 'config'))).filter((name) => name.startsWith('usage-preferences.json.unreadable-'));
+  assert.equal(kept.length, 1);
+  assert.equal(await readFile(join(root, 'config', kept[0]), 'utf8'), '{"localCredentials":true,');
+  assert.deepEqual(await accounts.usagePreferences(), { localCredentials: false, localCredentialsChosen: true });
 });
 
 test('records the outcome of each collector run for installed collectors', async (t) => {

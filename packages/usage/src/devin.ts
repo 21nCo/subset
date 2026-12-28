@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { isEmail, type UsageAccount, type UsageWindow } from './index.js';
+import { credentialEnvAllowed, isEmail, type UsageAccount, type UsageWindow } from './index.js';
 import { fetchJson, readSmallFile } from './local-auth.js';
 
 /**
@@ -76,6 +76,7 @@ export async function readDevinProfile(profile: DevinProfile, options: {
   const fail = (code: string, message: string, state: UsageAccount['state'] = 'unavailable'): UsageAccount => ({
     id: profile.id, label: profile.label, provider: 'devin', source: 'Devin seat status', plan: null, observedAt: null, state, windows: [], resetCredits: null, errors: [{ code, message }],
   });
+  if (profile.credentialEnv && !credentialEnvAllowed('devin', profile.credentialEnv)) return fail('devin_refused_variable', 'The API key variable name must include DEVIN, such as DEVIN_WORK_API_KEY. Remove this account and add it again with such a name.', 'unauthorized');
   const env = options.env ?? process.env;
   let apiKey = profile.credentialEnv && Object.hasOwn(env, profile.credentialEnv) ? env[profile.credentialEnv] ?? null : null;
   let server = DEFAULT_SERVER;

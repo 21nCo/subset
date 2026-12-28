@@ -3,9 +3,9 @@ import Darwin
 import Foundation
 
 /// Asks the local Docker-compatible CLI, under its current context, for the running containers and their usage
-/// inside the VM. Only a CLI at one of the fixed candidate paths is run, never one found through `PATH`, and only
-/// with a context whose endpoint is a socket on this Mac: remote contexts are not supported, and System makes no
-/// network connection of its own.
+/// inside the VM. Only a CLI at one of the fixed candidate paths that Docker or OrbStack signed is run, never one found
+/// through `PATH`, and only with a context whose endpoint is a socket on this Mac: remote contexts are not supported,
+/// and System makes no network connection of its own.
 public struct DockerCLI: Sendable {
     public static let timeout: Duration = .seconds(5)
     public static let listingArguments = ["ps", "--format", "{{json .}}"]
@@ -19,29 +19,60 @@ public struct DockerCLI: Sendable {
          "/Applications/Docker.app/Contents/Resources/bin/docker"]
     }
 
+    /// The Team IDs whose Developer ID signature a CLI must carry: Docker's and OrbStack's. Most candidate paths are
+    /// writable by the user's own processes.
+    public static let trustedTeams = ["9BNSXJN65R", "HUAQ24HBR6"]
+
     public let home: String
     public let candidates: [String]
     public let runner: any CommandRunning
     public let timeout: Duration
     /// The endpoint of no context or `default`: `defaultHost`, or another socket in tests.
     public let defaultHost: String
+    /// Who signed the file at a path: read from its signature, or given in tests.
+    let signer: @Sendable (String) -> ExecutableSigner
 
     public init(home: String = NSHomeDirectory(), candidates: [String]? = nil,
-                runner: any CommandRunning = ProcessCommandRunner(), timeout: Duration = DockerCLI.timeout,
-                defaultHost: String = DockerCLI.defaultHost) {
+                runner: any CommandRunning = ProcessGroupRunner(grace: .seconds(1)), timeout: Duration = DockerCLI.timeout,
+                defaultHost: String = DockerCLI.defaultHost,
+                signer: @escaping @Sendable (String) -> ExecutableSigner = {
+                    SecCodeSignatureReader.signer(ofExecutable: $0, teams: DockerCLI.trustedTeams)
+                }) {
         self.home = home
         self.candidates = candidates ?? Self.candidatePaths(home: home)
         self.runner = runner
         self.timeout = timeout
         self.defaultHost = defaultHost
+        self.signer = signer
     }
 
-    /// The first candidate that is an executable regular file.
-    public func executable() -> String? {
-        candidates.first { path in
+    /// A CLI that may run: the candidate path, and the file it leads to, which is the one checked and run, so a link
+    /// repointed after the check runs nothing else.
+    struct Program: Equatable {
+        let path: String
+        let file: String
+    }
+
+    /// The first candidate that is an executable regular file with a trusted signature, and those before it that were
+    /// skipped for theirs.
+    func find() -> (program: Program?, skipped: [SkippedDockerCLI]) {
+        var skipped: [SkippedDockerCLI] = []
+        for path in candidates {
             var info = stat()
-            return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && access(path, X_OK) == 0
+            guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, access(path, X_OK) == 0,
+                  let real = realpath(path, nil) else { continue }
+            let file = String(cString: real)
+            free(real)
+            let signer = self.signer(file)
+            if signer == .trusted { return (Program(path: path, file: file), skipped) }
+            skipped.append(SkippedDockerCLI(path: path, signer: signer))
         }
+        return (nil, skipped)
+    }
+
+    /// The first candidate that is an executable regular file with a trusted signature.
+    public func executable() -> String? {
+        find().program?.path
     }
 
     /// Runs `docker ps`, then `docker stats`, each with `timeout` and pinned to the real path of the current
@@ -49,12 +80,14 @@ public struct DockerCLI: Sendable {
     /// daemon is not running; one that belongs to no recognized runtime is not asked. Any failure gives a report
     /// without a breakdown and with the reason. A cancelled task starts no further command and stops the one running.
     public func report(at date: Date = Date()) async -> ContainerReport {
-        let cli: String, context: DockerContext, endpoint: String
-        switch target() {
-        case let .unavailable(executable, found, reason):
-            return ContainerReport(observedAt: date, executable: executable, context: found, outcome: .unavailable(reason))
-        case let .ready(executable, found, socket):
-            (cli, context, endpoint) = (executable, found, socket)
+        let cli: Program, context: DockerContext, endpoint: String
+        let found = find()
+        switch target(found) {
+        case let .unavailable(executable, context, reason):
+            return ContainerReport(observedAt: date, executable: executable, context: context,
+                                   outcome: .unavailable(reason), skipped: found.skipped)
+        case let .ready(program, current, socket):
+            (cli, context, endpoint) = (program, current, socket)
         }
         let outcome: ContainerOutcome
         switch await run(cli, Self.listingArguments, host: endpoint) {
@@ -74,19 +107,26 @@ public struct DockerCLI: Sendable {
                 }
             }
         }
-        return ContainerReport(observedAt: date, executable: cli, context: context, outcome: outcome)
+        return ContainerReport(observedAt: date, executable: cli.path, context: context, outcome: outcome,
+                               skipped: found.skipped)
     }
 
     /// Where a command would run: the CLI, the current context, and the real path of its socket, or why it would not.
     enum Target {
-        case ready(executable: String, context: DockerContext, endpoint: String)
+        case ready(cli: Program, context: DockerContext, endpoint: String)
         case unavailable(executable: String?, context: DockerContext?, reason: ContainerUnavailable)
     }
 
     /// Finds the CLI and reads the current context. An endpoint whose socket does not exist means the daemon is not
     /// running; one that belongs to no recognized runtime is not asked.
-    func target() -> Target {
-        guard let cli = executable() else { return .unavailable(executable: nil, context: nil, reason: .cliNotFound) }
+    func target() -> Target { target(find()) }
+
+    private func target(_ found: (program: Program?, skipped: [SkippedDockerCLI])) -> Target {
+        guard let program = found.program else {
+            return .unavailable(executable: nil, context: nil,
+                                reason: found.skipped.isEmpty ? .cliNotFound : .cliNotTrusted(found.skipped))
+        }
+        let cli = program.path
         let context: DockerContext
         switch DockerContextReader(home: home, defaultHost: defaultHost).current() {
         case let .success(found): context = found
@@ -100,14 +140,14 @@ public struct DockerCLI: Sendable {
             return .unavailable(executable: cli, context: context,
                                 reason: .contextNotRecognized(name: context.name, host: context.host))
         }
-        return .ready(executable: cli, context: context, endpoint: endpoint)
+        return .ready(cli: program, context: context, endpoint: endpoint)
     }
 
     /// The CLI and the real path of the current context's socket, as `report` would use them, or why there are none:
     /// for a cleanup that runs its own command against the same local daemon.
     public func localTarget() -> Result<(executable: String, endpoint: String), ContainerUnavailable> {
         switch target() {
-        case let .ready(executable, _, endpoint): .success((executable, endpoint))
+        case let .ready(cli, _, endpoint): .success((cli.path, endpoint))
         case let .unavailable(_, _, reason): .failure(reason)
         }
     }
@@ -125,12 +165,16 @@ public struct DockerCLI: Sendable {
         ["HOME": home, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "DOCKER_CLI_HINTS": "false"]
     }
 
-    func run(_ cli: String, _ arguments: [String], host: String, timeout: Duration? = nil) async
+    /// Runs one command with the file `find` checked, once its signature has been checked again: a command before it may
+    /// have taken seconds, in which the file could be replaced.
+    func run(_ cli: Program, _ arguments: [String], host: String, timeout: Duration? = nil) async
         -> Result<String, ContainerUnavailable> {
         let command = Self.commandName(arguments)
         let timeout = timeout ?? self.timeout
         guard !Task.isCancelled else { return .failure(.cancelled) }
-        switch await runner.run(cli, arguments: Self.arguments(arguments, host: host), environment: environment, timeout: timeout) {
+        let signer = self.signer(cli.file)
+        guard signer == .trusted else { return .failure(.cliNotTrusted([SkippedDockerCLI(path: cli.path, signer: signer)])) }
+        switch await runner.run(cli.file, arguments: Self.arguments(arguments, host: host), environment: environment, timeout: timeout) {
         case let .failure(.launchFailed(message)): return .failure(.launchFailed(command: command, message: message))
         case .failure(.timedOut): return .failure(.timedOut(command: command, seconds: Self.seconds(timeout)))
         case .failure(.outputTooLarge): return .failure(.outputTooLarge(command: command))
@@ -298,18 +342,47 @@ struct DockerContextReader {
     }
 }
 
+/// A `docker` at a candidate path that System did not run, because Docker or OrbStack did not sign it.
+public struct SkippedDockerCLI: Equatable, Sendable {
+    public let path: String
+    public let signer: ExecutableSigner
+
+    public init(path: String, signer: ExecutableSigner) {
+        self.path = path
+        self.signer = signer
+    }
+
+    /// "/opt/homebrew/bin/docker is not signed by Docker or OrbStack".
+    public var text: String {
+        switch signer {
+        case .unsigned: "\(path) is not signed"
+        case .otherSigner, .trusted: "\(path) is not signed by Docker or OrbStack"
+        case .unverified: "\(path) has a signature that could not be verified"
+        }
+    }
+
+    /// One sentence naming each.
+    public static func summary(_ skipped: [SkippedDockerCLI]) -> String {
+        "System runs only a docker command signed by Docker or OrbStack: " + skipped.map(\.text).joined(separator: "; ") + "."
+    }
+}
+
 /// One run of the CLI: when, which executable and context, and the breakdown or the reason there is none.
 public struct ContainerReport: Equatable, Sendable {
     public let observedAt: Date
     public let executable: String?
     public let context: DockerContext?
     public let outcome: ContainerOutcome
+    /// The candidates skipped for their signature before one was run, or when none was.
+    public let skipped: [SkippedDockerCLI]
 
-    public init(observedAt: Date, executable: String? = nil, context: DockerContext? = nil, outcome: ContainerOutcome) {
+    public init(observedAt: Date, executable: String? = nil, context: DockerContext? = nil, outcome: ContainerOutcome,
+                skipped: [SkippedDockerCLI] = []) {
         self.observedAt = observedAt
         self.executable = executable
         self.context = context
         self.outcome = outcome
+        self.skipped = skipped
     }
 
     /// What this report says about one running runtime's VM. Only the runtime the context's endpoint belongs to gets
@@ -352,6 +425,8 @@ public enum ContainerBreakdownStatus: Equatable, Sendable {
 /// Why a VM group has no container breakdown.
 public enum ContainerUnavailable: Error, Equatable, Sendable {
     case cliNotFound
+    /// Every `docker` found was skipped for its signature, so none was run.
+    case cliNotTrusted([SkippedDockerCLI])
     case contextUnreadable(path: String, message: String)
     case remoteContext(name: String, host: String)
     case contextNotRecognized(name: String, host: String)
@@ -368,6 +443,8 @@ public enum ContainerUnavailable: Error, Equatable, Sendable {
         switch self {
         case .cliNotFound:
             "No docker command in /usr/local/bin, /opt/homebrew/bin, ~/.orbstack/bin, or Docker.app."
+        case let .cliNotTrusted(skipped):
+            SkippedDockerCLI.summary(skipped)
         case let .contextUnreadable(path, message):
             "Could not read the current Docker context from \(path): \(message)."
         case let .remoteContext(name, host):

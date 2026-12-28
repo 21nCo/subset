@@ -81,6 +81,7 @@ end
     WhisperModelDownloadService.swift
     WhisperModelManager.swift
     WhisperAudioProcessor.swift
+    WhisperContextCache.swift
     WhisperCppBackend.swift
     DictationManager.swift
     ActiveAppTextInjector.swift
@@ -130,6 +131,11 @@ project.files.each do |ref|
   ref.path = "System/Library/Frameworks/Cocoa.framework"
   ref.source_tree = "SDKROOT"
 end
+
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 
 project.save
 

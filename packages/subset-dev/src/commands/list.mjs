@@ -95,7 +95,7 @@ export async function runList(args, { env, platform, home, stdout, stderr, fetch
   try {
     // Apps are detected on macOS only; elsewhere their installation is unsupported.
     if (platform === 'darwin') folders = applicationsFolders({ env, home });
-    catalog = await loadCatalog({ env, platform, home, refresh: options.refresh, now, fetch });
+    catalog = await loadCatalog({ env, platform, home, refresh: options.refresh, cacheWhenRefused: true, now, fetch });
   } catch (error) {
     if (!(error instanceof CatalogInvalidError || error instanceof CatalogUnavailableError || error instanceof ApplicationsFoldersError)) throw error;
     stderr.write(`subset: ${error.message}\n`);

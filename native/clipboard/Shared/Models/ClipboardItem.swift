@@ -4,11 +4,9 @@ import Foundation
 #if canImport(AppKit)
 import AppKit
 typealias PlatformColor = NSColor
-typealias PlatformImage = NSImage
 #elseif canImport(UIKit)
 import UIKit
 typealias PlatformColor = UIColor
-typealias PlatformImage = UIImage
 #endif
 
 enum ClipboardItemKind: String, Codable {
@@ -74,28 +72,81 @@ enum ClipboardPrivacy {
     }
 }
 
-/// Decoded preview images keyed by item ID, so rows and search do not re-decode image data on
-/// every render.
-nonisolated(unsafe) private let previewImageCache = NSCache<NSUUID, PlatformImage>()  // NSCache is thread-safe.
+/// Decoded preview images keyed by signature, so rows do not read and decode an image on every render. NSCache is
+/// thread-safe.
+#if canImport(AppKit)
+nonisolated(unsafe) private let previewCache: NSCache<NSString, CGImage> = {
+    let cache = NSCache<NSString, CGImage>()
+    cache.countLimit = 60
+    return cache
+}()
+#elseif canImport(UIKit)
+nonisolated(unsafe) private let previewCache: NSCache<NSString, UIImage> = {
+    let cache = NSCache<NSString, UIImage>()
+    cache.countLimit = 60
+    return cache
+}()
+#endif
 
-struct ClipboardItem: Codable, Identifiable {
+/// One saved clip. Encoding covers everything except the image itself, which has its own file.
+struct ClipboardItem: Codable, Identifiable, Sendable {
     let id: UUID
     let kind: ClipboardItemKind
     let textContent: String?
-    let imagePNGData: Data?
     let filePaths: [String]
     let capturedAt: Date
     let sourceAppName: String?
     let sourceBundleIdentifier: String?
+    /// SHA-256 of the kind and content. Also the name of an image clip's file.
     let signature: String
+    /// Nil for clips that are not images, and for images whose size is unknown.
+    let imageWidth: Int?
+    let imageHeight: Int?
+    /// Encoded image bytes: PNG on macOS; JPEG (or PNG) on iOS, where large photos are downscaled. Not part of the
+    /// saved history: the store fills it in.
+    var imageSource: ClipboardImageSource? = nil
 
-    /// Encoded image bytes: PNG on macOS; JPEG (or PNG) on iOS, where large photos are downscaled.
-    var previewImage: PlatformImage? {
-        guard let imagePNGData else { return nil }
-        if let cached = previewImageCache.object(forKey: id as NSUUID) { return cached }
-        guard let image = PlatformImage(data: imagePNGData) else { return nil }
-        previewImageCache.setObject(image, forKey: id as NSUUID)
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, textContent, filePaths, capturedAt, sourceAppName, sourceBundleIdentifier, signature
+        case imageWidth, imageHeight
+    }
+
+    #if canImport(AppKit)
+    /// The longest side of a card's picture, enough for a Retina display.
+    private static let previewPixelSize = 800
+
+    /// The already decoded picture, if there is one. Never reads the image.
+    var cachedPreview: CGImage? {
+        previewCache.object(forKey: signature as NSString)
+    }
+
+    /// Reads the image and decodes a card-sized picture of it, off the main actor.
+    func loadPreview() async -> CGImage? {
+        if let cachedPreview { return cachedPreview }
+        guard let imageSource else { return nil }
+        let cacheKey = signature
+        return await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard let data = imageSource.data(),
+                  let preview = ClipboardImage.thumbnail(of: data, maximumPixelSize: Self.previewPixelSize)
+            else { return nil }
+            previewCache.setObject(preview, forKey: cacheKey as NSString)
+            return preview
+        }.value
+    }
+    #elseif canImport(UIKit)
+    var previewImage: UIImage? {
+        guard let imageSource else { return nil }
+        if let cached = previewCache.object(forKey: signature as NSString) { return cached }
+        guard let data = imageSource.data(), let image = UIImage(data: data) else { return nil }
+        previewCache.setObject(image, forKey: signature as NSString)
         return image
+    }
+    #endif
+
+    /// Pixel size as shown on a card, for example "1440 x 900".
+    var imageSizeText: String? {
+        guard let imageWidth, let imageHeight else { return nil }
+        return "\(imageWidth) x \(imageHeight)"
     }
 
     var sourceDisplayName: String? {
@@ -177,15 +228,9 @@ struct ClipboardItem: Codable, Identifiable {
         case .url:
             return bodyPreview(for: textContent, fallback: "URL clipboard item.")
         case .image:
-            guard let previewImage else {
-                return "Image clipboard item."
-            }
-            #if canImport(AppKit)
-            let size = previewImage.size
-            #elseif canImport(UIKit)
-            let size = previewImage.size
-            #endif
-            return "Image preview • \(Int(size.width)) x \(Int(size.height))"
+            // From the saved size: searching must not read every image.
+            guard let imageSizeText else { return "Image clipboard item." }
+            return "Image preview • \(imageSizeText)"
         case .files:
             return filePaths
                 .map { URL(fileURLWithPath: $0).lastPathComponent }
@@ -207,7 +252,8 @@ struct ClipboardItem: Codable, Identifiable {
     static func fromString(
         _ rawString: String,
         sourceAppName: String? = nil,
-        sourceBundleIdentifier: String? = nil
+        sourceBundleIdentifier: String? = nil,
+        capturedAt: Date = Date()
     ) -> ClipboardItem? {
         let trimmedString = rawString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedString.isEmpty else { return nil }
@@ -220,37 +266,43 @@ struct ClipboardItem: Codable, Identifiable {
             id: UUID(),
             kind: kind,
             textContent: content,
-            imagePNGData: nil,
             filePaths: [],
-            capturedAt: Date(),
+            capturedAt: capturedAt,
             sourceAppName: sourceAppName,
             sourceBundleIdentifier: sourceBundleIdentifier,
-            signature: signature(kind: kind, content: Data(content.utf8))
+            signature: signature(kind: kind, content: Data(content.utf8)),
+            imageWidth: nil,
+            imageHeight: nil
         )
     }
 
     static func imageItem(
         pngData: Data,
         sourceAppName: String? = nil,
-        sourceBundleIdentifier: String? = nil
+        sourceBundleIdentifier: String? = nil,
+        capturedAt: Date = Date()
     ) -> ClipboardItem {
-        ClipboardItem(
+        let size = ClipboardImage.pixelSize(of: pngData)
+        return ClipboardItem(
             id: UUID(),
             kind: .image,
             textContent: nil,
-            imagePNGData: pngData,
             filePaths: [],
-            capturedAt: Date(),
+            capturedAt: capturedAt,
             sourceAppName: sourceAppName,
             sourceBundleIdentifier: sourceBundleIdentifier,
-            signature: signature(kind: .image, content: pngData)
+            signature: signature(kind: .image, content: pngData),
+            imageWidth: size?.width,
+            imageHeight: size?.height,
+            imageSource: .memory(pngData)
         )
     }
 
     static func fileItem(
         filePaths: [String],
         sourceAppName: String? = nil,
-        sourceBundleIdentifier: String? = nil
+        sourceBundleIdentifier: String? = nil,
+        capturedAt: Date = Date()
     ) -> ClipboardItem? {
         let normalizedPaths = filePaths.filter { !$0.isEmpty }
         guard !normalizedPaths.isEmpty else { return nil }
@@ -259,71 +311,46 @@ struct ClipboardItem: Codable, Identifiable {
             id: UUID(),
             kind: .files,
             textContent: nil,
-            imagePNGData: nil,
             filePaths: normalizedPaths,
-            capturedAt: Date(),
+            capturedAt: capturedAt,
             sourceAppName: sourceAppName,
             sourceBundleIdentifier: sourceBundleIdentifier,
-            signature: signature(kind: .files, content: Data(normalizedPaths.joined(separator: "\n").utf8))
+            signature: signature(kind: .files, content: Data(normalizedPaths.joined(separator: "\n").utf8)),
+            imageWidth: nil,
+            imageHeight: nil
         )
     }
 
     #if canImport(AppKit)
-    static func fromPasteboard(
-        _ pasteboard: NSPasteboard,
-        sourceApp: NSRunningApplication?
-    ) -> ClipboardItem? {
-        let sourceAppName = sourceApp?.localizedName
-        let sourceBundleIdentifier = sourceApp?.bundleIdentifier
-
-        let fileOptions: [NSPasteboard.ReadingOptionKey: Any] = [
-            .urlReadingFileURLsOnly: true
-        ]
-
-        if let fileURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: fileOptions) as? [URL],
-           !fileURLs.isEmpty {
-            return fileItem(
-                filePaths: fileURLs.map(\.path),
-                sourceAppName: sourceAppName,
-                sourceBundleIdentifier: sourceBundleIdentifier
-            )
-        }
-
-        // Prefer PNG bytes as-is, so an image Clipboard writes back keeps the same signature.
-        if let imagePNGData = pasteboard.data(forType: .png)
-            ?? NSImage(pasteboard: pasteboard)?.pngDataRepresentation() {
-            return imageItem(
-                pngData: imagePNGData,
-                sourceAppName: sourceAppName,
-                sourceBundleIdentifier: sourceBundleIdentifier
-            )
-        }
-
-        if let rawString = pasteboard.string(forType: .string) {
-            return fromString(
-                rawString,
-                sourceAppName: sourceAppName,
-                sourceBundleIdentifier: sourceBundleIdentifier
-            )
-        }
-
-        return nil
+    /// The image in the forms put on the pasteboard. PNG keeps the signature; TIFF is what many apps still ask for.
+    struct ImageRepresentations: Sendable {
+        let png: Data
+        let tiff: Data?
     }
 
-    func write(to pasteboard: NSPasteboard) -> Bool {
-        pasteboard.clearContents()
+    /// Reads and converts the whole image, so call it off the main actor.
+    func imageRepresentations() -> ImageRepresentations? {
+        guard let png = imageSource?.data(), let bitmap = NSBitmapImageRep(data: png) else { return nil }
+        return ImageRepresentations(png: png, tiff: bitmap.tiffRepresentation)
+    }
 
+    /// `image` is this clip's `imageRepresentations()`, needed only for an image. Without it the pasteboard is left
+    /// alone, so a missing image file does not cost the person what they last copied.
+    func write(to pasteboard: NSPasteboard, image: ImageRepresentations? = nil) -> Bool {
         switch kind {
         case .text, .url:
             guard let textContent else { return false }
+            pasteboard.clearContents()
             return pasteboard.setString(textContent, forType: .string)
         case .image:
-            guard let imagePNGData, let previewImage else { return false }
-            let wrotePNG = pasteboard.setData(imagePNGData, forType: .png)
-            if let tiff = previewImage.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
+            guard let image else { return false }
+            pasteboard.clearContents()
+            let wrotePNG = pasteboard.setData(image.png, forType: .png)
+            if let tiff = image.tiff { pasteboard.setData(tiff, forType: .tiff) }
             return wrotePNG
         case .files:
             let urls = filePaths.map(URL.init(fileURLWithPath:))
+            pasteboard.clearContents()
             return pasteboard.writeObjects(urls as [NSURL])
         }
     }
@@ -404,7 +431,7 @@ struct ClipboardItem: Codable, Identifiable {
     }
     #endif
 
-    private static func looksLikeURL(_ value: String) -> Bool {
+    static func looksLikeURL(_ value: String) -> Bool {
         guard let components = URLComponents(string: value), let scheme = components.scheme else {
             return false
         }
@@ -413,7 +440,7 @@ struct ClipboardItem: Codable, Identifiable {
     }
 
     /// The kind is part of the key, so a path copied as text does not replace the file clip.
-    private static func signature(kind: ClipboardItemKind, content: Data) -> String {
+    static func signature(kind: ClipboardItemKind, content: Data) -> String {
         SHA256.hash(data: Data((kind.rawValue + "\n").utf8) + content).compactMap { String(format: "%02x", $0) }.joined()
     }
 
@@ -456,20 +483,7 @@ struct ClipboardItem: Codable, Identifiable {
     }
 }
 
-#if canImport(AppKit)
-private extension NSImage {
-    func pngDataRepresentation() -> Data? {
-        guard
-            let tiffRepresentation,
-            let bitmap = NSBitmapImageRep(data: tiffRepresentation)
-        else {
-            return nil
-        }
-
-        return bitmap.representation(using: .png, properties: [:])
-    }
-}
-#elseif canImport(UIKit)
+#if canImport(UIKit)
 private extension UIImage {
     func pngDataRepresentation() -> Data? {
         pngData()

@@ -1,6 +1,6 @@
 import { createDecipheriv } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { isEmail, type UsageAccount, type UsageWindow } from './index.js';
+import { credentialEnvAllowed, isEmail, type UsageAccount, type UsageWindow } from './index.js';
 import { fetchJson, fileExists, jwtClaims, readKeychainSecret, readSmallFile, type SecretReader } from './local-auth.js';
 
 /**
@@ -125,6 +125,7 @@ export async function readFactoryProfile(profile: FactoryProfile, options: {
     id: profile.id, label: profile.label, provider: 'factory-droid', source: 'Factory rate limits', plan: null, observedAt: null, state, windows: [], resetCredits: null,
     errors: [{ code, message }],
   });
+  if (profile.credentialEnv && !credentialEnvAllowed('factory-droid', profile.credentialEnv)) return fail('factory_refused_variable', 'The API key variable name must include FACTORY, such as FACTORY_WORK_API_KEY. Remove this account and add it again with such a name.', 'unauthorized');
   const now = options.now?.() ?? Date.now();
   let auth: FactoryAuth | null = null;
   let source = 'Factory rate limits (API key)';

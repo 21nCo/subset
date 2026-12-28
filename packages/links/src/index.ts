@@ -4,8 +4,11 @@ export { MAX_DOCUMENT_BYTES } from './decode.js';
 export {
   isLinkDetailsV1,
   MAX_DESCRIPTION_LENGTH,
+  MAX_FIELD_LENGTH,
   MAX_ICONS,
   MAX_TITLE_LENGTH,
+  MAX_TOKEN_LENGTH,
+  MAX_URL_LENGTH,
   type LinkDetails,
   type LinkDetailsV1,
   type LinkIcon,

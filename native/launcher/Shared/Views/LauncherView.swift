@@ -5,14 +5,12 @@ struct LauncherView: View {
     @ObservedObject var appState: LauncherAppState
     @FocusState private var isInputFocused: Bool
     @FocusState private var isNoteDetailsFocused: Bool
-    @State private var noteTitle = ""
-    @State private var noteBody = ""
     @State private var selectedIndex = 0
     @State private var shouldScrollSelectionIntoView = false
     @State private var keyMonitor: Any?
 
     private var results: [SearchResult] {
-        appState.filteredResults(for: appState.query)
+        appState.results
     }
 
     private var selectedResult: SearchResult? {
@@ -76,7 +74,7 @@ struct LauncherView: View {
             }
 
             if appState.mode == .quickNote {
-                TextField("Note title", text: $noteTitle)
+                TextField("Note title", text: $appState.noteDraft.title)
                     .textFieldStyle(.plain)
                     .font(.system(size: 24, weight: .medium))
                     .focused($isInputFocused)
@@ -446,7 +444,7 @@ struct LauncherView: View {
             Divider()
 
             ZStack(alignment: .topLeading) {
-                if noteBody.isEmpty {
+                if appState.noteDraft.body.isEmpty {
                     Text("Note details")
                         .font(.system(size: 18))
                         .foregroundStyle(.secondary)
@@ -454,7 +452,7 @@ struct LauncherView: View {
                         .padding(.vertical, 14)
                 }
 
-                TextEditor(text: $noteBody)
+                TextEditor(text: $appState.noteDraft.body)
                     .font(.system(size: 18))
                     .scrollContentBackground(.hidden)
                     .padding(12)
@@ -471,7 +469,7 @@ struct LauncherView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text("⌘↵ save · esc cancel")
+                Text("⌘↵ save · esc close")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -490,8 +488,6 @@ struct LauncherView: View {
     }
 
     private func openQuickNoteFromSearchCommand() {
-        noteTitle = ""
-        noteBody = ""
         appState.query = ""
         appState.mode = .quickNote
         focusNoteTitleField()
@@ -499,9 +495,7 @@ struct LauncherView: View {
 
     private func saveNote() {
         // Keep the draft and the composer open if the store rejected the note.
-        guard appState.saveQuickNote(title: noteTitle, body: noteBody) else { return }
-        noteTitle = ""
-        noteBody = ""
+        guard appState.saveNoteDraft() else { return }
         appState.closeLauncher()
     }
 

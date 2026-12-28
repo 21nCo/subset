@@ -201,6 +201,33 @@ final class CodeSignatureTests: XCTestCase {
         XCTAssertEqual(SecCodeSignatureReader.runningImageFailure(validity: 100_000 + ESRCH, kernelStatus: nil), .processExited)
     }
 
+    func testAnExecutableIsTrustedOnlyWithAnExpectedTeamsDeveloperIDSignature() throws {
+        func signer(_ path: String) -> ExecutableSigner {
+            SecCodeSignatureReader.signer(ofExecutable: path, teams: DockerCLI.trustedTeams)
+        }
+        let script = folder.appendingPathComponent("script").path
+        try "#!/bin/sh\n".write(toFile: script, atomically: true, encoding: .utf8)
+        XCTAssertEqual(signer(script), .unsigned)
+        XCTAssertEqual(signer("/bin/ls"), .otherSigner, "validly signed, by Apple")
+        guard case .unverified = signer(folder.appendingPathComponent("missing").path) else {
+            return XCTFail("a file that is not there")
+        }
+        // A signed program changed after it was signed.
+        let changed = folder.appendingPathComponent("changed")
+        var data = try Data(contentsOf: URL(fileURLWithPath: "/bin/ls"))
+        data[data.count / 4] ^= 0xFF
+        data[data.count * 3 / 4] ^= 0xFF
+        try data.write(to: changed)
+        XCTAssertNotEqual(signer(changed.path), .trusted)
+        XCTAssertNotEqual(signer(changed.path), .otherSigner)
+
+        // The team is read from the certificate, under Apple's Developer ID chain.
+        XCTAssertEqual(SecCodeSignatureReader.developerIDRequirement(teams: ["EXAMPLE123", "EXAMPLE456"]),
+                       "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists "
+                           + "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
+                           + "and (certificate leaf[subject.OU] = \"EXAMPLE123\" or certificate leaf[subject.OU] = \"EXAMPLE456\")")
+    }
+
     func testAnExitedProcessHasNoSignature() throws {
         // A PID above the kernel's maximum never exists.
         let signal = SecCodeSignatureReader().codeSignature(of: ProcessIdentity(pid: 99_999_999, startTime: 0), executablePath: nil)

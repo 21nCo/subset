@@ -483,7 +483,7 @@ final class HardStopSettingsTests: XCTestCase {
     // MARK: - Delete
 
     func testDeletingARunningStopEndsItAndRecordsItAsDismissed() {
-        // No escape hatch: the overlay offers no way out, but deleting the stop ends it.
+        // No escape hatch: the stop cannot be dismissed, but deleting it ends it.
         let lunch = stop(escapeHatch: .none)
         var scheduler = makeScheduler([lunch])
         XCTAssertEqual(scheduler.tick(now: at(12, 30)).filter(isStart).count, 1)

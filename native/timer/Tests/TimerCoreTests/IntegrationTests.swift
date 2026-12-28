@@ -23,6 +23,7 @@ func realDaemonStartsATabataAndStreamsState() async throws {
     }
     let info = try await client.info()
     #expect(info.socket == paths.socket)
+    #expect(info.version == bundledDaemonVersion)
     #expect(DaemonLock.held(at: paths.lock))
     #expect(info.alerts == "off")
 

@@ -19,7 +19,7 @@ let package = Package(
             name: "Hop",
             dependencies: ["HopCore"],
             path: "MacApp",
-            exclude: ["Info.plist", "Hop.entitlements"]
+            exclude: ["Assets.xcassets", "Info.plist", "Hop.entitlements"]
         ),
         .testTarget(
             name: "HopCoreTests",

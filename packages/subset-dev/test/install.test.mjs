@@ -11,7 +11,7 @@ import { parseInstallArgs, runInstall } from '../src/commands/install.mjs';
 import { validateReceipt } from '../src/feed.mjs';
 import { receiptFile } from '../src/macos/apps.mjs';
 import { INSTALL_TOOLS } from '../src/macos/install.mjs';
-import { compareNumbers, compareVersions, runTool } from '../src/macos/verify.mjs';
+import { appRequirement, compareNumbers, compareVersions, runTool } from '../src/macos/verify.mjs';
 import { makeApp } from './helpers.mjs';
 import { appFiles, attachedImages, makeImage, makeImageWithModes, stubTools, stubToolsSkip } from './install-stubs.mjs';
 
@@ -169,11 +169,12 @@ test('installs the live app in the /Applications stand-in with its receipt', { s
   // the copy's flags and ACLs were cleared without following links, and the image was detached by its device, then
   // checked to be gone.
   const log = steps(c);
-  assert.deepEqual(log.map((entry) => entry.step), ['hdiutil-attach', 'ditto', 'find-chflags', 'find-chmod', 'codesign-verify', 'codesign-display', 'spctl', 'sw_vers', 'hdiutil-detach', 'hdiutil-info']);
+  assert.deepEqual(log.map((entry) => entry.step), ['hdiutil-attach', 'ditto', 'find-chflags', 'find-chmod', 'codesign-verify', 'spctl', 'sw_vers', 'hdiutil-detach', 'hdiutil-info']);
   assert.match(log[0].args[5], new RegExp(`^${c.tmp}/subset-install-[^/]+/mnt$`));
-  assert.match(log[8].args[1], /^\/dev\/disk\d+$/);
+  assert.match(log[7].args[1], /^\/dev\/disk\d+$/);
   assertDetached(c);
-  const staged = log[4].args[3];
+  const staged = log[4].args[4];
+  assert.equal(log[4].args[3], `-R=${appRequirement('dev.subset.breaks')}`);
   assert.match(path.basename(staged), /^\.Breaks\.app\.subset-install-[0-9a-f]{12}$/);
   assert.equal(path.dirname(staged), c.system);
   assert.equal(log[1].args[1], staged);
@@ -251,8 +252,9 @@ const refusals = [
   ['an image with two volumes', { image: makeImage(appFiles('Breaks.app'), appFiles('Breaks.app')) }, {}, /the image step failed: the image mounted 2 volumes, not one/],
   ['an unsigned app', { image: breaksImage({ signature: null }) }, {}, /the signature check failed: the code signature is not valid \(codesign: .*not signed at all\)/],
   ['a broken signature', { image: breaksImage({ signature: { valid: false, team: 'SAZVPX4CAA', notarized: true } }) }, {}, /the signature check failed/],
-  ['an ad-hoc signed app', { image: breaksImage({ signature: { valid: true, team: null, notarized: false } }) }, {}, /the team check failed: it is not signed by the Subset team SAZVPX4CAA \(TeamIdentifier: not set\)/],
-  ['an app signed by another team', { image: breaksImage({ signature: { valid: true, team: 'ABCDE12345', notarized: true } }) }, {}, /the team check failed: .*\(TeamIdentifier: ABCDE12345\)/],
+  ['an ad-hoc signed app', { image: breaksImage({ signature: { valid: true, team: null, notarized: false } }) }, {}, /the team check failed: it is not signed as dev\.subset\.breaks with the Developer ID of the Subset team SAZVPX4CAA \(codesign: test-requirement: /],
+  ['an app signed by another team', { image: breaksImage({ signature: { valid: true, team: 'ABCDE12345', notarized: true } }) }, {}, /the team check failed: it is not signed as dev\.subset\.breaks /],
+  ['an app the Subset team signed as another app', { image: breaksImage({ signature: { valid: true, team: 'SAZVPX4CAA', notarized: true, identifier: 'dev.subset.timer' } }) }, {}, /the team check failed: it is not signed as dev\.subset\.breaks /],
   ['an app that is not notarized', { image: breaksImage({ signature: { valid: true, team: 'SAZVPX4CAA', notarized: false } }) }, {}, /the notarization check failed: .*source=Unnotarized Developer ID/],
   ['another bundle ID', { image: breaksImage({ bundleId: 'com.example.breaks' }) }, {}, /the bundle ID check failed: its bundle ID is "com\.example\.breaks", not dev\.subset\.breaks/],
   ['another version', { image: breaksImage({ version: '0.0.9' }) }, {}, /the version check failed: its version is "0\.0\.9", not 0\.1\.0/],
@@ -667,7 +669,7 @@ function spawnInstall(c, image, extraEnv = {}, args = ['breaks', '--dir', c.syst
 
 // Every point between two steps where a signal can arrive before the rename: during the download (between its chunks),
 // and while each tool runs, including find clearing the copy's flags and ACLs and plutil reading its Info.plist.
-const boundaries = ['download', 'hdiutil-attach', 'ditto', 'find-chflags', 'find-chmod', 'codesign-verify', 'codesign-display', 'spctl', 'plutil', 'sw_vers'];
+const boundaries = ['download', 'hdiutil-attach', 'ditto', 'find-chflags', 'find-chmod', 'codesign-verify', 'spctl', 'plutil', 'sw_vers'];
 for (const boundary of boundaries) {
   for (const signal of boundary === 'ditto' ? ['SIGTERM', 'SIGINT', 'SIGHUP'] : ['SIGTERM']) {
     test(`${signal} at ${boundary} leaves the destination unchanged and no receipt`, { skip }, async () => {
@@ -790,7 +792,7 @@ test('with the real tools, refuses an ad-hoc signed app at the team check', { sk
   feed(c, { live: { image } });
   const result = await install(c, ['breaks'], { fetch: fakeFetch({ [LIVE_URL]: image }), toolSet: INSTALL_TOOLS });
   assert.equal(result.code, 1, result.stderr);
-  assert.match(result.stderr, /the team check failed: it is not signed by the Subset team SAZVPX4CAA \(TeamIdentifier: not set\)/);
+  assert.match(result.stderr, /the team check failed: it is not signed as dev\.subset\.breaks with the Developer ID of the Subset team SAZVPX4CAA \(codesign: .*failed to satisfy specified code requirement/);
   assert.deepEqual(readdirSync(c.system), []);
   assert.equal(existsSync(receipt(c)), false);
   assert.deepEqual(readdirSync(c.tmp), []);

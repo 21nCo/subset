@@ -104,6 +104,17 @@ public final class CachedCodeSignatureReader: CodeSignatureReading, @unchecked S
     }
 }
 
+/// Who signed an executable file, checked before System runs it.
+public enum ExecutableSigner: Equatable, Sendable {
+    /// One of the expected teams, with a valid signature.
+    case trusted
+    case unsigned
+    /// Validly signed, but by none of the expected teams: ad hoc, Apple, or another developer.
+    case otherSigner
+    /// The signature is invalid or could not be checked (the Security framework's status).
+    case unverified(OSStatus)
+}
+
 /// Reads a running process's signature with `SecCodeCopyGuestWithAttributes` (by PID) and
 /// `SecCodeCopySigningInformation`. Any user may read any process's signature this way.
 ///
@@ -177,6 +188,32 @@ public struct SecCodeSignatureReader: CodeSignatureReading {
         guard let teamID, subject.hasSuffix(" (\(teamID))"), let colon = subject.range(of: ": ") else { return nil }
         let name = subject[colon.upperBound...].dropLast(teamID.count + 3).trimmingCharacters(in: .whitespaces)
         return name.isEmpty ? nil : name
+    }
+
+    /// Whether the executable file at `path` carries a valid Developer ID signature of one of `teams`. The whole file is
+    /// checked, in every architecture and without network access, against a requirement on the certificate chain, since
+    /// the Team ID a signature states on its own proves nothing. Anything that cannot be proven is not `trusted`.
+    public static func signer(ofExecutable path: String, teams: [String]) -> ExecutableSigner {
+        var code: SecStaticCode?
+        let created = SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code)
+        guard created == errSecSuccess, let code else { return .unverified(created) }
+        var requirement: SecRequirement?
+        let parsed = SecRequirementCreateWithString(developerIDRequirement(teams: teams) as CFString, [], &requirement)
+        guard parsed == errSecSuccess, let requirement else { return .unverified(parsed) }
+        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures).union(.noNetworkAccess)
+        switch SecStaticCodeCheckValidity(code, flags, requirement) {
+        case errSecSuccess: return .trusted
+        case errSecCSUnsigned: return .unsigned
+        case errSecCSReqFailed: return .otherSigner
+        case let status: return .unverified(status)
+        }
+    }
+
+    /// Apple's Developer ID certificate chain with one of `teams` as the signing certificate's team.
+    static func developerIDRequirement(teams: [String]) -> String {
+        let team = teams.map { "certificate leaf[subject.OU] = \"\($0)\"" }.joined(separator: " or ")
+        return "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists "
+            + "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and (\(team))"
     }
 
     /// Security reports a failed system call as 100000 plus its `errno`.

@@ -91,7 +91,7 @@ struct EditorCanvas: View {
             break
         case .solid:
             context.fill(Path(rect), with: .color(Color(nsColor: session.background.primaryColor.nsColor)))
-        case .gradient, .wallpaper:
+        case .gradient:
             context.fill(Path(rect), with: .linearGradient(
                 Gradient(colors: [Color(nsColor: session.background.primaryColor.nsColor), Color(nsColor: session.background.secondaryColor.nsColor)]),
                 startPoint: CGPoint(x: 0, y: 0),

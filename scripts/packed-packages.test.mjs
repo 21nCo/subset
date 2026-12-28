@@ -55,7 +55,7 @@ export async function smoke(lib) {
   const html = '<html lang="en"><head><title>Page</title><meta property="og:title" content="Fish &amp; chips"><link rel="icon" href="/i.png"></head></html>';
   const parsed = lib.parseLinkDetails(new TextEncoder().encode(html), { url, contentType: 'text/html; charset=utf-8' });
   const fetch = async () => new Response(html, { status: 200, headers: { 'content-type': 'text/html' } });
-  const fetched = await lib.fetchLinkDetails('https://example.com/fetched', { fetch });
+  const fetched = await lib.fetchLinkDetails('https://example.com/fetched', { fetch, resolveHost: false });
   let rejected;
   try { lib.canonicalizeUrl('ftp://example.com/'); } catch (error) { rejected = error instanceof lib.LinkUrlError && error.reason; }
   return {
@@ -101,7 +101,7 @@ for (const pkg of packages) {
 
 test('the installed tarballs resolve from the consumer, with one shared copy of @subset.dev/links', () => {
   const { stdout: resolved } = run(process.execPath, ['--input-type=module', '-e', `
-console.log(JSON.stringify([import.meta.resolve('@subset.dev/links'), import.meta.resolve('@subset.dev/link-capture'), import.meta.resolve('@subset.dev/link-capture/popup')]));
+console.log(JSON.stringify([import.meta.resolve('@subset.dev/links'), import.meta.resolve('@subset.dev/links/node'), import.meta.resolve('@subset.dev/link-capture'), import.meta.resolve('@subset.dev/link-capture/popup')]));
 `], consumer);
   for (const url of JSON.parse(resolved)) {
     assert.ok(fileURLToPath(url).startsWith(join(consumer, 'node_modules')), `${url} is not the installed tarball`);
@@ -166,7 +166,7 @@ const worker :Workerd.Worker = (modules = [(name = "worker", esModule = embed "l
 test('@subset.dev/link-capture imports and runs from its tarball on Node', () => {
   writeFileSync(join(consumer, 'capture-node.mjs'), `
 import { captureLink, linkCaptureManifest, LinkCaptureError } from '@subset.dev/link-capture';
-const capture = captureLink('https://user:pw@example.com/a?utm_source=x&b=1', '  Example  link ', { now: () => new Date(0) });
+const capture = captureLink('https://${'user:test-password'}@example.com/a?utm_source=x&b=1', '  Example  link ', { now: () => new Date(0) });
 let refused;
 try { captureLink('chrome://settings'); } catch (error) { refused = error instanceof LinkCaptureError && error.code; }
 console.log(JSON.stringify({ capture, refused, manifest: linkCaptureManifest() }));

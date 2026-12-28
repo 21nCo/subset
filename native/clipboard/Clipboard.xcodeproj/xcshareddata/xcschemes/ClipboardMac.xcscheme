@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "30D4DCA51DFD5EF705FE013D"
+               BlueprintIdentifier = "D27D974DF118793A77C1058FDD6E214E"
                BuildableName = "ClipboardMac.app"
                BlueprintName = "ClipboardMac"
                ReferencedContainer = "container:Clipboard.xcodeproj">
@@ -28,7 +28,7 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "EEC28D90BD4405EDE92FFCAD"
+               BlueprintIdentifier = "CC890CCC814F9F706906E4214547B681"
                BuildableName = "ClipboardMacTests.xctest"
                BlueprintName = "ClipboardMacTests"
                ReferencedContainer = "container:Clipboard.xcodeproj">
@@ -44,7 +44,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "30D4DCA51DFD5EF705FE013D"
+            BlueprintIdentifier = "D27D974DF118793A77C1058FDD6E214E"
             BuildableName = "ClipboardMac.app"
             BlueprintName = "ClipboardMac"
             ReferencedContainer = "container:Clipboard.xcodeproj">
@@ -55,7 +55,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "EEC28D90BD4405EDE92FFCAD"
+               BlueprintIdentifier = "CC890CCC814F9F706906E4214547B681"
                BuildableName = "ClipboardMacTests.xctest"
                BlueprintName = "ClipboardMacTests"
                ReferencedContainer = "container:Clipboard.xcodeproj">
@@ -77,7 +77,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "30D4DCA51DFD5EF705FE013D"
+            BlueprintIdentifier = "D27D974DF118793A77C1058FDD6E214E"
             BuildableName = "ClipboardMac.app"
             BlueprintName = "ClipboardMac"
             ReferencedContainer = "container:Clipboard.xcodeproj">
@@ -94,7 +94,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "30D4DCA51DFD5EF705FE013D"
+            BlueprintIdentifier = "D27D974DF118793A77C1058FDD6E214E"
             BuildableName = "ClipboardMac.app"
             BlueprintName = "ClipboardMac"
             ReferencedContainer = "container:Clipboard.xcodeproj">

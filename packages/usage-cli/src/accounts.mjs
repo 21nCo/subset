@@ -1,15 +1,22 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readlink, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
+import { credentialEnvAllowed } from '@subset.dev/usage-core';
 import { readCodexProfile } from '@subset.dev/usage-core/codex';
 import { readClaudeAuthStatus } from '@subset.dev/usage-core/claude';
 import { sanitizeSnapshot, normalizeSnapshot } from '@subset.dev/usage-core/snapshots';
+import { valueToReplace, writeStateFile } from './state-files.mjs';
 
 const validId = /^[a-zA-Z0-9_-]{1,64}$/;
 const validEnv = /^[a-zA-Z_][a-zA-Z0-9_]{0,127}$/;
+// The variable's value is sent to the provider, so an account can only name that provider's own. A saved
+// account with another name stays listed, and its reader refuses the variable.
+const requireOwnVariable = (provider, name) => {
+  if (!credentialEnvAllowed(provider, name)) throw new Error('Use a variable name that includes the provider\'s name, such as CURSOR_TEAM_KEY.');
+};
 const snapshotProviders = new Set(['claude-code', 'antigravity']);
 const maxProfiles = 20;
 // Names are optional: '' means "show the account's email". null marks an invalid name.
@@ -91,7 +98,7 @@ export function createAccounts({
   // mutations (account removal) also update preferences.
   let preferenceQueue = Promise.resolve();
   function updatePreferences(change) {
-    const operation = preferenceQueue.then(async () => writePreferences(change(await preferences())));
+    const operation = preferenceQueue.then(async () => writePreferences(change(await valueToReplace(preferencesFile) ?? {})));
     preferenceQueue = operation.catch(() => {});
     return operation;
   }
@@ -101,7 +108,7 @@ export function createAccounts({
     try { value = JSON.parse(await readFile(profilesFile, 'utf8')); }
     catch (error) {
       if (error?.code === 'ENOENT') return [];
-      throw new Error('Could not read usage profiles configuration.');
+      throw new Error('Could not read usage profiles configuration.', { cause: error });
     }
     if (!Array.isArray(value) || value.length > maxProfiles) throw new Error('Usage profiles configuration must contain at most 20 profiles.');
     const ids = new Set();
@@ -255,6 +262,7 @@ export function createAccounts({
     if (!snapshotProviders.has(provider) && provider !== 'cursor') throw new Error('Unsupported usage provider.');
     if (provider === 'cursor') {
       if (typeof credentialEnv !== 'string' || !validEnv.test(credentialEnv) || !validCursorUserId(cursorUserId)) throw new Error('Invalid usage account configuration.');
+      requireOwnVariable(provider, credentialEnv);
     } else if (credentialEnv !== undefined || cursorUserId !== undefined) throw new Error('Invalid usage account configuration.');
     return mutate((existing) => {
       if (existing.length >= maxProfiles) throw new Error('The dashboard already has 20 accounts.');
@@ -279,12 +287,7 @@ export function createAccounts({
   }
 
   async function writePreferences(next) {
-    await mkdir(dirname(preferencesFile), { recursive: true, mode: 0o700 });
-    const temporary = `${preferencesFile}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-      await rename(temporary, preferencesFile);
-    } finally { await rm(temporary, { force: true }); }
+    await writeStateFile(preferencesFile, `${JSON.stringify(next, null, 2)}\n`);
   }
 
   /**
@@ -333,6 +336,7 @@ export function createAccounts({
     if (input.cursorUserId !== undefined || input.claudeConfigDir !== undefined || input.factoryHome !== undefined) throw new Error('Invalid usage account configuration.');
     const credentialEnv = input.credentialEnv === undefined || input.credentialEnv === '' ? undefined : input.credentialEnv;
     if (credentialEnv !== undefined && (!keyOptionProviders.has(provider) || typeof credentialEnv !== 'string' || !validEnv.test(credentialEnv))) throw new Error('Invalid usage account configuration.');
+    if (credentialEnv !== undefined) requireOwnVariable(provider, credentialEnv);
     const login = storedLoginKinds[provider] ? input.login : undefined;
     if (storedLoginKinds[provider] ? !storedLoginKinds[provider].includes(login) : input.login !== undefined) throw new Error('Choose which stored login to read.');
     const entryId = storedLoginKinds[provider] && input.entryId ? input.entryId : undefined;
@@ -354,6 +358,7 @@ export function createAccounts({
     if (!factoryHome) throw new Error('Enter the Factory home as an absolute or ~/ path.');
     const credentialEnv = input.credentialEnv === undefined || input.credentialEnv === '' ? undefined : input.credentialEnv;
     if (credentialEnv !== undefined && (typeof credentialEnv !== 'string' || !validEnv.test(credentialEnv))) throw new Error('Invalid usage account configuration.');
+    if (credentialEnv !== undefined) requireOwnVariable('factory-droid', credentialEnv);
     return mutate((existing) => {
       if (existing.length >= maxProfiles) throw new Error('The dashboard already has 20 accounts.');
       if (existing.some((profile) => profile.provider === 'factory-droid' && profile.factoryHome === factoryHome && (profile.credentialEnv ?? null) === (credentialEnv ?? null))) throw new Error('Duplicate usage profile configuration.');
@@ -437,7 +442,7 @@ export function createAccounts({
     try { text = await readFile(file, 'utf8'); }
     catch (error) {
       if (error?.code === 'ENOENT') return {};
-      throw new Error('Could not read the CLI settings file.');
+      throw new Error('Could not read the CLI settings file.', { cause: error });
     }
     if (text.length > maxSettingsBytes) throw new Error('The CLI settings file is too large to update safely.');
     if (!text.trim()) return {};
@@ -459,6 +464,8 @@ export function createAccounts({
       await rename(temporary, file);
     } finally { await rm(temporary, { force: true }).catch(() => {}); }
   }
+
+  const writeChain = (id, chain) => writeStateFile(chainFile(id), `${JSON.stringify({ schemaVersion: 1, ...chain })}\n`);
 
   async function readChain(id) {
     try {
@@ -504,13 +511,20 @@ export function createAccounts({
     if (replacedId && replacedId !== id && (await profiles()).some((item) => item.id === replacedId)) throw new Error('Another account\'s collector uses this CLI\'s status line. Uninstall it from that account first.');
     const previous = current && typeof current.command === 'string' && !replacedId ? current
       : (replacedId ? (await readChain(replacedId))?.previous : null) ?? (await readChain(id))?.previous ?? null;
-    await mkdir(snapshotRoot, { recursive: true, mode: 0o700 });
-    await writeFile(chainFile(id), `${JSON.stringify({ schemaVersion: 1, command, settingsFile, previous, installedAt: new Date().toISOString() })}\n`, { mode: 0o600 });
     // The first backup holds the settings from before any collector; later installs keep it.
     try { await writeFile(`${settingsFile}.subset-backup`, await readFile(settingsFile), { mode: 0o600, flag: 'wx' }); }
-    catch (error) { if (error?.code !== 'ENOENT' && error?.code !== 'EEXIST') throw new Error('Could not back up the CLI settings file.'); }
+    catch (error) { if (error?.code !== 'ENOENT' && error?.code !== 'EEXIST') throw new Error('Could not back up the CLI settings file.', { cause: error }); }
     const { command: _command, type: _type, ...rest } = current ?? {};
-    await writeSettings(settingsFile, { ...settings, statusLine: { ...rest, type: 'command', command } });
+    // The record of the previous line comes first, so the collector always finds it. Without the
+    // settings change there is no collector, so a failure puts the earlier record back.
+    const recorded = await valueToReplace(chainFile(id));
+    await writeChain(id, { command, settingsFile, previous, installedAt: new Date().toISOString() });
+    try { await writeSettings(settingsFile, { ...settings, statusLine: { ...rest, type: 'command', command } }); }
+    catch (error) {
+      if (recorded) await writeChain(id, recorded).catch(() => {});
+      else await rm(chainFile(id), { force: true }).catch(() => {});
+      throw error;
+    }
     return { id, state: 'installed' };
   }
 
@@ -544,7 +558,7 @@ export function createAccounts({
         const current = object(settings.statusLine);
         if (current?.command !== chain.command) continue;
         await writeSettings(chain.settingsFile, { ...settings, statusLine: { ...current, command } });
-        await writeFile(chainFile(profile.id), `${JSON.stringify({ schemaVersion: 1, command, settingsFile: chain.settingsFile, previous: chain.previous, installedAt: chain.installedAt })}\n`, { mode: 0o600 });
+        await writeChain(profile.id, { command, settingsFile: chain.settingsFile, previous: chain.previous, installedAt: chain.installedAt });
         migrated.push(profile.id);
       } catch { /* leave unreadable settings for the user to fix */ }
     }
@@ -606,6 +620,35 @@ export function createAccounts({
     };
   }
 
+  // Marks a sign-in home until its account is saved. It names the profiles file, because another
+  // configuration can keep its homes in the same directory.
+  const signInMarker = (home) => join(home, '.subset-sign-in.json');
+
+  /**
+   * Deletes the homes of sign-ins that a stopped server left unfinished. Call it only while no other
+   * server uses this configuration. A home without this configuration's marker is never touched.
+   */
+  async function sweepSignIns() {
+    let entries;
+    try { entries = await readdir(managedRoot, { withFileTypes: true }); }
+    catch (error) { if (error?.code === 'ENOENT') return []; throw error; }
+    // An unreadable configuration rejects here, before anything is deleted.
+    const homes = new Set((await profiles()).map((profile) => profile.codexHome));
+    const swept = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^chatgpt_[0-9a-f-]{36}$/.test(entry.name) || connections.has(entry.name)) continue;
+      const home = join(managedRoot, entry.name);
+      let marker = null;
+      try { marker = object(JSON.parse(await readFile(signInMarker(home), 'utf8'))); } catch { /* not marked */ }
+      if (marker?.profilesFile !== resolve(profilesFile)) continue;
+      // The server stopped after saving the account and before removing the marker.
+      if (homes.has(resolve(home))) { await rm(signInMarker(home), { force: true }); continue; }
+      await rm(home, { recursive: true, force: true });
+      swept.push(entry.name);
+    }
+    return swept;
+  }
+
   async function startLogin(rawLabel) {
     const label = labelOf(rawLabel);
     if (label === null) throw new Error('Enter an account name of at most 80 characters.');
@@ -646,12 +689,14 @@ export function createAccounts({
         });
         record.state = 'connected';
         clearTimeout(record.timer); record.client.close();
+        await rm(signInMarker(home), { force: true }).catch(() => {});
       } catch { await cleanup('Could not finish connecting this ChatGPT account.'); }
     };
     const ensureStarting = () => { if (record.state !== 'starting') throw new Error('Sign-in was cancelled.'); };
     try {
       await mkdir(managedRoot, { recursive: true, mode: 0o700 });
       await mkdir(home, { mode: 0o700 });
+      await writeFile(signInMarker(home), `${JSON.stringify({ profilesFile: resolve(profilesFile) })}\n`, { mode: 0o600, flag: 'wx' });
       ensureStarting();
       record.client = session(home, (message) => {
         if (message.method === 'account/login/completed') { notification = message; record.finalization = finish(); }
@@ -715,5 +760,5 @@ export function createAccounts({
     }
   }
 
-  return { profiles, list, addCurrent, addProvider, renameProfile, usagePreferences, setUsagePreferences, ensureDefaultClaude, defaultClaudeConfigDir, defaultClaudeCandidate, collectorStatus, installCollector, uninstallCollector, migrateCollectors, chainedStatusLine, captureSnapshot, removeProfile, startLogin, connection, activeConnection, cancelLogin, close };
+  return { profiles, list, addCurrent, addProvider, renameProfile, usagePreferences, setUsagePreferences, ensureDefaultClaude, defaultClaudeConfigDir, defaultClaudeCandidate, collectorStatus, installCollector, uninstallCollector, migrateCollectors, chainedStatusLine, captureSnapshot, removeProfile, startLogin, connection, activeConnection, cancelLogin, sweepSignIns, close };
 }

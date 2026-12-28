@@ -7,8 +7,9 @@ import SystemProcesses
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let monitor = SystemMonitor()
     private let processes = ProcessesWindowModel()
-    private let disk = DiskWindowModel()
-    private let openRouter: OpenRouterAccount
+    private let disk: DiskWindowModel
+    /// `nil` when this build does not offer OpenRouter (`AIProviderChoice.offersOpenRouter`).
+    private let openRouter: OpenRouterAccount?
     /// Made with the OpenRouter account before whether a key is stored is first read, so it hears every check.
     private let explain: ExplainCenter
     private let mainWindowState = MainWindowState()
@@ -44,9 +45,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         content: SettingsView(center: explain, openRouter: openRouter)
     )
     private var statusMenu: StatusMenuController?
+    /// Quits once the running cleanup has ended, after the user chose to.
+    private var quitAfterCleanup: Task<Void, Never>?
 
-    override init() {
-        let openRouter = OpenRouterAccount.live()
+    /// `disk` is given only by tests, which quit during a cleanup of made-up items.
+    init(disk: DiskWindowModel = DiskWindowModel()) {
+        self.disk = disk
+        let openRouter = AIProviderChoice.offersOpenRouter ? OpenRouterAccount.live() : nil
         self.openRouter = openRouter
         explain = ExplainCenter.live(openRouter: openRouter)
         super.init()
@@ -76,7 +81,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu.update(monitor.summary, logicalCoreCount: nil, topGroups: TopGroups(attribution: nil, samplingFailed: false))
         monitor.start()
         // Whether an OpenRouter key is stored, read off the main actor.
-        Task { await openRouter.refreshKey() }
+        Task { await openRouter?.refreshKey() }
+    }
+
+    /// Quitting while a cleanup runs would leave it half done and kill the tool it runs, so the user chooses to wait for
+    /// it, to stop it first, or not to quit. The app quits only once the cleanup, and any tool it started, has ended.
+    /// Meanwhile it stays usable, so quitting again asks again.
+    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        guard disk.isCleaning else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "A cleanup is still running"
+        alert.informativeText = "System can quit once it has finished. If you stop it, items not moved yet stay where "
+            + "they are, and a running tool is told to stop."
+        alert.addButton(withTitle: "Quit When Finished")
+        alert.addButton(withTitle: "Stop and Quit")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        let answer = alert.runModal()
+        quitAfterCleanup?.cancel()
+        quitAfterCleanup = nil
+        guard answer != .alertThirdButtonReturn else { return .terminateCancel }
+        // It may have ended while the question was open.
+        guard disk.isCleaning else { return .terminateNow }
+        if answer == .alertSecondButtonReturn { disk.stopCleanup() }
+        quitAfterCleanup = Task {
+            await disk.waitForCleanup()
+            guard !Task.isCancelled else { return }
+            NSApp.terminate(nil)
+        }
+        return .terminateCancel
     }
 
     func applicationWillTerminate(_: Notification) {
@@ -107,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // stored, are read again each time it is shown: whether a key is stored first, so the availability read is
             // the latest check of whether OpenRouter can be used (`OpenRouterChecks`) and its answer is the one that
             // counts.
-            Task { await openRouter.refreshKey() }
+            Task { await openRouter?.refreshKey() }
             Task { await explain.refreshAvailability() }
         case .commandLineHelper: showCommandLineHelper()
         case .about:

@@ -87,7 +87,7 @@ public actor CleanupExecutor {
         let outcome: CleanupResult.Outcome
         switch preview.action {
         case let .trash(items):
-            outcome = .trash(items.map(move))
+            outcome = .trash(await move(items, rule: preview.rule.id))
         case let .command(_, .success(command)):
             outcome = .command(command, await commands.run(command))
         case let .command(_, .failure(reason)):
@@ -102,17 +102,47 @@ public actor CleanupExecutor {
                       finishedAt: Date(), freeBefore: before, freeAfter: after)
     }
 
-    /// Checks the item again and moves it to the Trash. The check and the move are separate calls, so another item can
-    /// take its place in between, or the folder holding it can be moved elsewhere, into a protected folder say, with a
-    /// link left at its path. So the folder holding it is opened at the check and held open until the move is settled;
-    /// afterwards what reached the Trash is compared with the scanned item, and the folder at the item's path with the
-    /// one held: only the scanned item, taken from that folder, counts as moved. Anything else is put back into the held
-    /// folder, wherever it is now, never through a path that may lead elsewhere and never over what is there now; and
-    /// what cannot be checked or put back is reported failed, with where it is in the Trash. A change undone before the
-    /// second check is not seen, but then the item moved is still the scanned one, from a folder that was at its path
-    /// at both checks.
-    private func move(_ item: CleanupItem) -> CleanupResult.ItemOutcome {
+    /// Moves the items one at a time and returns what became of each, in the order given. With an age rule, an item whose
+    /// rule folder holds another's goes first: a move touches the folder it takes from, which would make every project
+    /// around that folder look just used.
+    private func move(_ items: [CleanupItem], rule: ReclaimRuleID) async -> [CleanupResult.ItemOutcome] {
+        var order = Array(items.indices)
+        if ReclaimRules.testsAge(rule) {
+            let depths = items.map { $0.root.split(separator: "/").count }
+            order.sort { (depths[$0], $0) < (depths[$1], $1) }
+        }
+        var outcomes: [Int: CleanupResult.ItemOutcome] = [:]
+        for index in order { outcomes[index] = await move(items[index], rule: rule) }
+        return items.indices.compactMap { outcomes[$0] }
+    }
+
+    /// Why an item whose rule tests its age must stay, read from the disk now, since the scan may be of any age; `nil`
+    /// when it is still old enough or its rule has no age test. An item that is no longer the scanned one is refused
+    /// before anything is read for its age.
+    private func ageRefusal(_ item: CleanupItem, rule: ReclaimRuleID) async -> CleanupSkipReason? {
+        guard ReclaimRules.testsAge(rule) else { return nil }
+        if let reason = item.revalidate(protection, identify: identify) { return reason }
+        let age = await ReclaimRules.recheckAge(of: item.path, root: item.root, rule: rule, home: protection.home)
+        if Task.isCancelled { return .stopped }
+        return switch age {
+        case .old: nil
+        case .touched: .touched
+        case .unknown: .ageUnknown
+        }
+    }
+
+    /// Checks the item again, its age first when its rule tests one, and moves it to the Trash. The check and the move
+    /// are separate calls, so another item can take its place in between, or the folder holding it can be moved
+    /// elsewhere, into a protected folder say, with a link left at its path. So the folder holding it is opened at the
+    /// check and held open until the move is settled; afterwards what reached the Trash is compared with the scanned
+    /// item, and the folder at the item's path with the one held: only the scanned item, taken from that folder, counts
+    /// as moved. Anything else is put back into the held folder, wherever it is now, never through a path that may lead
+    /// elsewhere and never over what is there now; and what cannot be checked or put back is reported failed, with
+    /// where it is in the Trash. A change undone before the second check is not seen, but then the item moved is still
+    /// the scanned one, from a folder that was at its path at both checks.
+    private func move(_ item: CleanupItem, rule: ReclaimRuleID) async -> CleanupResult.ItemOutcome {
         if Task.isCancelled { return .init(path: item.path, status: .skipped(.stopped)) }
+        if let reason = await ageRefusal(item, rule: rule) { return .init(path: item.path, status: .skipped(reason)) }
         let folder: HeldFolder
         switch item.check(protection, identify: identify) {
         case let .failure(reason): return .init(path: item.path, status: .skipped(reason))

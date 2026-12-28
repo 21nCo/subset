@@ -31,7 +31,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(action("Capture Window", symbol: "macwindow", shortcut: .captureWindow) { [weak self] in self?.appState.captureWindow() })
         menu.addItem(action("Capture Fullscreen", symbol: "rectangle.inset.filled", shortcut: .captureFullscreen) { [weak self] in self?.appState.captureFullscreen() })
         menu.addItem(action("Capture Previous Area", symbol: "arrow.counterclockwise", key: "p") { [weak self] in self?.appState.capturePreviousArea() })
-        menu.addItem(action("Scrolling Capture", symbol: "arrow.down.to.line.compact", key: "s") { [weak self] in self?.appState.captureScrolling() })
         menu.addItem(action("Self-Timer", symbol: "timer", key: "t") { [weak self] in self?.appState.captureWithTimer() })
         menu.addItem(.separator())
         menu.addItem(action(appState.isRecording ? "Stop Recording" : "Record Screen", symbol: appState.isRecording ? "stop.circle.fill" : "record.circle", shortcut: .recordScreen) { [weak self] in
@@ -92,14 +91,22 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private func openFileInEditor() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg, .image]
-        guard panel.runModal() == .OK, let url = panel.url, let image = NSImage(contentsOf: url) else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let image = NSImage(contentsOf: url) else {
+            appState.showError(AppState.unreadableImageMessage(url))
+            return
+        }
         appState.openEditor(image: image)
     }
 
     private func pinFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg, .image]
-        guard panel.runModal() == .OK, let url = panel.url, let image = NSImage(contentsOf: url) else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let image = NSImage(contentsOf: url) else {
+            appState.showError(AppState.unreadableImageMessage(url))
+            return
+        }
         appState.pinController?.pin(image: image, title: url.deletingPathExtension().lastPathComponent)
     }
 }

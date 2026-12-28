@@ -246,3 +246,45 @@ test('concurrent sign-in requests start only one sign-in', async (t) => {
   const busy = results.filter((result) => result.status === 'rejected' && /Finish or cancel/.test(result.reason.message));
   assert.equal(busy.length, 2);
 });
+
+test('the sweep deletes only the abandoned sign-in homes of this configuration', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-accounts-sweep-'));
+  const binary = join(root, 'fake-codex');
+  const managedRoot = join(root, 'managed');
+  const profilesFile = join(root, 'config', 'profiles.json');
+  await writeFile(binary, `#!/usr/bin/env node
+import readline from 'node:readline';
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const message = JSON.parse(line);
+  if (!message.id) continue;
+  const result = message.method === 'account/login/start'
+    ? { type: 'chatgpt', loginId: 'pending-login', authUrl: 'https://chatgpt.com/test-sign-in' } : {};
+  process.stdout.write(JSON.stringify({ id: message.id, result }) + '\\n');
+}
+`, { mode: 0o700 });
+  const stopped = createAccounts({ profilesFile, managedRoot, codexBinary: binary, loginTimeoutMs: 60_000 });
+  const accounts = createAccounts({ profilesFile, managedRoot, codexBinary: binary });
+  t.after(async () => { await stopped.close(); await accounts.close(); await rm(root, { recursive: true, force: true }); });
+  assert.deepEqual(await accounts.sweepSignIns(), []);
+  const abandoned = await stopped.startLogin('Abandoned');
+  assert.deepEqual(await stopped.sweepSignIns(), [], 'a sign-in of this server is not abandoned');
+
+  const home = async (index, marker) => {
+    const id = `chatgpt_00000000-0000-4000-8000-00000000000${index}`;
+    await mkdir(join(managedRoot, id));
+    if (marker) await writeFile(join(managedRoot, id, '.subset-sign-in.json'), JSON.stringify(marker));
+    return id;
+  };
+  const unmarked = await home(1);
+  const otherConfiguration = await home(2, { profilesFile: join(root, 'other', 'profiles.json') });
+  const saved = await home(3, { profilesFile });
+  await mkdir(join(root, 'config'));
+  await writeFile(profilesFile, '[');
+  await assert.rejects(accounts.sweepSignIns(), /Could not read usage profiles/);
+  assert.equal((await readdir(managedRoot)).length, 4);
+
+  await writeFile(profilesFile, JSON.stringify([{ id: saved, label: '', codexHome: join(managedRoot, saved), managed: true }]));
+  assert.deepEqual(await accounts.sweepSignIns(), [abandoned.id]);
+  assert.deepEqual((await readdir(managedRoot)).sort(), [unmarked, otherConfiguration, saved]);
+  assert.deepEqual(await readdir(join(managedRoot, saved)), []);
+});

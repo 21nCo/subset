@@ -5,6 +5,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { receiptFor } from '../src/commands/install.mjs';
 import { ApplicationsFoldersError, applicationsFolders, detectApps, PLUTIL, receiptFile } from '../src/macos/apps.mjs';
+import { allowTestOverrides } from '../src/overrides.mjs';
+import { trashFolder } from '../src/macos/trash.mjs';
 import { linkApp, makeApp, stubPlutil, stubPlutilSkip, writeReceipt } from './helpers.mjs';
 
 const root = mkdtempSync(path.join(tmpdir(), 'subset-apps-test-'));
@@ -44,6 +46,17 @@ test('looks in /Applications and ~/Applications, or in the two folders of SUBSET
     assert.throws(() => applicationsFolders({ env: { SUBSET_APPLICATIONS_DIRS: value }, home: '/Users/alex' }), ApplicationsFoldersError, value);
   }
   assert.equal(receiptFile('/Users/alex', 'dev.subset.breaks'), path.join('/Users/alex', 'Library', 'Application Support', 'Subset', 'receipts', 'dev.subset.breaks.json'));
+});
+
+test('ignores SUBSET_APPLICATIONS_DIRS and SUBSET_TRASH_DIR outside tests', () => {
+  allowTestOverrides(false);
+  try {
+    const env = { SUBSET_APPLICATIONS_DIRS: `/a${path.delimiter}/b`, SUBSET_TRASH_DIR: '/t' };
+    assert.deepEqual(applicationsFolders({ env, home: '/Users/alex' }).map((folder) => folder.dir), ['/Applications', '/Users/alex/Applications']);
+    assert.equal(trashFolder({ env, home: '/Users/alex' }), path.join('/Users/alex', '.Trash'));
+  } finally {
+    allowTestOverrides();
+  }
 });
 
 for (const [label, plutil] of plutils) {

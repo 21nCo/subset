@@ -11,11 +11,14 @@ final class DictationAppController: ObservableObject {
     /// Whether the current fn press started a session. Only that press's release inserts,
     /// so a press during finalization or during a window-started session does nothing.
     private var pressStartedSession = false
+    /// Runs only while Accessibility is missing, to notice when it is granted in System Settings.
+    private var accessibilityTimer: Timer?
 
     init(manager: DictationManager = DictationManager()) {
         self.manager = manager
         startHotkeyMonitoring()
         observeRecordingState()
+        observeAccessibility()
     }
 
     deinit {
@@ -53,6 +56,25 @@ final class DictationAppController: ObservableObject {
                 manager.cancelDictation()
             }
         )
+    }
+
+    /// Makes fn work as soon as Accessibility is granted, without a relaunch.
+    private func observeAccessibility() {
+        manager.$isAccessibilityTrusted
+            .removeDuplicates()
+            .sink { [weak self] isTrusted in
+                guard let self else { return }
+                accessibilityTimer?.invalidate()
+                accessibilityTimer = nil
+                if isTrusted {
+                    hotkeyMonitor.reinstallMonitors()
+                } else {
+                    accessibilityTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.manager.refreshAccessibilityStatus() }
+                    }
+                }
+            }
+            .store(in: &cancellables)
     }
 
     private func observeRecordingState() {

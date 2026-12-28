@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as nodeFs from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { emptyStore, parseStore } from '@subset.dev/timer-core';
+import { TIMER_SCHEMA_VERSION, emptyStore, parseStore } from '@subset.dev/timer-core';
 
 const TEMP_SUFFIX = /\.\d+\.[0-9a-f]{8}\.tmp$/;
 const MARKS_VERSION = 1;
@@ -47,6 +47,21 @@ const isPlay = (entry) =>
 
 function isCode(error, ...codes) {
   return error && codes.includes(error.code);
+}
+
+/** `state.json` was written by a newer Timer, so this one neither reads nor replaces it. */
+export class StoreTooNewError extends Error {
+  constructor(schemaVersion) {
+    super(`The Timer data was saved by a newer version of Timer (schema version ${schemaVersion}; this version reads ${TIMER_SCHEMA_VERSION}). Update Timer to use it.`);
+    this.name = 'StoreTooNewError';
+    this.code = 'store_too_new';
+  }
+}
+
+/** Throws `StoreTooNewError` when `value`, the content of `state.json`, has a schema version above the known one. */
+export function refuseNewerStore(value) {
+  const version = value?.schemaVersion;
+  if (typeof version === 'number' && version > TIMER_SCHEMA_VERSION) throw new StoreTooNewError(version);
 }
 
 /** Writes all of `bytes`, as one write(2) may take only part of them, for example on a full disk. */
@@ -142,7 +157,10 @@ export function createStateStore(paths, { fs = nodeFs, log = () => {}, now = Dat
     log(`state.json could not be read (${reason}); moved it to ${basename(target)} and started with no timers.`);
   }
 
-  /** Reads the store. A missing file is an empty store; an unreadable one is moved aside first. */
+  /**
+   * Reads the store. A missing file is an empty store; an unreadable one is moved aside first. One
+   * with a newer schema version is left as it is and throws `StoreTooNewError`.
+   */
   function load() {
     removeLeftovers();
     let text;
@@ -159,6 +177,7 @@ export function createStateStore(paths, { fs = nodeFs, log = () => {}, now = Dat
       moveAside(`invalid JSON: ${error.message}`);
       return emptyStore();
     }
+    refuseNewerStore(value);
     const parsed = parseStore(value);
     if (!parsed.ok) {
       moveAside(parsed.error.message);

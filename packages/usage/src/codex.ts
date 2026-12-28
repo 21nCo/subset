@@ -215,6 +215,7 @@ export async function readCodexProfile(profile: UsageProfile, options: { codexBi
   let nextId = 1;
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>();
   let transportError: Error | undefined;
+  let rateLimited = false;
   const rejectResponses = (error: Error) => { for (const waiter of pending.values()) waiter.reject(error); pending.clear(); };
   const fail = (error: Error) => {
     transportError ??= error;
@@ -240,7 +241,12 @@ export async function readCodexProfile(profile: UsageProfile, options: { codexBi
     const waiter = pending.get(id);
     if (!waiter) return;
     pending.delete(id);
-    if (message.error !== undefined) waiter.reject(new Error('Codex app-server request failed.'));
+    if (message.error !== undefined) {
+      // The app-server passes on the HTTP status of a rate-limited read only as text; the text itself is not kept.
+      const detail = object(message.error)?.message;
+      rateLimited ||= typeof detail === 'string' && /\b429\b|too many requests/i.test(detail);
+      waiter.reject(new Error('Codex app-server request failed.'));
+    }
     else if (!Object.hasOwn(message, 'result')) waiter.reject(new Error('Codex app-server response malformed.'));
     else waiter.resolve(message.result);
   });
@@ -276,7 +282,8 @@ export async function readCodexProfile(profile: UsageProfile, options: { codexBi
     return normalizeCodexRead(profile, account, limits, new Date());
   } catch (error) {
     const safe = error instanceof Error && /^Codex app-server (closed|request failed|timed out|response malformed)\.$/.test(error.message) ? error.message : 'Could not read Codex usage from this profile.';
-    return empty('unavailable', safe);
+    const failed = empty('unavailable', safe);
+    return rateLimited ? { ...failed, errors: [{ code: 'codex_rate_limited', message: safe }] } : failed;
   } finally {
     if (timer) clearTimeout(timer);
     lines.close();

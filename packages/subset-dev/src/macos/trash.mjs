@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { accessSync, chmodSync, constants, lstatSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { testOverride } from '../overrides.mjs';
 import { INSTALL_TOOLS, removeStaged } from './install.mjs';
 import { alive } from './lock.mjs';
 import { runTool } from './verify.mjs';
@@ -40,10 +41,10 @@ export class TrashError extends Error {}
  */
 export const hiddenName = (dir, appName, kind) => path.join(dir, `.${appName}.app.subset-${kind}-${process.pid}-${randomBytes(6).toString('hex')}`);
 
-/** The Trash folder: SUBSET_TRASH_DIR when set (tests only; it must be absolute), otherwise ~/.Trash. */
+/** The Trash folder: SUBSET_TRASH_DIR when set (tests only, overrides.mjs; it must be absolute), otherwise ~/.Trash. */
 export function trashFolder({ env, home }) {
-  const override = env.SUBSET_TRASH_DIR;
-  if (override === undefined || override === '') return path.join(home, '.Trash');
+  const override = testOverride(env, 'SUBSET_TRASH_DIR');
+  if (override === undefined) return path.join(home, '.Trash');
   if (!path.isAbsolute(override)) throw new TrashError('SUBSET_TRASH_DIR must be an absolute folder');
   return override;
 }

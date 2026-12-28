@@ -29,7 +29,7 @@ test('timeout is judged by the clock between yields, so reads that each take a w
       { highWaterMark: 0 }
     );
     const fetch = async () => new Response(stream, { headers: { 'content-type': 'text/html' } });
-    await assert.rejects(operation('https://example.com/', { fetch, timeoutMs: 50 }), { code: 'timeout' });
+    await assert.rejects(operation('https://example.com/', { resolveHost: false, fetch, timeoutMs: 50 }), { code: 'timeout' });
     assert.ok(pulls <= 8, `read ${pulls} chunks of 10 ms each within a 50 ms limit`);
   }
 });
@@ -72,7 +72,7 @@ test('work that finishes after the limit ends with timeout, its response or body
       busy(120);
       return new Response(late.stream, { headers: { 'content-type': type } });
     };
-    await assert.rejects(operation('https://example.com/file', { fetch: lateFetch, timeoutMs: 50 }), { code: 'timeout' }, `${name} late response`);
+    await assert.rejects(operation('https://example.com/file', { resolveHost: false, fetch: lateFetch, timeoutMs: 50 }), { code: 'timeout' }, `${name} late response`);
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(late.cancelled, true, `${name} late response cancelled`);
 
@@ -97,7 +97,7 @@ test('work that finishes after the limit ends with timeout, its response or body
       return undefined;
     });
     const endingFetch = async () => new Response(ending.stream, { headers: { 'content-type': name === 'fetchResource' ? type : 'text/html' } });
-    await assert.rejects(operation('https://example.com/', { fetch: endingFetch, timeoutMs: 50 }), { code: 'timeout' }, `${name} late end of body`);
+    await assert.rejects(operation('https://example.com/', { resolveHost: false, fetch: endingFetch, timeoutMs: 50 }), { code: 'timeout' }, `${name} late end of body`);
 
     // The read that fills maxBytes arrives after the limit.
     const filling = trackedBody(async () => {
@@ -105,7 +105,7 @@ test('work that finishes after the limit ends with timeout, its response or body
       return 'abcd';
     });
     const fillingFetch = async () => new Response(filling.stream, { headers: { 'content-type': name === 'fetchResource' ? type : 'text/html' } });
-    await assert.rejects(operation('https://example.com/', { fetch: fillingFetch, timeoutMs: 50, maxBytes: 4 }), { code: 'timeout' }, `${name} late limit read`);
+    await assert.rejects(operation('https://example.com/', { resolveHost: false, fetch: fillingFetch, timeoutMs: 50, maxBytes: 4 }), { code: 'timeout' }, `${name} late limit read`);
     assert.equal(filling.cancelled, true, `${name} body cancelled after a late limit read`);
   }
 });
@@ -122,10 +122,10 @@ test('a request, resolution or read that fails after the limit leaves no unhandl
     for (const operation of [lib.fetchLinkDetails, lib.fetchResource]) {
       // A body read whose pull is busy past the limit and then errors.
       const body = () => new ReadableStream({ pull(controller) { busy(100); controller.error(new Error('body reset')); } }, { highWaterMark: 0 });
-      await expectTimeout('body', operation('https://example.com/', { fetch: async () => new Response(body(), { headers: { 'content-type': 'text/html' } }), timeoutMs: 50 }));
+      await expectTimeout('body', operation('https://example.com/', { resolveHost: false, fetch: async () => new Response(body(), { headers: { 'content-type': 'text/html' } }), timeoutMs: 50 }));
       // A request that fails after the limit.
       const fetch = async () => { await null; busy(100); throw new Error('connection reset'); };
-      await expectTimeout('request', operation('https://example.com/', { fetch, timeoutMs: 50 }));
+      await expectTimeout('request', operation('https://example.com/', { resolveHost: false, fetch, timeoutMs: 50 }));
       // A resolution that fails after the limit.
       const resolveHost = async () => { await null; busy(100); throw new Error('resolver down'); };
       await expectTimeout('resolution', operation('https://example.com/', { fetch, resolveHost, timeoutMs: 50 }));
@@ -163,7 +163,7 @@ test('memory held while reading follows the bytes kept, not the number of reads'
           }
         }, { highWaterMark: 0 });
         const fetch = async () => new Response(stream, { headers: { 'content-type': 'text/html' } });
-        await operation('https://example.com/', { fetch, timeoutMs: 60_000 }).catch(() => {});
+        await operation('https://example.com/', { resolveHost: false, fetch, timeoutMs: 60_000 }).catch(() => {});
         growth[name + ' ' + size + '-byte'] = end - start;
       }
     }

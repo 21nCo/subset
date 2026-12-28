@@ -35,7 +35,7 @@ export function isTrackingParameter(name: string): boolean {
   return name.startsWith('utm_') || TRACKING_PARAMETERS.has(name);
 }
 
-/** Parses an absolute http or https URL, or throws `LinkUrlError`. */
+/** Parses an absolute http or https URL and removes any `user:password@`, or throws `LinkUrlError`. */
 export function parseHttpUrl(input: string | URL, base?: string | URL): URL {
   let url: URL;
   try {
@@ -46,6 +46,8 @@ export function parseHttpUrl(input: string | URL, base?: string | URL): URL {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new LinkUrlError('unsupported-scheme', `Only http and https URLs are supported, not ${url.protocol}`);
   }
+  url.username = '';
+  url.password = '';
   return url;
 }
 
@@ -53,9 +55,9 @@ export function parseHttpUrl(input: string | URL, base?: string | URL): URL {
  * The canonical form of an http or https URL, used to recognize the same link saved twice.
  *
  * The WHATWG URL parser lowercases the scheme and host, converts an IDN host to punycode, removes the
- * scheme's default port and turns an empty path into `/`. On top of that the fragment is dropped unless it
- * is a client-side route (`#!` or `#/`), and tracking parameters are removed without reordering or
- * re-encoding the others. http and https stay distinct. Throws `LinkUrlError` for anything else.
+ * scheme's default port and turns an empty path into `/`. On top of that any `user:password@` is removed, the
+ * fragment is dropped unless it is a client-side route (`#!` or `#/`), and tracking parameters are removed
+ * without reordering or re-encoding the others. http and https stay distinct. Throws `LinkUrlError` for anything else.
  */
 export function canonicalizeUrl(input: string | URL): string {
   if (typeof input !== 'string' && !(input instanceof URL)) throw new LinkUrlError('invalid-url', 'Expected a URL string');

@@ -37,6 +37,9 @@ final class RegionCaptureController {
         self.onWillShowSelection = onWillShowSelection
     }
 
+    /// An area or a window is being selected, was just selected, or will be once a full-screen capture ends.
+    var isSelecting: Bool { completion != nil || !panels.isEmpty || deferredSelection != nil }
+
     func select(mode: Mode, completion: @escaping (CGRect?) -> Void) {
         guard fullscreenCapturesInProgress == 0 else {
             deferredSelection = (mode, completion)

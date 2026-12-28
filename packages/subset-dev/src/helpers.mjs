@@ -10,19 +10,11 @@ import { lstatSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { applicationsFolders, PLUTIL, readInfoPlist } from './macos/apps.mjs';
-import { runTool, TEAM_ID } from './macos/verify.mjs';
+import { DEVELOPER_ID_REQUIREMENT, runTool, TEAM_ID } from './macos/verify.mjs';
 
 /** The tools the lookup asks. Tests replace them with stand-ins. */
 export const HELPER_TOOLS = Object.freeze({ codesign: '/usr/bin/codesign', plutil: PLUTIL });
 const CODESIGN_TIMEOUT_MS = 60_000;
-
-/**
- * The code requirement a helper's signature must satisfy: a Developer ID Application certificate (leaf marker
- * 1.2.840.113635.100.6.1.13) issued by Apple's Developer ID CA (intermediate marker 1.2.840.113635.100.6.2.6) to the
- * Subset team. An ad-hoc signature can claim any TeamIdentifier (codesign --team-identifier), so the team alone is not
- * enough.
- */
-export const DEVELOPER_ID_REQUIREMENT = `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "${TEAM_ID}"`;
 
 /** The signals `subset` passes on to a native helper. */
 export const FORWARDED_SIGNALS = Object.freeze(['SIGINT', 'SIGTERM', 'SIGHUP']);

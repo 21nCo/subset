@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { isEmail, type UsageAccount } from './index.js';
+import { credentialEnvAllowed, isEmail, type UsageAccount } from './index.js';
 
 /**
  * Amp credit balance from the documented `amp usage` command. The Amp CLI owns its sign-in;
@@ -33,6 +33,7 @@ export function readAmpProfile(profile: AmpProfile, options: { ampBinary?: strin
   const fail = (code: string, message: string, state: UsageAccount['state'] = 'unavailable'): UsageAccount => ({
     id: profile.id, label: profile.label, provider: 'amp', source: 'amp usage', plan: null, observedAt: null, state, windows: [], resetCredits: null, errors: [{ code, message }],
   });
+  if (profile.credentialEnv && !credentialEnvAllowed('amp', profile.credentialEnv)) return Promise.resolve(fail('amp_refused_variable', 'The API key variable name must include AMP, such as AMP_WORK_API_KEY. Remove this account and add it again with such a name.', 'unauthorized'));
   const base = options.env ?? process.env;
   const env: NodeJS.ProcessEnv = { ...base };
   if (profile.credentialEnv) {

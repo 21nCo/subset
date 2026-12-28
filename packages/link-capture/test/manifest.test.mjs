@@ -28,6 +28,7 @@ describe('the declared permissions', () => {
       const { resolvedConfig } = await loadExtensionConfig(configPath);
       const manifest = JSON.parse(JSON.stringify(buildManifest(resolvedConfig, target, createTargetBuildOutputs(resolvedConfig))));
       assert.deepEqual(manifest, snapshot(target));
+      assert.equal(manifest.incognito, 'not_allowed');
       assert.deepEqual(manifest.permissions, [...LINK_CAPTURE_PERMISSIONS]);
       for (const key of ['host_permissions', 'optional_permissions', 'content_scripts', 'externally_connectable', 'web_accessible_resources']) {
         assert.equal(key in manifest, false, key);
@@ -61,15 +62,15 @@ describe('server access', () => {
     }
   });
 
-  it('builds match patterns for http, IP and IPv6 servers', () => {
+  it('builds match patterns for loopback http, IP and IPv6 servers', () => {
     assert.equal(serverOriginPattern('http://localhost:3000/'), 'http://localhost/*');
-    assert.equal(serverOriginPattern('http://192.168.1.5:8080'), 'http://192.168.1.5/*');
+    assert.equal(serverOriginPattern('https://192.168.1.5:8080'), 'https://192.168.1.5/*');
     assert.equal(serverOriginPattern('http://[::1]:8080/'), 'http://[::1]/*');
   });
 
-  it('refuses another scheme or credentials before asking the browser', async () => {
+  it('refuses another scheme, plain http off this computer or credentials before asking the browser', async () => {
     const { browser, calls } = createFakeBrowser();
-    for (const url of ['ftp://example.com', 'https://u:p@example.com', 'example.com', '*://*/*']) {
+    for (const url of ['ftp://example.com', 'http://bookmarks.example.com', 'http://192.168.1.5:8080', `https://${'user:test-password'}@example.com`, 'example.com', '*://*/*']) {
       await assert.rejects(requestServerAccess(browser, url), TypeError, url);
     }
     assert.deepEqual(calls, []);

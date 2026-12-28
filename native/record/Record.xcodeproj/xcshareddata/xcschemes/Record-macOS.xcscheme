@@ -14,9 +14,23 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "537A6BDDDCDEFDD660CE76AF"
+               BlueprintIdentifier = "CAB0019DF464674AC8496D2730E8EF11"
                BuildableName = "RecordMac.app"
                BlueprintName = "RecordMac"
+               ReferencedContainer = "container:Record.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "905943D76985E67577E7091AC4AA6557"
+               BuildableName = "RecordMacTests.xctest"
+               BlueprintName = "RecordMacTests"
                ReferencedContainer = "container:Record.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -30,13 +44,23 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "537A6BDDDCDEFDD660CE76AF"
+            BlueprintIdentifier = "CAB0019DF464674AC8496D2730E8EF11"
             BuildableName = "RecordMac.app"
             BlueprintName = "RecordMac"
             ReferencedContainer = "container:Record.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "905943D76985E67577E7091AC4AA6557"
+               BuildableName = "RecordMacTests.xctest"
+               BlueprintName = "RecordMacTests"
+               ReferencedContainer = "container:Record.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
@@ -53,7 +77,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "537A6BDDDCDEFDD660CE76AF"
+            BlueprintIdentifier = "CAB0019DF464674AC8496D2730E8EF11"
             BuildableName = "RecordMac.app"
             BlueprintName = "RecordMac"
             ReferencedContainer = "container:Record.xcodeproj">
@@ -70,7 +94,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "537A6BDDDCDEFDD660CE76AF"
+            BlueprintIdentifier = "CAB0019DF464674AC8496D2730E8EF11"
             BuildableName = "RecordMac.app"
             BlueprintName = "RecordMac"
             ReferencedContainer = "container:Record.xcodeproj">

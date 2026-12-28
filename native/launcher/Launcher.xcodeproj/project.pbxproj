@@ -7,103 +7,103 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		000E29B865F0EDB1EE328AB7 /* LauncherModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D9455EB5B6CA9171A4FC55 /* LauncherModels.swift */; };
-		0264FD37CAB05A88A84A0071 /* AvatarWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E81A740157A015BEF1FFD9 /* AvatarWindowController.swift */; };
-		068398CD535B74DBDC7AA97E /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A5AE6ADABAB23CCFCCE82DA5 /* AppIntents.framework */; };
-		22CD7E72B7D701C13F913511 /* WindowManagementService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B839D6F6AF001311E61F926A /* WindowManagementService.swift */; };
-		27C6791DEDE2D9ED22A28CD8 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FAF0E7FFB1DD00B1C8157852 /* AppKit.framework */; };
-		2BA305496D52EB787CBB8313 /* CoreData.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0BF056674A02C3786ED05D3F /* CoreData.framework */; };
-		382B382EE7DE3862723601A4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7663B40596F1EDB1EBAEF311 /* Assets.xcassets */; };
-		397A9C7005EAD6A587E1F3DE /* GlobalShortcutMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9614F41C269BA10A304C5E9 /* GlobalShortcutMonitor.swift */; };
-		3E63B43767B7DF27F7BCB805 /* EmojiSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99014887B18FF2F9B2D50DCA /* EmojiSearchService.swift */; };
-		402D9DED19A647A5E0F03D57 /* AppSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 437FD9C2971648712C281EA4 /* AppSearchService.swift */; };
-		418CCEA260F59CC4E5788938 /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D5A753F4335D988B07C724A /* PersistenceController.swift */; };
-		41E0C94FAEEAEDEF3ED84123 /* EmojiAnnotationIndex-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 7AEBD383DD203ED143806EF3 /* EmojiAnnotationIndex-LICENSE.txt */; };
-		4B1FF250E92F26749FB47884 /* LauncherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80135DF73957C85839B2BFA7 /* LauncherView.swift */; };
-		4FB892015F128606EEE1F679 /* StatusBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B05CC661D7B2D223F2F6866D /* StatusBarController.swift */; };
-		6999F1EF2F366B7B31C0D2D4 /* QuickNotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E6EB192EF51A28B96C1C60C /* QuickNotesView.swift */; };
-		6E40AF776D6A8DBB6F8B0674 /* LauncherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A56417E42195D157EFCC0EC /* LauncherTests.swift */; };
-		6F8644EEB4B66B47B868A651 /* FileSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94A5EC2257AD27BAF83566CA /* FileSearchService.swift */; };
-		795CA4DB1307E9F548EEC43C /* EmojiKit-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 4B807EDE3B9F3908F21BAA9C /* EmojiKit-LICENSE.txt */; };
-		89B916FF1BD25F64974DFE4E /* LauncherAppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51663647BCBC8921DE1F5EA5 /* LauncherAppState.swift */; };
-		99249EE1590724152B1F1860 /* EmojiAnnotationIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2670B19985D2790D27FF1CFD /* EmojiAnnotationIndex.swift */; };
-		B564C115632D8740E1AEC161 /* QuickNotesWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B53BAD27D369145FB70B7D5 /* QuickNotesWindowController.swift */; };
-		BD40F447A6227A19B0D5AD55 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FF4AF71117E69634556D72D0 /* SwiftUI.framework */; };
-		C624EE4B1489F3EB26CB2F5D /* EmojiKit in Frameworks */ = {isa = PBXBuildFile; productRef = B06F98AAF1C70E6EA2FF1532 /* EmojiKit */; };
-		D45F77DA9401B2CFD70377F6 /* Collection+Uniqued.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBCCD9179482C6597768EE55 /* Collection+Uniqued.swift */; };
-		E167C91D34668965E7E37151 /* LauncherIntentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2550AF0A79500CF754A56792 /* LauncherIntentBridge.swift */; };
-		E277CB002D2F24ABD7500652 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C669D494B4154D6DE5B3CB3E /* Carbon.framework */; };
-		E85BC402B706C710E4F541D7 /* QuickNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8F8F5CA607B998AD81B43A3 /* QuickNote.swift */; };
-		ED8843B9F49A4BD0C7C66241 /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C2D37CE0D35E353AB29A9C /* AvatarView.swift */; };
-		F0F7EA34A2CFDA4FFE653158 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC986256CDF50B1BE951DF4B /* AppDelegate.swift */; };
-		F749250E8A645BE7E116E240 /* LauncherApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6067CAB8AF1726BB5EE78F5B /* LauncherApp.swift */; };
-		F9E1D4B7E30A90327A106238 /* ShortcutSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E8AE455B655682C403E169C /* ShortcutSearchService.swift */; };
-		FAC508A81B606630628769E8 /* LauncherPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 699B9EF9E4DD76F7EAD27543 /* LauncherPanelController.swift */; };
+		0D13DC4B284AB85341A0548B29494899 /* EmojiAnnotationIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AF5C712ED2C3484D53B0D34802BA2B6 /* EmojiAnnotationIndex.swift */; };
+		0FEAC533B5F9E874464838CCDF71D6A9 /* FileSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28D4F8C09260FF3BCCF55EB4CB4C2005 /* FileSearchService.swift */; };
+		10E0C27E74429A80233CFF624C0C6495 /* EmojiAnnotationIndex-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8855BB37EF8CAED6D43FC0BCD7D1C0FD /* EmojiAnnotationIndex-LICENSE.txt */; };
+		1838AE8493B918E1DFF0F99775AB6506 /* CoreData.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A3A07D21A86BDC8DD59C3A863A5AF0E0 /* CoreData.framework */; };
+		1A79C8D63BBF7AB3BA724F3A714AE634 /* QuickNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27FA4FB06C66C1791EF00D83760F3E7A /* QuickNote.swift */; };
+		1CAB9762F185405BF5F362C9C3F811BE /* GlobalShortcutMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E070704B62E40E242411C7A66FFEB402 /* GlobalShortcutMonitor.swift */; };
+		2079F033CE5DA88226AE198735D71999 /* StatusBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E720186506E6EEF991286D73FD2C68 /* StatusBarController.swift */; };
+		392B3F7AA3C2269BD0220F0993C4A883 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB52C720DCB7BB59D0FB69988ED9C0B5 /* AppKit.framework */; };
+		403D043280E51753E3600BE2BD4A96E7 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8C3A9BF51C9042329D282DF698D38A55 /* Carbon.framework */; };
+		45DF7404A430C34541192D9F49D01054 /* WindowManagementService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FDDE2A91AB930ABDBD63FF859D24EE6 /* WindowManagementService.swift */; };
+		540F265BC7C819CCCA68F955EF62A6FB /* ShortcutSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2E31328A40D9A32D650BBE1F0CB355 /* ShortcutSearchService.swift */; };
+		567BE4317507BDCB67311007D21E9AED /* LauncherPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53FAECB9570BAAF427ADA8AAD19598CA /* LauncherPanelController.swift */; };
+		582065A32BCA88B83A05939EF956961D /* LauncherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B48DD73304AFD8DF4BC80301B991E1D /* LauncherView.swift */; };
+		5D663B71F2865EE3CB5BB3ECAE3B4FA4 /* Collection+Uniqued.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2F1C23D3FF20AAF6DA202749C6DD72A /* Collection+Uniqued.swift */; };
+		62CF63DD26620381271549E641FC2E07 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1787D7B4ACC11890BB8C0A29FB0883C1 /* SwiftUI.framework */; };
+		667D3561338724F867EBC212D7BAC745 /* LauncherApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2E6D1686FB460828B16A6EA087B71B /* LauncherApp.swift */; };
+		68ABF43029C45535EC9F51DB49690BC0 /* EmojiKit-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8B0A70F955BB329AA557CC781A141B02 /* EmojiKit-LICENSE.txt */; };
+		73A8D8E82EDA70360355A97F6A9CBFEB /* QuickNotesWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFFE1F158DB65AAB9ACC0752D9956411 /* QuickNotesWindowController.swift */; };
+		74A0AB53780D1BF8B118A737E099FF48 /* LauncherModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE797190ADCF41DAD22E46016CEE9CE2 /* LauncherModels.swift */; };
+		77597FC92C6DDE2B47B4DEF4785E165F /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49F302795246F86D86CDB8D96C248998 /* AvatarView.swift */; };
+		7A47BB7F278329985C9476D01D6032CB /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B57FDDFB2CA77E86CE49C8DEDED6EE48 /* AppDelegate.swift */; };
+		8AF3ABC128232394F96DE080AACBF14D /* AppSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E482D3BF02FA6B6F50FD153447C375 /* AppSearchService.swift */; };
+		9FC3810383A8EA845F9C6AA66D8FF10B /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B70316031500E459980B964354055136 /* AppIntents.framework */; };
+		AEDB5534F623A6620DD501E90500E9BC /* QuickNotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04FBD22D1A91CCBE2B60EB11ABA4A96E /* QuickNotesView.swift */; };
+		BB4AC16CADEAE2FA644945517521C219 /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78480DBCFB887A6259EDF0E5BB921F0F /* PersistenceController.swift */; };
+		C2D688CD26B3E9A51423B0349FDF5417 /* EmojiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 396B8D4EAE7F0AFB29DD62E71852E4AF /* EmojiKit */; };
+		C6B1E29C3D6DA9EF8AEE262CBBA6C605 /* LauncherIntentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E653A9E0B5801345AD66EBA65C9CAAA4 /* LauncherIntentBridge.swift */; };
+		CBA9C3393C09B377CCF4A4F41FF2521E /* AvatarWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E93C07682E1DB127B63B3CB85B4831 /* AvatarWindowController.swift */; };
+		CDA79BE214415AAC253F2F8D2E6755F5 /* LauncherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B439F74EE7FFAF45DC95BC4A3DB422 /* LauncherTests.swift */; };
+		E2F04C9707CAEFDE6D2365979F5CF29A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AD5C73F3A0CE970CBE32E2EBB1F1B885 /* Assets.xcassets */; };
+		FCC954301404D826D2706863A913D924 /* LauncherAppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6597B65838B76E44F191227519215850 /* LauncherAppState.swift */; };
+		FF0724523BD44F7E02B0FD5B0B567A6E /* EmojiSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5502BDED39A0B5740DFB4E0EE91392A5 /* EmojiSearchService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		3C5766D62046E9009919FC0D /* PBXContainerItemProxy */ = {
+		69717A6735E4A0A3EC53069E819922FA /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
-			containerPortal = 756426AC3BBFAB951F37D609 /* Project object */;
+			containerPortal = 0F19295BC079F86D45C91C3DA7F3702B /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = 83F16BBA2B93D750E060AA59;
+			remoteGlobalIDString = 5CCDD96DC2A0867AFEED2132DB27AEEA;
 			remoteInfo = Launcher;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		0BF056674A02C3786ED05D3F /* CoreData.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreData.framework; path = System/Library/Frameworks/CoreData.framework; sourceTree = SDKROOT; };
-		2550AF0A79500CF754A56792 /* LauncherIntentBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherIntentBridge.swift; sourceTree = "<group>"; };
-		2670B19985D2790D27FF1CFD /* EmojiAnnotationIndex.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EmojiAnnotationIndex.swift; sourceTree = "<group>"; };
-		3CB576745C6F745816F5937B /* LauncherTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LauncherTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		3D5A753F4335D988B07C724A /* PersistenceController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PersistenceController.swift; sourceTree = "<group>"; };
-		437FD9C2971648712C281EA4 /* AppSearchService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppSearchService.swift; sourceTree = "<group>"; };
-		43E81A740157A015BEF1FFD9 /* AvatarWindowController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AvatarWindowController.swift; sourceTree = "<group>"; };
-		4B807EDE3B9F3908F21BAA9C /* EmojiKit-LICENSE.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = "EmojiKit-LICENSE.txt"; sourceTree = "<group>"; };
-		51663647BCBC8921DE1F5EA5 /* LauncherAppState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherAppState.swift; sourceTree = "<group>"; };
-		5B53BAD27D369145FB70B7D5 /* QuickNotesWindowController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuickNotesWindowController.swift; sourceTree = "<group>"; };
-		6067CAB8AF1726BB5EE78F5B /* LauncherApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherApp.swift; sourceTree = "<group>"; };
-		699B9EF9E4DD76F7EAD27543 /* LauncherPanelController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherPanelController.swift; sourceTree = "<group>"; };
-		6E8AE455B655682C403E169C /* ShortcutSearchService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShortcutSearchService.swift; sourceTree = "<group>"; };
-		7663B40596F1EDB1EBAEF311 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		76ACD2F6D892C2F23999D329 /* Launcher.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Launcher.entitlements; sourceTree = "<group>"; };
-		7AEBD383DD203ED143806EF3 /* EmojiAnnotationIndex-LICENSE.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = "EmojiAnnotationIndex-LICENSE.txt"; sourceTree = "<group>"; };
-		80135DF73957C85839B2BFA7 /* LauncherView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherView.swift; sourceTree = "<group>"; };
-		82668C83371B4B14550E9F85 /* Launcher.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Launcher.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		8A56417E42195D157EFCC0EC /* LauncherTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherTests.swift; sourceTree = "<group>"; };
-		8E6EB192EF51A28B96C1C60C /* QuickNotesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuickNotesView.swift; sourceTree = "<group>"; };
-		94A5EC2257AD27BAF83566CA /* FileSearchService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FileSearchService.swift; sourceTree = "<group>"; };
-		99014887B18FF2F9B2D50DCA /* EmojiSearchService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EmojiSearchService.swift; sourceTree = "<group>"; };
-		A5AE6ADABAB23CCFCCE82DA5 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
-		B05CC661D7B2D223F2F6866D /* StatusBarController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StatusBarController.swift; sourceTree = "<group>"; };
-		B839D6F6AF001311E61F926A /* WindowManagementService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WindowManagementService.swift; sourceTree = "<group>"; };
-		B9614F41C269BA10A304C5E9 /* GlobalShortcutMonitor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GlobalShortcutMonitor.swift; sourceTree = "<group>"; };
-		C669D494B4154D6DE5B3CB3E /* Carbon.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Carbon.framework; path = System/Library/Frameworks/Carbon.framework; sourceTree = SDKROOT; };
-		C7D9455EB5B6CA9171A4FC55 /* LauncherModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherModels.swift; sourceTree = "<group>"; };
-		DBCCD9179482C6597768EE55 /* Collection+Uniqued.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "Collection+Uniqued.swift"; sourceTree = "<group>"; };
-		DC986256CDF50B1BE951DF4B /* AppDelegate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		E869ABC4FFE1AB4A5CB319DB /* macOS-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "macOS-Info.plist"; sourceTree = "<group>"; };
-		E8F8F5CA607B998AD81B43A3 /* QuickNote.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuickNote.swift; sourceTree = "<group>"; };
-		F1C2D37CE0D35E353AB29A9C /* AvatarView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AvatarView.swift; sourceTree = "<group>"; };
-		FAF0E7FFB1DD00B1C8157852 /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
-		FF4AF71117E69634556D72D0 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		04FBD22D1A91CCBE2B60EB11ABA4A96E /* QuickNotesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuickNotesView.swift; sourceTree = "<group>"; };
+		1787D7B4ACC11890BB8C0A29FB0883C1 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		27FA4FB06C66C1791EF00D83760F3E7A /* QuickNote.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuickNote.swift; sourceTree = "<group>"; };
+		28D4F8C09260FF3BCCF55EB4CB4C2005 /* FileSearchService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FileSearchService.swift; sourceTree = "<group>"; };
+		29C029B6250E800DB6E91844A232DFB7 /* Launcher.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Launcher.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2AF5C712ED2C3484D53B0D34802BA2B6 /* EmojiAnnotationIndex.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EmojiAnnotationIndex.swift; sourceTree = "<group>"; };
+		2B48DD73304AFD8DF4BC80301B991E1D /* LauncherView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherView.swift; sourceTree = "<group>"; };
+		49F302795246F86D86CDB8D96C248998 /* AvatarView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AvatarView.swift; sourceTree = "<group>"; };
+		53FAECB9570BAAF427ADA8AAD19598CA /* LauncherPanelController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherPanelController.swift; sourceTree = "<group>"; };
+		5502BDED39A0B5740DFB4E0EE91392A5 /* EmojiSearchService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EmojiSearchService.swift; sourceTree = "<group>"; };
+		5FDDE2A91AB930ABDBD63FF859D24EE6 /* WindowManagementService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WindowManagementService.swift; sourceTree = "<group>"; };
+		608958BBAFFEC675C6183C3E61DC076A /* macOS-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "macOS-Info.plist"; sourceTree = "<group>"; };
+		6597B65838B76E44F191227519215850 /* LauncherAppState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherAppState.swift; sourceTree = "<group>"; };
+		6A2E6D1686FB460828B16A6EA087B71B /* LauncherApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherApp.swift; sourceTree = "<group>"; };
+		78480DBCFB887A6259EDF0E5BB921F0F /* PersistenceController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PersistenceController.swift; sourceTree = "<group>"; };
+		82B439F74EE7FFAF45DC95BC4A3DB422 /* LauncherTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherTests.swift; sourceTree = "<group>"; };
+		8855BB37EF8CAED6D43FC0BCD7D1C0FD /* EmojiAnnotationIndex-LICENSE.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = "EmojiAnnotationIndex-LICENSE.txt"; sourceTree = "<group>"; };
+		8B0A70F955BB329AA557CC781A141B02 /* EmojiKit-LICENSE.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = "EmojiKit-LICENSE.txt"; sourceTree = "<group>"; };
+		8C3A9BF51C9042329D282DF698D38A55 /* Carbon.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Carbon.framework; path = System/Library/Frameworks/Carbon.framework; sourceTree = SDKROOT; };
+		A3A07D21A86BDC8DD59C3A863A5AF0E0 /* CoreData.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreData.framework; path = System/Library/Frameworks/CoreData.framework; sourceTree = SDKROOT; };
+		A4E93C07682E1DB127B63B3CB85B4831 /* AvatarWindowController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AvatarWindowController.swift; sourceTree = "<group>"; };
+		AD2E31328A40D9A32D650BBE1F0CB355 /* ShortcutSearchService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShortcutSearchService.swift; sourceTree = "<group>"; };
+		AD5C73F3A0CE970CBE32E2EBB1F1B885 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AFFE1F158DB65AAB9ACC0752D9956411 /* QuickNotesWindowController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuickNotesWindowController.swift; sourceTree = "<group>"; };
+		B2E720186506E6EEF991286D73FD2C68 /* StatusBarController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StatusBarController.swift; sourceTree = "<group>"; };
+		B57FDDFB2CA77E86CE49C8DEDED6EE48 /* AppDelegate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		B70316031500E459980B964354055136 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
+		B7E482D3BF02FA6B6F50FD153447C375 /* AppSearchService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppSearchService.swift; sourceTree = "<group>"; };
+		BB52C720DCB7BB59D0FB69988ED9C0B5 /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
+		CE797190ADCF41DAD22E46016CEE9CE2 /* LauncherModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherModels.swift; sourceTree = "<group>"; };
+		D2F1C23D3FF20AAF6DA202749C6DD72A /* Collection+Uniqued.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "Collection+Uniqued.swift"; sourceTree = "<group>"; };
+		E070704B62E40E242411C7A66FFEB402 /* GlobalShortcutMonitor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GlobalShortcutMonitor.swift; sourceTree = "<group>"; };
+		E2F61910C0A8A628821D64D1D81ABD9C /* Launcher.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Launcher.entitlements; sourceTree = "<group>"; };
+		E653A9E0B5801345AD66EBA65C9CAAA4 /* LauncherIntentBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LauncherIntentBridge.swift; sourceTree = "<group>"; };
+		EC7E54C4969C714341BE5798D985F4A2 /* LauncherTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LauncherTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		348F0D7BEDBDE75DCFF524F2 /* Frameworks */ = {
+		A620F960ACC1EAEE775877B0144CE339 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				068398CD535B74DBDC7AA97E /* AppIntents.framework in Frameworks */,
-				27C6791DEDE2D9ED22A28CD8 /* AppKit.framework in Frameworks */,
-				E277CB002D2F24ABD7500652 /* Carbon.framework in Frameworks */,
-				2BA305496D52EB787CBB8313 /* CoreData.framework in Frameworks */,
-				BD40F447A6227A19B0D5AD55 /* SwiftUI.framework in Frameworks */,
-				C624EE4B1489F3EB26CB2F5D /* EmojiKit in Frameworks */,
+				9FC3810383A8EA845F9C6AA66D8FF10B /* AppIntents.framework in Frameworks */,
+				392B3F7AA3C2269BD0220F0993C4A883 /* AppKit.framework in Frameworks */,
+				403D043280E51753E3600BE2BD4A96E7 /* Carbon.framework in Frameworks */,
+				1838AE8493B918E1DFF0F99775AB6506 /* CoreData.framework in Frameworks */,
+				62CF63DD26620381271549E641FC2E07 /* SwiftUI.framework in Frameworks */,
+				C2D688CD26B3E9A51423B0349FDF5417 /* EmojiKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		B5E9CEEC4D2DF081EDCB51FA /* Frameworks */ = {
+		CBB2F4C528FD8C5BD3FA2D0B5159E7DD /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -113,127 +113,127 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		3D71820979048548119449B4 = {
+		23D1AED6D77D5C85D67C47EADB5010CE /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				F716CE2B5A429C4CFC404519 /* Products */,
-				9FEAF403BDED16C3814E80D3 /* Frameworks */,
-				41C38BE49B1A091F459D780B /* MacApp */,
-				C49B1F8AC183DB1A9145979F /* Shared */,
-				AED4F253EAC0FA7AC014E2F2 /* Tests */,
-			);
-			sourceTree = "<group>";
-		};
-		41C38BE49B1A091F459D780B /* MacApp */ = {
-			isa = PBXGroup;
-			children = (
-				DC986256CDF50B1BE951DF4B /* AppDelegate.swift */,
-				43E81A740157A015BEF1FFD9 /* AvatarWindowController.swift */,
-				6067CAB8AF1726BB5EE78F5B /* LauncherApp.swift */,
-				2550AF0A79500CF754A56792 /* LauncherIntentBridge.swift */,
-				699B9EF9E4DD76F7EAD27543 /* LauncherPanelController.swift */,
-				5B53BAD27D369145FB70B7D5 /* QuickNotesWindowController.swift */,
-				B05CC661D7B2D223F2F6866D /* StatusBarController.swift */,
-				7663B40596F1EDB1EBAEF311 /* Assets.xcassets */,
-				E869ABC4FFE1AB4A5CB319DB /* macOS-Info.plist */,
-				76ACD2F6D892C2F23999D329 /* Launcher.entitlements */,
-				4B807EDE3B9F3908F21BAA9C /* EmojiKit-LICENSE.txt */,
-			);
-			name = MacApp;
-			path = MacApp;
-			sourceTree = "<group>";
-		};
-		9FEAF403BDED16C3814E80D3 /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				A5AE6ADABAB23CCFCCE82DA5 /* AppIntents.framework */,
-				FAF0E7FFB1DD00B1C8157852 /* AppKit.framework */,
-				C669D494B4154D6DE5B3CB3E /* Carbon.framework */,
-				0BF056674A02C3786ED05D3F /* CoreData.framework */,
-				FF4AF71117E69634556D72D0 /* SwiftUI.framework */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
-		AED4F253EAC0FA7AC014E2F2 /* Tests */ = {
-			isa = PBXGroup;
-			children = (
-				8A56417E42195D157EFCC0EC /* LauncherTests.swift */,
-			);
-			name = Tests;
-			path = Tests;
-			sourceTree = "<group>";
-		};
-		B8B9CA9191A784B06FDBA7FC /* Models */ = {
-			isa = PBXGroup;
-			children = (
-				C7D9455EB5B6CA9171A4FC55 /* LauncherModels.swift */,
-				E8F8F5CA607B998AD81B43A3 /* QuickNote.swift */,
-			);
-			name = Models;
-			path = Models;
-			sourceTree = "<group>";
-		};
-		C49B1F8AC183DB1A9145979F /* Shared */ = {
-			isa = PBXGroup;
-			children = (
-				B8B9CA9191A784B06FDBA7FC /* Models */,
-				E50C52443999999B18E65701 /* Services */,
-				C8CF44BD670E4684526C0069 /* Views */,
-			);
-			name = Shared;
-			path = Shared;
-			sourceTree = "<group>";
-		};
-		C8CF44BD670E4684526C0069 /* Views */ = {
-			isa = PBXGroup;
-			children = (
-				F1C2D37CE0D35E353AB29A9C /* AvatarView.swift */,
-				80135DF73957C85839B2BFA7 /* LauncherView.swift */,
-				8E6EB192EF51A28B96C1C60C /* QuickNotesView.swift */,
+				49F302795246F86D86CDB8D96C248998 /* AvatarView.swift */,
+				2B48DD73304AFD8DF4BC80301B991E1D /* LauncherView.swift */,
+				04FBD22D1A91CCBE2B60EB11ABA4A96E /* QuickNotesView.swift */,
 			);
 			name = Views;
 			path = Views;
 			sourceTree = "<group>";
 		};
-		E50C52443999999B18E65701 /* Services */ = {
+		3865EFE77DC29550D5EE9C1F46198A18 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				437FD9C2971648712C281EA4 /* AppSearchService.swift */,
-				DBCCD9179482C6597768EE55 /* Collection+Uniqued.swift */,
-				2670B19985D2790D27FF1CFD /* EmojiAnnotationIndex.swift */,
-				99014887B18FF2F9B2D50DCA /* EmojiSearchService.swift */,
-				94A5EC2257AD27BAF83566CA /* FileSearchService.swift */,
-				B9614F41C269BA10A304C5E9 /* GlobalShortcutMonitor.swift */,
-				51663647BCBC8921DE1F5EA5 /* LauncherAppState.swift */,
-				3D5A753F4335D988B07C724A /* PersistenceController.swift */,
-				6E8AE455B655682C403E169C /* ShortcutSearchService.swift */,
-				B839D6F6AF001311E61F926A /* WindowManagementService.swift */,
-				7AEBD383DD203ED143806EF3 /* EmojiAnnotationIndex-LICENSE.txt */,
+				29C029B6250E800DB6E91844A232DFB7 /* Launcher.app */,
+				EC7E54C4969C714341BE5798D985F4A2 /* LauncherTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		8694B7B36A6D1DABEFEC50566D3A7870 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				82B439F74EE7FFAF45DC95BC4A3DB422 /* LauncherTests.swift */,
+			);
+			name = Tests;
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		9D2DD4CEED6C45E323464DAE256469D7 /* MacApp */ = {
+			isa = PBXGroup;
+			children = (
+				B57FDDFB2CA77E86CE49C8DEDED6EE48 /* AppDelegate.swift */,
+				A4E93C07682E1DB127B63B3CB85B4831 /* AvatarWindowController.swift */,
+				6A2E6D1686FB460828B16A6EA087B71B /* LauncherApp.swift */,
+				E653A9E0B5801345AD66EBA65C9CAAA4 /* LauncherIntentBridge.swift */,
+				53FAECB9570BAAF427ADA8AAD19598CA /* LauncherPanelController.swift */,
+				AFFE1F158DB65AAB9ACC0752D9956411 /* QuickNotesWindowController.swift */,
+				B2E720186506E6EEF991286D73FD2C68 /* StatusBarController.swift */,
+				AD5C73F3A0CE970CBE32E2EBB1F1B885 /* Assets.xcassets */,
+				608958BBAFFEC675C6183C3E61DC076A /* macOS-Info.plist */,
+				E2F61910C0A8A628821D64D1D81ABD9C /* Launcher.entitlements */,
+				8B0A70F955BB329AA557CC781A141B02 /* EmojiKit-LICENSE.txt */,
+			);
+			name = MacApp;
+			path = MacApp;
+			sourceTree = "<group>";
+		};
+		A408718B7B944A2A26C7C81ECE2E9493 = {
+			isa = PBXGroup;
+			children = (
+				3865EFE77DC29550D5EE9C1F46198A18 /* Products */,
+				C3E8CFAF224F0386C22572A7F0653921 /* Frameworks */,
+				9D2DD4CEED6C45E323464DAE256469D7 /* MacApp */,
+				B2269DB1143E159CB11BEDB84D8D0EC2 /* Shared */,
+				8694B7B36A6D1DABEFEC50566D3A7870 /* Tests */,
+			);
+			sourceTree = "<group>";
+		};
+		B2269DB1143E159CB11BEDB84D8D0EC2 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				E4140E57E05863EBEC08D092195A2809 /* Models */,
+				CECE8F31778ED9845E0C3484DDF0C445 /* Services */,
+				23D1AED6D77D5C85D67C47EADB5010CE /* Views */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C3E8CFAF224F0386C22572A7F0653921 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				B70316031500E459980B964354055136 /* AppIntents.framework */,
+				BB52C720DCB7BB59D0FB69988ED9C0B5 /* AppKit.framework */,
+				8C3A9BF51C9042329D282DF698D38A55 /* Carbon.framework */,
+				A3A07D21A86BDC8DD59C3A863A5AF0E0 /* CoreData.framework */,
+				1787D7B4ACC11890BB8C0A29FB0883C1 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		CECE8F31778ED9845E0C3484DDF0C445 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				B7E482D3BF02FA6B6F50FD153447C375 /* AppSearchService.swift */,
+				D2F1C23D3FF20AAF6DA202749C6DD72A /* Collection+Uniqued.swift */,
+				2AF5C712ED2C3484D53B0D34802BA2B6 /* EmojiAnnotationIndex.swift */,
+				5502BDED39A0B5740DFB4E0EE91392A5 /* EmojiSearchService.swift */,
+				28D4F8C09260FF3BCCF55EB4CB4C2005 /* FileSearchService.swift */,
+				E070704B62E40E242411C7A66FFEB402 /* GlobalShortcutMonitor.swift */,
+				6597B65838B76E44F191227519215850 /* LauncherAppState.swift */,
+				78480DBCFB887A6259EDF0E5BB921F0F /* PersistenceController.swift */,
+				AD2E31328A40D9A32D650BBE1F0CB355 /* ShortcutSearchService.swift */,
+				5FDDE2A91AB930ABDBD63FF859D24EE6 /* WindowManagementService.swift */,
+				8855BB37EF8CAED6D43FC0BCD7D1C0FD /* EmojiAnnotationIndex-LICENSE.txt */,
 			);
 			name = Services;
 			path = Services;
 			sourceTree = "<group>";
 		};
-		F716CE2B5A429C4CFC404519 /* Products */ = {
+		E4140E57E05863EBEC08D092195A2809 /* Models */ = {
 			isa = PBXGroup;
 			children = (
-				82668C83371B4B14550E9F85 /* Launcher.app */,
-				3CB576745C6F745816F5937B /* LauncherTests.xctest */,
+				CE797190ADCF41DAD22E46016CEE9CE2 /* LauncherModels.swift */,
+				27FA4FB06C66C1791EF00D83760F3E7A /* QuickNote.swift */,
 			);
-			name = Products;
+			name = Models;
+			path = Models;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		83F16BBA2B93D750E060AA59 /* Launcher */ = {
+		5CCDD96DC2A0867AFEED2132DB27AEEA /* Launcher */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 2F57AE52E91C297C3EBDF7D5 /* Build configuration list for PBXNativeTarget "Launcher" */;
+			buildConfigurationList = 90862A2F3718E7F37D834D2BA44630F8 /* Build configuration list for PBXNativeTarget "Launcher" */;
 			buildPhases = (
-				335EF221B7787F0FE46DE174 /* Sources */,
-				348F0D7BEDBDE75DCFF524F2 /* Frameworks */,
-				8B42EE0FD046262E6922150C /* Resources */,
+				4CDDE7CF1D61DE4C9D135188D5B8199E /* Sources */,
+				A620F960ACC1EAEE775877B0144CE339 /* Frameworks */,
+				5C0027216C0AC35E37E66D2459F5A88B /* Resources */,
 			);
 			buildRules = (
 			);
@@ -241,49 +241,49 @@
 			);
 			name = Launcher;
 			packageProductDependencies = (
-				B06F98AAF1C70E6EA2FF1532 /* EmojiKit */,
+				396B8D4EAE7F0AFB29DD62E71852E4AF /* EmojiKit */,
 			);
 			productName = Launcher;
-			productReference = 82668C83371B4B14550E9F85 /* Launcher.app */;
+			productReference = 29C029B6250E800DB6E91844A232DFB7 /* Launcher.app */;
 			productType = "com.apple.product-type.application";
 		};
-		EDABDE96EF61D12BC0B3F15E /* LauncherTests */ = {
+		CF45F3D793E374E50AEF1D1F4F7AA691 /* LauncherTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = DDCE6AC934C98EC69B96F2B0 /* Build configuration list for PBXNativeTarget "LauncherTests" */;
+			buildConfigurationList = F4DD405A8ED9AAFC46EA9838DBAD26CD /* Build configuration list for PBXNativeTarget "LauncherTests" */;
 			buildPhases = (
-				BDF0983797C30EE3FDD7F4DE /* Sources */,
-				B5E9CEEC4D2DF081EDCB51FA /* Frameworks */,
-				B257FAA7273F659093E57275 /* Resources */,
+				9363EADF48DBD08F70632FDB02E1A905 /* Sources */,
+				CBB2F4C528FD8C5BD3FA2D0B5159E7DD /* Frameworks */,
+				C5CE9ECE93C3B7F09B2A3F8335B294C2 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				5DBAA8AF58C47ED8BB8B3C55 /* PBXTargetDependency */,
+				E7B3D7004BF6DB1AF5D6DF6E199089B0 /* PBXTargetDependency */,
 			);
 			name = LauncherTests;
 			productName = LauncherTests;
-			productReference = 3CB576745C6F745816F5937B /* LauncherTests.xctest */;
+			productReference = EC7E54C4969C714341BE5798D985F4A2 /* LauncherTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		756426AC3BBFAB951F37D609 /* Project object */ = {
+		0F19295BC079F86D45C91C3DA7F3702B /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				LastSwiftUpdateCheck = 2640;
 				LastUpgradeCheck = 2640;
 				TargetAttributes = {
-					83F16BBA2B93D750E060AA59 = {
+					5CCDD96DC2A0867AFEED2132DB27AEEA = {
 						CreatedOnToolsVersion = 26.4;
 					};
-					EDABDE96EF61D12BC0B3F15E = {
+					CF45F3D793E374E50AEF1D1F4F7AA691 = {
 						CreatedOnToolsVersion = 26.4;
-						TestTargetID = 83F16BBA2B93D750E060AA59;
+						TestTargetID = 5CCDD96DC2A0867AFEED2132DB27AEEA;
 					};
 				};
 			};
-			buildConfigurationList = 34D1F6A804D78E57CABD17AE /* Build configuration list for PBXProject "Launcher" */;
+			buildConfigurationList = BAFC757200FA6053747AE552EAD72BCC /* Build configuration list for PBXProject "Launcher" */;
 			compatibilityVersion = "Xcode 3.2";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -291,34 +291,34 @@
 				en,
 				Base,
 			);
-			mainGroup = 3D71820979048548119449B4;
+			mainGroup = A408718B7B944A2A26C7C81ECE2E9493;
 			minimizedProjectReferenceProxies = 0;
 			packageReferences = (
-				980E100A7685993BCFA9604C /* XCRemoteSwiftPackageReference "EmojiKit" */,
+				E29A5C2BC1F6DF567FCBBB00145FF2D9 /* XCRemoteSwiftPackageReference "EmojiKit" */,
 			);
 			preferredProjectObjectVersion = 77;
-			productRefGroup = F716CE2B5A429C4CFC404519 /* Products */;
+			productRefGroup = 3865EFE77DC29550D5EE9C1F46198A18 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				83F16BBA2B93D750E060AA59 /* Launcher */,
-				EDABDE96EF61D12BC0B3F15E /* LauncherTests */,
+				5CCDD96DC2A0867AFEED2132DB27AEEA /* Launcher */,
+				CF45F3D793E374E50AEF1D1F4F7AA691 /* LauncherTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		8B42EE0FD046262E6922150C /* Resources */ = {
+		5C0027216C0AC35E37E66D2459F5A88B /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				382B382EE7DE3862723601A4 /* Assets.xcassets in Resources */,
-				795CA4DB1307E9F548EEC43C /* EmojiKit-LICENSE.txt in Resources */,
-				41E0C94FAEEAEDEF3ED84123 /* EmojiAnnotationIndex-LICENSE.txt in Resources */,
+				E2F04C9707CAEFDE6D2365979F5CF29A /* Assets.xcassets in Resources */,
+				68ABF43029C45535EC9F51DB49690BC0 /* EmojiKit-LICENSE.txt in Resources */,
+				10E0C27E74429A80233CFF624C0C6495 /* EmojiAnnotationIndex-LICENSE.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		B257FAA7273F659093E57275 /* Resources */ = {
+		C5CE9ECE93C3B7F09B2A3F8335B294C2 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -328,76 +328,56 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		335EF221B7787F0FE46DE174 /* Sources */ = {
+		4CDDE7CF1D61DE4C9D135188D5B8199E /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F0F7EA34A2CFDA4FFE653158 /* AppDelegate.swift in Sources */,
-				0264FD37CAB05A88A84A0071 /* AvatarWindowController.swift in Sources */,
-				F749250E8A645BE7E116E240 /* LauncherApp.swift in Sources */,
-				E167C91D34668965E7E37151 /* LauncherIntentBridge.swift in Sources */,
-				FAC508A81B606630628769E8 /* LauncherPanelController.swift in Sources */,
-				B564C115632D8740E1AEC161 /* QuickNotesWindowController.swift in Sources */,
-				4FB892015F128606EEE1F679 /* StatusBarController.swift in Sources */,
-				000E29B865F0EDB1EE328AB7 /* LauncherModels.swift in Sources */,
-				E85BC402B706C710E4F541D7 /* QuickNote.swift in Sources */,
-				402D9DED19A647A5E0F03D57 /* AppSearchService.swift in Sources */,
-				D45F77DA9401B2CFD70377F6 /* Collection+Uniqued.swift in Sources */,
-				99249EE1590724152B1F1860 /* EmojiAnnotationIndex.swift in Sources */,
-				3E63B43767B7DF27F7BCB805 /* EmojiSearchService.swift in Sources */,
-				6F8644EEB4B66B47B868A651 /* FileSearchService.swift in Sources */,
-				397A9C7005EAD6A587E1F3DE /* GlobalShortcutMonitor.swift in Sources */,
-				89B916FF1BD25F64974DFE4E /* LauncherAppState.swift in Sources */,
-				418CCEA260F59CC4E5788938 /* PersistenceController.swift in Sources */,
-				F9E1D4B7E30A90327A106238 /* ShortcutSearchService.swift in Sources */,
-				22CD7E72B7D701C13F913511 /* WindowManagementService.swift in Sources */,
-				ED8843B9F49A4BD0C7C66241 /* AvatarView.swift in Sources */,
-				4B1FF250E92F26749FB47884 /* LauncherView.swift in Sources */,
-				6999F1EF2F366B7B31C0D2D4 /* QuickNotesView.swift in Sources */,
+				7A47BB7F278329985C9476D01D6032CB /* AppDelegate.swift in Sources */,
+				CBA9C3393C09B377CCF4A4F41FF2521E /* AvatarWindowController.swift in Sources */,
+				667D3561338724F867EBC212D7BAC745 /* LauncherApp.swift in Sources */,
+				C6B1E29C3D6DA9EF8AEE262CBBA6C605 /* LauncherIntentBridge.swift in Sources */,
+				567BE4317507BDCB67311007D21E9AED /* LauncherPanelController.swift in Sources */,
+				73A8D8E82EDA70360355A97F6A9CBFEB /* QuickNotesWindowController.swift in Sources */,
+				2079F033CE5DA88226AE198735D71999 /* StatusBarController.swift in Sources */,
+				74A0AB53780D1BF8B118A737E099FF48 /* LauncherModels.swift in Sources */,
+				1A79C8D63BBF7AB3BA724F3A714AE634 /* QuickNote.swift in Sources */,
+				8AF3ABC128232394F96DE080AACBF14D /* AppSearchService.swift in Sources */,
+				5D663B71F2865EE3CB5BB3ECAE3B4FA4 /* Collection+Uniqued.swift in Sources */,
+				0D13DC4B284AB85341A0548B29494899 /* EmojiAnnotationIndex.swift in Sources */,
+				FF0724523BD44F7E02B0FD5B0B567A6E /* EmojiSearchService.swift in Sources */,
+				0FEAC533B5F9E874464838CCDF71D6A9 /* FileSearchService.swift in Sources */,
+				1CAB9762F185405BF5F362C9C3F811BE /* GlobalShortcutMonitor.swift in Sources */,
+				FCC954301404D826D2706863A913D924 /* LauncherAppState.swift in Sources */,
+				BB4AC16CADEAE2FA644945517521C219 /* PersistenceController.swift in Sources */,
+				540F265BC7C819CCCA68F955EF62A6FB /* ShortcutSearchService.swift in Sources */,
+				45DF7404A430C34541192D9F49D01054 /* WindowManagementService.swift in Sources */,
+				77597FC92C6DDE2B47B4DEF4785E165F /* AvatarView.swift in Sources */,
+				582065A32BCA88B83A05939EF956961D /* LauncherView.swift in Sources */,
+				AEDB5534F623A6620DD501E90500E9BC /* QuickNotesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		BDF0983797C30EE3FDD7F4DE /* Sources */ = {
+		9363EADF48DBD08F70632FDB02E1A905 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6E40AF776D6A8DBB6F8B0674 /* LauncherTests.swift in Sources */,
+				CDA79BE214415AAC253F2F8D2E6755F5 /* LauncherTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		5DBAA8AF58C47ED8BB8B3C55 /* PBXTargetDependency */ = {
+		E7B3D7004BF6DB1AF5D6DF6E199089B0 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = Launcher;
-			target = 83F16BBA2B93D750E060AA59 /* Launcher */;
-			targetProxy = 3C5766D62046E9009919FC0D /* PBXContainerItemProxy */;
+			target = 5CCDD96DC2A0867AFEED2132DB27AEEA /* Launcher */;
+			targetProxy = 69717A6735E4A0A3EC53069E819922FA /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		2D77F688E6067AB7EEB49512 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGNING_ALLOWED = NO;
-				DEFINES_MODULE = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.launcher.tests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 6.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Launcher.app/Contents/MacOS/Launcher";
-			};
-			name = Release;
-		};
-		3C8C5469114F456E18320B7A /* Debug */ = {
+		1995603B4DCCDC177239089821288006 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -422,32 +402,7 @@
 			};
 			name = Debug;
 		};
-		66860BA9E9359CE0714CC156 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = MacApp/Launcher.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
-				DEFINES_MODULE = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "MacApp/macOS-Info.plist";
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.launcher;
-				PRODUCT_NAME = Launcher;
-				SDKROOT = macosx;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Release;
-		};
-		7305B65A11F200A0AD6382DA /* Debug */ = {
+		36509E12E95625E3508F5053E5007B69 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -508,7 +463,72 @@
 			};
 			name = Debug;
 		};
-		CFCEB85278AA83D68A499765 /* Release */ = {
+		75CCE39E29A23879AFE8988AC2462AD2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				DEFINES_MODULE = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.launcher.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Launcher.app/Contents/MacOS/Launcher";
+			};
+			name = Release;
+		};
+		E7977ECE0D7DD15A37246B8E8D47C83B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = MacApp/Launcher.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "MacApp/macOS-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.launcher;
+				PRODUCT_NAME = Launcher;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		EE805DF2C08D733FC061BE94031DA659 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				DEFINES_MODULE = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.launcher.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Launcher.app/Contents/MacOS/Launcher";
+			};
+			name = Debug;
+		};
+		EF4AA1BB8B40BF1714EBAEC9FB6F1A69 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -562,52 +582,32 @@
 			};
 			name = Release;
 		};
-		D27833529AF021E41714183E /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGNING_ALLOWED = NO;
-				DEFINES_MODULE = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.launcher.tests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 6.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Launcher.app/Contents/MacOS/Launcher";
-			};
-			name = Debug;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		2F57AE52E91C297C3EBDF7D5 /* Build configuration list for PBXNativeTarget "Launcher" */ = {
+		90862A2F3718E7F37D834D2BA44630F8 /* Build configuration list for PBXNativeTarget "Launcher" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				66860BA9E9359CE0714CC156 /* Release */,
-				3C8C5469114F456E18320B7A /* Debug */,
+				E7977ECE0D7DD15A37246B8E8D47C83B /* Release */,
+				1995603B4DCCDC177239089821288006 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		34D1F6A804D78E57CABD17AE /* Build configuration list for PBXProject "Launcher" */ = {
+		BAFC757200FA6053747AE552EAD72BCC /* Build configuration list for PBXProject "Launcher" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				7305B65A11F200A0AD6382DA /* Debug */,
-				CFCEB85278AA83D68A499765 /* Release */,
+				36509E12E95625E3508F5053E5007B69 /* Debug */,
+				EF4AA1BB8B40BF1714EBAEC9FB6F1A69 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		DDCE6AC934C98EC69B96F2B0 /* Build configuration list for PBXNativeTarget "LauncherTests" */ = {
+		F4DD405A8ED9AAFC46EA9838DBAD26CD /* Build configuration list for PBXNativeTarget "LauncherTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				2D77F688E6067AB7EEB49512 /* Release */,
-				D27833529AF021E41714183E /* Debug */,
+				75CCE39E29A23879AFE8988AC2462AD2 /* Release */,
+				EE805DF2C08D733FC061BE94031DA659 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -615,7 +615,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		980E100A7685993BCFA9604C /* XCRemoteSwiftPackageReference "EmojiKit" */ = {
+		E29A5C2BC1F6DF567FCBBB00145FF2D9 /* XCRemoteSwiftPackageReference "EmojiKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/danielsaidi/EmojiKit.git";
 			requirement = {
@@ -626,12 +626,12 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		B06F98AAF1C70E6EA2FF1532 /* EmojiKit */ = {
+		396B8D4EAE7F0AFB29DD62E71852E4AF /* EmojiKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 980E100A7685993BCFA9604C /* XCRemoteSwiftPackageReference "EmojiKit" */;
+			package = E29A5C2BC1F6DF567FCBBB00145FF2D9 /* XCRemoteSwiftPackageReference "EmojiKit" */;
 			productName = EmojiKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
-	rootObject = 756426AC3BBFAB951F37D609 /* Project object */;
+	rootObject = 0F19295BC079F86D45C91C3DA7F3702B /* Project object */;
 }

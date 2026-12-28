@@ -56,8 +56,9 @@ def save_shared_scheme(project_path, target)
 end
 
 mac_target = project.new_target(:application, "ClipboardMac", :osx, "14.0")
-ios_target = project.new_target(:application, "ClipboardiOS", :ios, "17.0")
+# Before the iOS app that embeds it, so the object IDs derived below settle.
 keyboard_target = project.new_target(:app_extension, "ClipboardKeyboardExtension", :ios, "17.0")
+ios_target = project.new_target(:application, "ClipboardiOS", :ios, "17.0")
 
 [mac_target, ios_target, keyboard_target].each do |target|
   project.root_object.attributes["TargetAttributes"][target.uuid] = {
@@ -131,12 +132,14 @@ embed_build_file = embed_extensions_phase.add_file_reference(keyboard_target.pro
 embed_build_file.settings = { "ATTRIBUTES" => ["CodeSignOnCopy", "RemoveHeadersOnCopy"] }
 
 model_files = %w[
+  ClipboardImage.swift
   ClipboardItem.swift
 ]
 
 shared_service_files = %w[
   ClipboardAutoSync.swift
   ClipboardHistoryStore.swift
+  ClipboardLegacyHistory.swift
   KeyboardSetupState.swift
   SharedContainer.swift
 ]
@@ -155,8 +158,11 @@ shared_view_files = %w[
 
 mac_service_files = %w[
   ActiveAppPasteService.swift
+  ClipboardCapture.swift
   ClipboardManager.swift
   ClipboardMonitor.swift
+  ClipboardRetention.swift
+  ClipboardWorkQueue.swift
   GlobalShortcutMonitor.swift
 ]
 
@@ -167,6 +173,7 @@ mac_files = %w[
   ClipboardPanel.swift
   ClipboardPanelController.swift
   ClipboardPanelRow.swift
+  ClipboardQuestions.swift
   StatusBarController.swift
 ]
 
@@ -194,7 +201,11 @@ mac_target.resources_build_phase.add_file_reference(mac_group.new_file("Assets.x
 ios_target.resources_build_phase.add_file_reference(ios_group.new_file("Assets.xcassets"))
 
 tests_group = main_group.new_group("Tests", "Tests")
-mac_tests_target.add_file_references([tests_group.new_file("ClipboardMacTests.swift")])
+mac_tests_target.add_file_references(%w[
+  ClipboardMacTests.swift
+  ClipboardQuestionsTests.swift
+  ClipboardStorageTests.swift
+].map { |name| tests_group.new_file(name) })
 
 add_project_files(mac_group, ["macOS-Info.plist"])
 add_project_files(ios_group, ["iOS-Info.plist", "ClipboardiOS.entitlements"])
@@ -208,6 +219,11 @@ project.files.each do |ref|
   ref.path = path.sub(%r{\A.*\.sdk/}, "")
   ref.source_tree = "SDKROOT"
 end
+
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 
 project.save
 

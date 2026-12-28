@@ -58,7 +58,7 @@ const hooks = (fake) => `export async function resolve(specifier, context, next)
 }`;
 
 async function sandbox(t, mode) {
-  const root = await mkdtemp(join(tmpdir(), 'subset-usage-plain-name-'));
+  const root = await mkdtemp(join(tmpdir(), 'su-name-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const web = join(root, 'web');
   const home = join(root, 'home');
@@ -93,7 +93,7 @@ async function freePort() {
 }
 
 /** Runs `serve --no-open` until it prints `until`; `stop` ends it and gives its exit code. */
-async function serve(t, mode, { until = 'Press Ctrl-C to stop.', extra = {} } = {}) {
+async function serve(t, mode, { until = '#session=', extra = {} } = {}) {
   const box = await sandbox(t, mode);
   const port = await freePort();
   const child = spawn(process.execPath, [...box.args, 'serve', '--no-open', '--port', String(port)], { cwd: hostDirectory, env: { ...box.env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -106,21 +106,34 @@ async function serve(t, mode, { until = 'Press Ctrl-C to stop.', extra = {} } = 
     child.stdout.on('data', (data) => { output.stdout += data; if (output.stdout.includes(until)) { clearTimeout(timer); resolve(); } });
     child.once('close', () => { clearTimeout(timer); reject(new Error(`serve ended early: ${JSON.stringify(output)}`)); });
   });
-  const ask = (path, { host = `127.0.0.1:${port}`, origin, method = 'GET', body } = {}) => new Promise((resolve, reject) => {
-    const request = httpRequest({ host: '127.0.0.1', port, path, method, headers: { Host: host, 'X-Subset-Request': '1', ...(origin ? { Origin: origin } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) } }, (response) => {
-      response.resume();
-      response.on('end', () => resolve(response));
+  // The session of the printed link, as the dashboard page sends it once `signIn` has exchanged the link.
+  let session = {};
+  const ask = (path, { host = `127.0.0.1:${port}`, origin, method = 'GET', body, headers = session } = {}) => new Promise((resolve, reject) => {
+    const request = httpRequest({ host: '127.0.0.1', port, path, method, headers: { Host: host, 'X-Subset-Request': '1', ...(origin ? { Origin: origin } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers } }, (response) => {
+      let text = '';
+      response.on('data', (data) => { text += data; });
+      response.on('end', () => resolve(Object.assign(response, { text })));
     });
     request.on('error', reject);
     request.end(body);
   });
-  return { ...box, port, output, ask, status: async (...args) => (await ask(...args)).statusCode, stop: async (signal = 'SIGTERM') => { child.kill(signal); return (await closed)[0]; } };
+  const link = () => /^Open (\S+)$/m.exec(output.stdout)?.[1];
+  const exchange = (opening = link()) => {
+    const { host, origin, hash } = new URL(opening);
+    return ask('/api/session', { host, origin, method: 'POST', body: JSON.stringify({ nonce: hash.slice('#session='.length) }) });
+  };
+  const signIn = async () => {
+    const response = await exchange();
+    session = { Cookie: response.headers['set-cookie'][0].split(';')[0], 'X-Subset-Session': JSON.parse(response.text).session };
+    return session;
+  };
+  return { ...box, port, child, output, ask, link, exchange, signIn, status: async (...args) => (await ask(...args)).statusCode, stop: async (signal = 'SIGTERM') => { child.kill(signal); return (await closed)[0]; } };
 }
 
 test('serve prints the address without a port, passes DevFn its port and releases the name when stopped', async (t) => {
   for (const signal of ['SIGTERM', 'SIGINT']) {
     const run = await serve(t, 'plain');
-    assert.equal(run.output.stdout, `Subset usage listening on https://${NAME}\nPress Ctrl-C to stop.\n`);
+    assert.equal(run.output.stdout, `Subset usage listening on https://${NAME}\nPress Ctrl-C to stop.\nOpen ${run.link()}\n`);
     const started = [{ call: 'ensurePlainNames', app: 'subset-usage', interactive: false }, { call: 'attach', name: 'subset-usage', port: run.port, plainNames: { ready: true } }];
     assert.deepEqual(await run.calls(), started);
     assert.equal(await run.stop(signal), 0);
@@ -141,7 +154,8 @@ test('serve prints the address DevFn falls back to with its reason', async (t) =
   };
   for (const [mode, expected] of Object.entries(cases)) {
     const run = await serve(t, mode);
-    assert.equal(run.output.stdout, `Subset usage listening on ${expected(run.port)}\nPress Ctrl-C to stop.\n`);
+    assert.equal(run.output.stdout, `Subset usage listening on ${expected(run.port)}\nPress Ctrl-C to stop.\nOpen ${run.link()}\n`);
+    await run.signIn();
     const { host, origin } = new URL(expected(run.port).split('\n')[0]);
     assert.equal(await run.status('/', { host }), 200);
     assert.equal(await run.status('/api/preferences', { host, origin }), 200);
@@ -152,7 +166,7 @@ test('serve prints the address DevFn falls back to with its reason', async (t) =
 test('serve uses 127.0.0.1 when DevFn throws or is not there', async (t) => {
   for (const [mode, message] of [['throws', 'the proxy broke'], ['missing', "Cannot find package '@devfn/proxy'"]]) {
     const run = await serve(t, mode);
-    assert.equal(run.output.stdout, `Subset usage listening on http://127.0.0.1:${run.port}\nhttps://${NAME} is not available: ${message}\nPress Ctrl-C to stop.\n`);
+    assert.equal(run.output.stdout, `Subset usage listening on http://127.0.0.1:${run.port}\nhttps://${NAME} is not available: ${message}\nPress Ctrl-C to stop.\nOpen ${run.link()}\n`);
     assert.equal(await run.status('/'), 200);
     assert.equal(await run.stop(), 0);
   }
@@ -160,6 +174,7 @@ test('serve uses 127.0.0.1 when DevFn throws or is not there', async (t) => {
 
 test('each accepted host goes with its own origin, and every other host is refused', async (t) => {
   const run = await serve(t, 'plain');
+  await run.signIn();
   const { port } = run;
   const other = port === 65535 ? port - 1 : port + 1;
   const pairs = [
@@ -187,9 +202,10 @@ test('each accepted host goes with its own origin, and every other host is refus
     assert.equal(await run.status('/', { host, origin: `http://${host}` }), 403, host);
     assert.equal(await run.status('/', { host, origin: `https://${host}` }), 403, host);
   }
-  const policy = (await run.ask('/', { host: NAME })).headers['content-security-policy'];
+  const policy = (await run.ask('/?embedded=1', { host: NAME })).headers['content-security-policy'];
   // 'self' covers the name while this server has it; another holder of the name may not frame the dashboard.
   assert.equal(policy.split('; ').at(-1), "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*");
+  assert.equal((await run.ask('/', { host: NAME })).headers['content-security-policy'].split('; ').at(-1), "frame-ancestors 'self'");
 });
 
 test('stopping serve while DevFn is still attaching cancels the attach and prints no address', async (t) => {
@@ -243,4 +259,75 @@ test('the published DevFn package asks nothing and changes nothing without a ter
   assert.equal(run.output.stderr, '');
   assert.equal(await run.stop(), 0);
   assert.deepEqual(await readdir(run.home), []);
+});
+
+test('the opening link has the https name, and 127.0.0.1 instead of the name over http', async (t) => {
+  for (const [mode, base] of [['plain', () => `https://${NAME}`], ['no-443', () => `https://${NAME}:8443`], ['held', (port) => `http://127.0.0.1:${port}`], ['throws', (port) => `http://127.0.0.1:${port}`]]) {
+    const run = await serve(t, mode);
+    assert.match(run.link(), /\/#session=[\w-]{43}$/);
+    assert.equal(run.link().split('/#')[0], base(run.port));
+    assert.equal((await run.exchange(`${run.link()}x`)).statusCode, 401);
+    const opened = await run.exchange();
+    assert.equal(opened.statusCode, 200);
+    assert.match(opened.headers['set-cookie'][0], new RegExp(`^subset_usage_${run.port}=[\\w-]{43}; HttpOnly; SameSite=Strict; Path=/$`));
+    assert.equal((await run.exchange()).statusCode, 401, 'a link works once');
+    assert.equal(await run.stop(), 0);
+  }
+});
+
+test('on the plain name every API route needs the cookie and the key, and the exchange its own host and origin', async (t) => {
+  const run = await serve(t, 'plain');
+  const at = { host: NAME, origin: `https://${NAME}` };
+  const nonce = JSON.stringify({ nonce: run.link().split('#session=')[1] });
+  for (const wrong of [{ host: 'evil.localhost' }, { origin: 'https://evil.example' }, { origin: `http://${NAME}` }, { origin: `http://127.0.0.1:${run.port}` }, { origin: undefined }]) {
+    assert.equal(await run.status('/api/session', { ...at, ...wrong, method: 'POST', body: nonce }), 403, JSON.stringify(wrong));
+  }
+  const session = await run.signIn();
+  const { Cookie, 'X-Subset-Session': key } = session;
+  const routes = [['GET', '/api/status'], ['GET', '/api/profiles'], ['GET', '/api/preferences'], ['GET', '/api/history'], ['GET', '/api/stored-logins'], ['PUT', '/api/preferences', '{"localCredentials":true}'], ['DELETE', '/api/history']];
+  for (const [method, path, body] of routes) {
+    for (const headers of [{}, { Cookie }, { 'X-Subset-Session': key }, { Cookie, 'X-Subset-Session': 'forged' }]) {
+      assert.equal(await run.status(path, { ...at, method, body, headers }), 401, `${method} ${path}`);
+    }
+  }
+  assert.equal(await run.status('/api/preferences', at), 200);
+});
+
+test('a second serve opens the plain name, and compares --port with the port behind it', async (t) => {
+  const run = await serve(t, 'plain');
+  const second = (...args) => spawnSync(process.execPath, [...run.args, 'serve', '--no-open', ...args], { cwd: hostDirectory, env: run.env, encoding: 'utf8', timeout: 15000 });
+  const running = `Subset usage is already running at https://${NAME} (PID ${run.child.pid})`;
+  for (const args of [[], ['--port', String(run.port)]]) {
+    const again = second(...args);
+    assert.equal(again.status, 0, again.stderr);
+    const link = /^Open (https:\/\/\S+)$/m.exec(again.stdout)[1];
+    assert.equal(again.stdout, `${running}.\nOpen ${link}\n`);
+    assert.equal((await run.exchange(link)).statusCode, 200);
+  }
+  for (const port of [run.port === 65535 ? run.port - 1 : run.port + 1, 443]) {
+    const other = second('--port', String(port));
+    assert.equal(other.status, 1);
+    assert.ok(other.stderr.startsWith(running), other.stderr);
+    assert.equal(other.stdout, '');
+  }
+  assert.equal((await run.calls()).filter(({ call }) => call === 'attach').length, 1, 'only the running server has the name');
+});
+
+test('while DevFn is still asked, a second serve already gets a link to 127.0.0.1', async (t) => {
+  const run = await serve(t, 'pending', { until: 'attaching' });
+  const again = spawnSync(process.execPath, [...run.args, 'serve', '--no-open'], { cwd: hostDirectory, env: run.env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, new RegExp(`^Open http://127\\.0\\.0\\.1:${run.port}/#session=[\\w-]{43}$`, 'm'));
+});
+
+test('stopping releases the name, the locks and the socket, and the next serve starts', async (t) => {
+  const run = await serve(t, 'plain');
+  assert.equal(await run.stop(), 0);
+  assert.equal((await run.calls()).filter(({ call }) => call === 'release').length, 1);
+  const left = [...await readdir(run.env.SUBSET_USAGE_DATA_DIR), ...await readdir(join(run.home, '..'))].filter((name) => /usage-(?:serve|open)|\.sock$/.test(name));
+  assert.deepEqual(left, []);
+  const next = spawn(process.execPath, [...run.args, 'serve', '--no-open', '--port', String(run.port)], { cwd: hostDirectory, env: run.env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const closed = once(next, 'close');
+  t.after(async () => { next.kill('SIGKILL'); await closed; });
+  assert.match(String((await once(next.stdout, 'data'))[0]), new RegExp(`^Subset usage listening on https://${NAME}\n`));
 });

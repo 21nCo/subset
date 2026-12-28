@@ -59,17 +59,37 @@ public final class AppActions: ObservableObject {
     /// that very request (`confirmQuit`, `dismissQuit`), so an alert that reports its answer twice clears it once, or
     /// withdrawn, with a message on its row, once the list no longer offers that action for that app.
     @Published public private(set) var quitRequest: QuitRequest? {
-        didSet { if let quitRequest { answerable[quitRequest.appID] = quitRequest.id } }
+        didSet {
+            if let quitRequest {
+                answerable[quitRequest.appID] = quitRequest.id
+                unanswered[quitRequest.appID, default: []].insert(quitRequest.id)
+            } else if oldValue != nil {
+                let (answered, gap) = (oldValue?.id, questionGap)
+                closingAlert = answered
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: gap)
+                    if self?.closingAlert == answered { self?.closingAlert = nil }
+                    self?.presentNextQuestion()
+                }
+            }
+        }
     }
     /// The question last presented for each row, which its Quit button may still confirm (its alert's binding can clear
     /// `quitRequest` first): not once it is confirmed or withdrawn, nor once the row has been asked again or started
     /// another operation.
     private var answerable: [String: UUID] = [:]
+    /// The questions presented for each row since its last operation started that were not confirmed yet. Confirming any
+    /// other one (again, or once the row has gone on) does nothing, so it never replaces what the row shows since.
+    private var unanswered: [String: Set<UUID>] = [:]
+    /// The question answered or withdrawn less than `questionGap` ago, whose alert may still be closing: another one
+    /// presented meanwhile could be lost with it. Nil once a button is pressed in a row, as the alert is gone then.
+    private var closingAlert: UUID?
+    var questionGap: Duration = .milliseconds(500)
     /// What the window says about rows the list no longer shows (whose question was withdrawn or no longer applies), one
     /// line for each, in the order they came.
     @Published public private(set) var notices: [String] = []
     /// Requests of other rows that came while one was presented, in the order they came; the next one the list still
-    /// offers is presented on a later turn of the main actor once the presented one is answered, after its alert has gone.
+    /// offers is presented `questionGap` after the presented one is answered, once its alert has gone.
     private var waitingRequests: [QuitRequest] = []
     /// Each row's read of whether its app runs, one at a time per row and `maxRunningReads` at most across rows: an
     /// attempt for the same app made while it is held up waits for it too.
@@ -79,7 +99,7 @@ public final class AppActions: ObservableObject {
 
     private let installer: AppInstaller
     private let model: AppListModel
-    /// Each app's operation until its row is enabled again (after the installed apps were looked for again).
+    /// Each app's operation until its row is released (after the app was looked for again, for `lookWait` at most).
     @Published private var tasks: [String: Task<Void, Never>] = [:]
     /// Each app's install, update or move to the Trash itself, which ends with its message once it has cleaned up, or
     /// with nil when the app runs and the user is to be asked first.
@@ -88,8 +108,11 @@ public final class AppActions: ObservableObject {
     private var closed = false
     /// How long after its operation a row still waiting for what is installed to be looked for again says so.
     var listNoteDelay: Duration = .seconds(10)
+    /// How long after its operation a row is released at the latest, its app's look still pending: long enough for a
+    /// stalled look to be given up (`AppListModel.scanStall`) and the next one to read the app.
+    var lookWait: Duration = .seconds(20)
 
-    /// Forwards the model's changes: whether a row is busy also depends on what the model knows of its app.
+    /// Forwards the model's changes: whether a row takes an action also depends on what the model knows of its app.
     private var modelChanges: AnyCancellable?
 
     public init(installer: AppInstaller, model: AppListModel) {
@@ -102,9 +125,12 @@ public final class AppActions: ObservableObject {
         }
     }
 
-    /// Whether an operation on the app is running, or has ended and its app is being looked for again, or what is
-    /// installed of it is not known yet (its look is held up): its buttons wait.
-    public func isBusy(_ appID: String) -> Bool { tasks[appID] != nil || !model.knowsInstalled(appID) }
+    /// Whether an operation on the app is running, or has ended and its app is being looked for again (for `lookWait` at
+    /// most).
+    public func isBusy(_ appID: String) -> Bool { tasks[appID] != nil }
+
+    /// Whether the row's buttons work: it is not busy, and what is installed of its app is known.
+    public func acceptsActions(_ appID: String) -> Bool { !isBusy(appID) && model.knowsInstalled(appID) }
 
     /// Whether the app's install, update or move to the Trash itself still runs, so Cancel can stop it.
     public func canCancel(_ appID: String) -> Bool { operations[appID] != nil }
@@ -116,15 +142,15 @@ public final class AppActions: ObservableObject {
     /// The user agreed to quit the app in `request`, the one the alert presented: its operation starts, only while it is
     /// the row's question still to be answered (see `answerable`) and the row still lists that app (its bundle ID and
     /// name) and offers that action. Otherwise nothing is quit or changed and the row, or the window's notice once the row
-    /// is gone, says why; a question since asked of the row, or its running operation, stays as it is. It does not read
-    /// `quitRequest`, which the alert may already have cleared when it was dismissed. Once Subset is quitting, it does
-    /// nothing.
+    /// is gone, says why; a question since asked of the row, or its running operation, stays as it is. Confirming a
+    /// question again, or once the row has started another operation, does nothing. It does not read `quitRequest`, which
+    /// the alert may already have cleared when it was dismissed. Once Subset is quitting, it does nothing.
     public func confirmQuit(_ request: QuitRequest) {
         let appID = request.appID
         let current = answerable[appID] == request.id
         dismissQuit(request)
         if current { answerable[appID] = nil }
-        guard !closed else { return }
+        guard !closed, unanswered[appID]?.remove(request.id) != nil else { return }
         guard current, tasks[appID] == nil, isValid(request) else {
             // The row's own state (an operation, or a question asked since) says what holds now.
             guard tasks[appID] == nil, quitRequest?.appID != appID, !waitingRequests.contains(where: { $0.appID == appID }) else { return }
@@ -144,20 +170,11 @@ public final class AppActions: ObservableObject {
     public func dismissQuit(_ request: QuitRequest) {
         guard quitRequest == request else { return }
         quitRequest = nil
-        scheduleNextQuestion()
-    }
-
-    private func scheduleNextQuestion() {
-        guard !waitingRequests.isEmpty else { return }
-        Task { @MainActor [weak self] in
-            await Task.yield()
-            self?.presentNextQuestion()
-        }
     }
 
     /// Presents the first waiting request the list still offers; those it no longer offers are withdrawn on the way.
     private func presentNextQuestion() {
-        guard !closed, quitRequest == nil else { return }
+        guard !closed, closingAlert == nil, quitRequest == nil else { return }
         while !waitingRequests.isEmpty {
             let next = waitingRequests.removeFirst()
             guard isValid(next), tasks[next.appID] == nil else {
@@ -214,7 +231,6 @@ public final class AppActions: ObservableObject {
             if let presented = self.quitRequest, !self.isValid(presented) {
                 self.withdraw(presented)
                 self.quitRequest = nil
-                self.scheduleNextQuestion()
             }
         }
     }
@@ -254,12 +270,12 @@ public final class AppActions: ObservableObject {
     /// checked against the row) first reads, off the main actor and cancellably, whether the app runs; when it does, the
     /// row is freed and the user is asked (`quitRequest`).
     private func start(_ appID: String, kind: QuitRequest.Kind?, consent: QuitRequest? = nil) {
-        guard !closed, !isBusy(appID), let app = model.catalog?.apps.first(where: { $0.id == appID }) else { return }
+        guard !closed, acceptsActions(appID), let app = model.catalog?.apps.first(where: { $0.id == appID }) else { return }
         let quitAllowed = consent != nil
         let copies = model.installed[appID] ?? []
         let release: ChosenRelease?
         switch kind {
-        case nil: release = AppListModel.installRelease(app, showBetas: model.showBetas)
+        case nil: release = model.feedRefused ? nil : AppListModel.installRelease(app, showBetas: model.showBetas)
         case .update: release = AppListModel.offeredRelease(app, copies, showBetas: model.showBetas)
         case .moveToTrash: release = nil
         }
@@ -273,11 +289,10 @@ public final class AppActions: ObservableObject {
         }
         // A question this row still had waiting or presented is for an attempt this one replaces.
         answerable[appID] = nil
+        unanswered[appID] = nil
         waitingRequests.removeAll { $0.appID == appID }
-        if quitRequest?.appID == appID {
-            quitRequest = nil
-            scheduleNextQuestion()
-        }
+        if quitRequest?.appID == appID { quitRequest = nil }
+        if consent == nil { closingAlert = nil }
         activities[appID] = .working(check ? "Checking whether \(app.name) is running…" : "Starting…", fraction: nil)
         let progress: @Sendable (InstallProgress) -> Void = { [weak self] step in
             Task { @MainActor in self?.show(appID, step, release) }
@@ -327,7 +342,7 @@ public final class AppActions: ObservableObject {
         operations[appID] = operation
         tasks[appID] = Task { [weak self] in
             if let message = await operation.value {
-                await self?.finish(appID, message)
+                await self?.finish(appID, app, message)
             } else if let kind {
                 // The app runs. Cancel pressed after the attempt ended, before this, still asks nothing.
                 let cancelled = AppActivity.failed("\(Self.notDone(kind, app, release, partly: false)): \(Self.cancelledCheck.explanation).")
@@ -365,11 +380,8 @@ public final class AppActions: ObservableObject {
         waitingRequests.removeAll { $0.appID == appID }
         // The list changed while the read ran: what it would ask is no longer offered for that app.
         guard isValid(request) else { return withdraw(request) }
-        if quitRequest == nil || quitRequest?.appID == appID {
-            quitRequest = request
-        } else {
-            waitingRequests.append(request)
-        }
+        waitingRequests.append(request)
+        presentNextQuestion()
     }
 
     /// The read of whether some installed copy of `app` runs, on a thread of its own so a stalled folder or process list
@@ -405,12 +417,12 @@ public final class AppActions: ObservableObject {
         }
     }
 
-    /// The message shows once the operation has cleaned up; the row's buttons come back only once a look for what is
-    /// installed, begun after the operation ended, is published (its own, or a refresh's), so its next action is chosen
-    /// from what the operation left, never from the state before it. A look that takes longer than `listNoteDelay` adds
-    /// a note saying so while the row waits, removed when it ends. Once Subset is quitting, the row is not used again, so
-    /// nothing waits for that look.
-    private func finish(_ appID: String, _ message: AppActivity) async {
+    /// The message shows once the operation has cleaned up; the row is released once a look at its app, begun after the
+    /// operation ended, is published, so its next action is chosen from what the operation left, never from the state
+    /// before it. A look that takes longer than `listNoteDelay` adds a note saying so while the row waits, and after
+    /// `lookWait` the row is released with its message, the installed state unknown until a look is published. Once Subset
+    /// is quitting, the row is not used again, so nothing waits for that look.
+    private func finish(_ appID: String, _ app: CatalogApp, _ message: AppActivity) async {
         operations[appID] = nil
         guard tasks[appID] != nil else { return }
         activities[appID] = message
@@ -422,7 +434,7 @@ public final class AppActions: ObservableObject {
                 guard !Task.isCancelled, let self, self.activities[appID] == message else { return }
                 self.activities[appID] = pending
             }
-            await model.reloadInstalled()
+            await model.reloadInstalled(of: app, within: lookWait)
             note.cancel()
             if activities[appID] == pending { activities[appID] = message }
         }

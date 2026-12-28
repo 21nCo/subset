@@ -3,7 +3,8 @@
 // each volume>": <mode> } }. The stand-in hdiutil attaches an image as one device (/dev/disk<n>, a slice per volume),
 // recorded in the folder `attached` beside the tools, which `hdiutil info` lists and `hdiutil detach <device>`
 // removes; attachedImages() reads it. A stand-in app's
-// signature is the file Contents/_CodeSignature/stub.json inside the bundle ({ valid, team, notarized }; no file means
+// signature is the file Contents/_CodeSignature/stub.json inside the bundle ({ valid, team, notarized, identifier? };
+// `team` is the Developer ID's, `identifier` the signing identifier when it is not the one asked for; no file means
 // unsigned), so codesign and spctl judge the copy they are given, as the real tools do. The stand-ins check that they
 // get exactly the arguments subset install passes to the real tools, and log each call as a JSON line to $STUB_LOG.
 // For the interruption and concurrency tests: STUB_SIGNAL_AT=<tool step> makes that step send STUB_SIGNAL (default
@@ -14,7 +15,8 @@
 // For subset update and uninstall (SET-231): ps lists the processes in the JSON file $STUB_PS_FILE
 // ([{ pid, path }], each listed while it runs) after two unrelated ones, and fails with STUB_PS_FAIL=1. With
 // STUB_PS_REPLACE=<app>, ps run while a staged copy is beside <app> replaces <app> with a copy of itself (another
-// inode), as a concurrent install or update would. open -b <bundle ID> only logs its call, and fails with
+// inode), as a concurrent install or update would. With STUB_PS_START=<file>, checking the signature of an installed
+// app while a staged copy is beside it moves <file> to $STUB_PS_FILE: the app was started during that check. open -b <bundle ID> only logs its call, and fails with
 // STUB_OPEN_FAIL=1.
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -92,20 +94,22 @@ if (tool === 'hdiutil' && args[0] === 'attach') {
   const modes = (from, to) => { for (const entry of fs.readdirSync(from, { withFileTypes: true })) if (entry.isDirectory()) { modes(path.join(from, entry.name), path.join(to, entry.name)); fs.chmodSync(path.join(to, entry.name), fs.statSync(path.join(from, entry.name)).mode & 0o7777); } };
   modes(args[0], args[1]);
   after('ditto');
-} else if (tool === 'codesign' && args[0] === '--verify') {
-  if (!same(['--verify', '--deep', '--strict', undefined])) usage();
-  log('codesign-verify');
-  hook('codesign-verify');
-  const found = signature(args[3]);
-  if (!found) { console.error(args[3] + ': code object is not signed at all'); process.exit(1); }
-  if (found.valid === false) { console.error(args[3] + ': a sealed resource is missing or invalid'); process.exit(1); }
 } else if (tool === 'codesign') {
-  if (!same(['-d', '--verbose=2', undefined])) usage();
-  log('codesign-display');
-  hook('codesign-display');
-  const found = signature(args[2]);
-  if (!found) { console.error(args[2] + ': code object is not signed at all'); process.exit(1); }
-  console.error('Executable=' + args[2] + '/Contents/MacOS/app\n' + (found.team ? 'Authority=Developer ID Application: Example (' + found.team + ')\n' : 'Signature=adhoc\n') + 'TeamIdentifier=' + (found.team || 'not set'));
+  // --deep --strict for a staged copy, neither for an installed one; the requirement comes just before the bundle.
+  const staged = same(['--verify', '--deep', '--strict', undefined, undefined]);
+  if (!staged && !same(['--verify', undefined, undefined])) usage();
+  const [requirement, bundle] = args.slice(-2);
+  const wanted = /^-R=identifier "([A-Za-z0-9.-]+)" and anchor apple generic and certificate 1\[field\.1\.2\.840\.113635\.100\.6\.2\.6\] and certificate leaf\[field\.1\.2\.840\.113635\.100\.6\.1\.13\] and certificate leaf\[subject\.OU\] = "([A-Z0-9]+)"$/.exec(requirement);
+  if (!wanted) usage();
+  const step = staged ? 'codesign-verify' : 'codesign-installed';
+  log(step);
+  hook(step);
+  const started = process.env.STUB_PS_START;
+  if (started && !staged && fs.existsSync(started) && fs.readdirSync(path.dirname(bundle)).some((name) => name.includes('.subset-install-'))) fs.renameSync(started, process.env.STUB_PS_FILE);
+  const found = signature(bundle);
+  if (!found) { console.error(bundle + ': code object is not signed at all'); process.exit(1); }
+  if (found.valid === false) { console.error(bundle + ': a sealed resource is missing or invalid'); process.exit(1); }
+  if (found.team !== wanted[2] || (found.identifier ?? wanted[1]) !== wanted[1]) { console.error('test-requirement: code failed to satisfy specified code requirement(s)'); process.exit(3); }
 } else if (tool === 'spctl') {
   if (!same(['--assess', '--type', 'execute', '-vv', undefined])) usage();
   log('spctl');

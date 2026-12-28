@@ -21,11 +21,15 @@ final class RecordingManager: NSObject, ObservableObject {
     private static let waveformSampleCount = 72
     private static let liveActivityUpdateInterval: TimeInterval = 1.25
     private static let supportedRecordingExtensions: Set<String> = ["m4a", "caf", "wav", "aac"]
+    private static let storageCheckInterval: TimeInterval = 5
+    /// Uncompressed, because a compressed clip cannot be read back unless the recorder closed its file.
     private static let recordingSettings: [String: Any] = [
-        AVFormatIDKey: kAudioFormatMPEG4AAC,
+        AVFormatIDKey: kAudioFormatLinearPCM,
         AVSampleRateKey: 44_100,
         AVNumberOfChannelsKey: 1,
-        AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
+        AVLinearPCMBitDepthKey: 16,
+        AVLinearPCMIsFloatKey: false,
+        AVLinearPCMIsBigEndianKey: false
     ]
 
     @Published var isRecording = false
@@ -56,6 +60,20 @@ final class RecordingManager: NSObject, ObservableObject {
     }
 
     private var audioRecorder: AVAudioRecorder?
+    private var activeFile: ActiveRecordingFile?
+    /// The recorder we last stopped, until it reports whether it closed its file properly.
+    private var closingRecorder: (recorder: AVAudioRecorder, outcome: RecordingOutcome, reason: RecordingStopReason)?
+    private var lastStorageCheck = Date.distantPast
+    /// Overrides the recordings folder, for tests.
+    private let customRecordingsFolder: URL?
+    private let converter: RecordingConverter
+    /// Clips still to be converted. Each is tried once per launch.
+    private var conversionQueue: [URL] = []
+    /// The running conversion. A cancelled one stays here until it has stopped, so two never overlap.
+    private var conversion: (clip: URL, task: Task<Void, Never>)?
+    /// Where converted clips went, for a dialog that was opened before the conversion.
+    private var convertedURLs: [URL: URL] = [:]
+    private var isTerminating = false
     private var audioPlayer: AVAudioPlayer?
     private var statusTimer: Timer?
     private var playbackTimer: Timer?
@@ -72,10 +90,22 @@ final class RecordingManager: NSObject, ObservableObject {
     private var pendingVisibilityAlert = false
     #endif
 
-    override init() {
+    override convenience init() {
+        self.init(recordingsFolder: nil)
+    }
+
+    init(recordingsFolder: URL?, converter: RecordingConverter = RecordingConverter()) {
+        customRecordingsFolder = recordingsFolder
+        self.converter = converter
         super.init()
         updatePermissionStatusLabel()
+        recoverInterruptedRecordings()
+        if let folder = try? recordingsFolderURL() {
+            RecordingConverter.cleanUp(in: folder)
+        }
         refreshSavedRecordings()
+        queueConversions(of: savedRecordings)
+        convertNextClip()
 
         #if os(iOS)
         Task {
@@ -107,14 +137,14 @@ final class RecordingManager: NSObject, ObservableObject {
         else { return }
 
         Task { @MainActor [weak self] in
-            self?.stopRecordingAfterSystemInterruption(
-                message: "Recording stopped because another app or a call interrupted audio. The clip up to that point is saved."
-            )
+            self?.stopRecording(reason: .interrupted)
         }
     }
     #elseif os(macOS)
     @objc nonisolated private func handleApplicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
+            isTerminating = true
+            conversion?.task.cancel()
             stopRecording()
         }
     }
@@ -125,10 +155,20 @@ final class RecordingManager: NSObject, ObservableObject {
         refreshSavedRecordings()
     }
 
-    private func stopRecordingAfterSystemInterruption(message: String) {
-        guard isRecording else { return }
-        stopRecording()
-        statusMessage = message
+    /// Runs once at launch, before anything is recorded: files still marked in progress are from an earlier run.
+    private func recoverInterruptedRecordings() {
+        // A folder that cannot be read is reported by the refresh that follows.
+        guard
+            let folder = try? recordingsFolderURL(),
+            let report = try? RecordingFiles.recoverInterruptedRecordings(in: folder),
+            let message = RecordingMessage(recovery: report)
+        else { return }
+        show(message)
+    }
+
+    private func show(_ message: RecordingMessage) {
+        statusMessage = message.status
+        errorMessage = message.error
     }
 
     func toggleRecording() {
@@ -143,9 +183,14 @@ final class RecordingManager: NSObject, ObservableObject {
 
     /// Permanently deletes a saved recording after the caller has confirmed it.
     func deleteRecording(_ recording: RecordingItem) {
+        let recording = current(recording)
         guard !isRecording || outputURL != recording.url else { return }
         if playingRecordingURL == recording.url {
             stopPlayback()
+        }
+        conversionQueue.removeAll { $0 == recording.url }
+        if conversion?.clip == recording.url {
+            conversion?.task.cancel()
         }
 
         do {
@@ -157,6 +202,67 @@ final class RecordingManager: NSObject, ObservableObject {
             statusMessage = "Unable to delete the recording."
         }
         refreshSavedRecordings()
+    }
+
+    // MARK: Conversion to .m4a
+
+    private func queueConversions(of recordings: [RecordingItem]) {
+        conversionQueue += recordings.map(\.url).filter(RecordingConverter.isAwaitingConversion)
+    }
+
+    /// Converts one clip at a time, never while recording and never the clip that is playing.
+    private func convertNextClip() {
+        guard
+            conversion == nil, !isRecording, !isStartingRecording, !isTerminating,
+            let index = conversionQueue.firstIndex(where: { $0 != playingRecordingURL })
+        else { return }
+
+        let clip = conversionQueue.remove(at: index)
+        let converter = self.converter
+        let task = Task.detached(priority: .utility) { [weak self] in
+            // A clip that cannot be converted stays as it is, and the next launch tries again.
+            let converted = try? converter.prepare(clip)
+            await self?.finishConversion(converted)
+        }
+        conversion = (clip: clip, task: task)
+    }
+
+    /// Stops the running conversion and puts its clip back at the front of the queue. The clip itself is unaffected.
+    private func postponeConversion() {
+        guard let conversion, !conversion.task.isCancelled else { return }
+        conversion.task.cancel()
+        conversionQueue.insert(conversion.clip, at: 0)
+    }
+
+    /// The files and the list change in one step on the main actor, so the list never holds the clip twice or not at all.
+    private func finishConversion(_ converted: ConvertedClip?) {
+        let wasCancelled = conversion?.task.isCancelled ?? true
+        conversion = nil
+        defer { convertNextClip() }
+
+        guard let converted else { return }
+        guard !wasCancelled else {
+            converted.discard()
+            return
+        }
+        guard (try? converted.commit()) != nil else { return }
+
+        convertedURLs[converted.clip] = converted.url
+        if let index = savedRecordings.firstIndex(where: { $0.url == converted.clip }) {
+            let clip = savedRecordings[index]
+            let item = RecordingItem(url: converted.url, createdAt: clip.createdAt, duration: converted.duration)
+            waveformCache[item.id] = waveformCache.removeValue(forKey: clip.id)
+            savedRecordings[index] = item
+        }
+        if outputURL == converted.clip {
+            outputURL = converted.url
+        }
+    }
+
+    /// The clip as it is now, for a caller that may still hold it from before its conversion.
+    private func current(_ recording: RecordingItem) -> RecordingItem {
+        guard let url = convertedURLs[recording.url] else { return recording }
+        return savedRecordings.first { $0.url == url } ?? recording
     }
 
     var isPermissionDenied: Bool {
@@ -189,7 +295,7 @@ final class RecordingManager: NSObject, ObservableObject {
         if playingRecordingURL == recording.url {
             stopPlayback()
         } else {
-            startPlayback(recording)
+            startPlayback(current(recording))
         }
     }
 
@@ -217,7 +323,10 @@ final class RecordingManager: NSObject, ObservableObject {
     private func startRecording() async {
         guard !isRecording, !isStartingRecording else { return }
         isStartingRecording = true
-        defer { isStartingRecording = false }
+        defer {
+            isStartingRecording = false
+            convertNextClip()
+        }
 
         errorMessage = nil
         stopPlayback(deactivateSession: false, updateStatus: false)
@@ -229,9 +338,14 @@ final class RecordingManager: NSObject, ObservableObject {
             return
         }
 
+        // Leaves the processor and the disk to the recorder. Conversion resumes once the recording has stopped.
+        postponeConversion()
+
         do {
+            let recordingsFolder = try recordingsFolderURL()
+            try RecordingFiles.requireSpaceToStart(available: RecordingFiles.availableSpace(at: recordingsFolder))
             try configureAudioSessionIfNeeded()
-            let outputURL = try makeOutputURL()
+            let outputURL = RecordingFiles.inProgressURL(in: recordingsFolder, date: .now)
             try startAudioRecorderRecording(to: outputURL)
             let startedAt = Date()
 
@@ -239,9 +353,10 @@ final class RecordingManager: NSObject, ObservableObject {
             recordingStartedAt = startedAt
             elapsedTime = 0
             lastActivityUpdate = .distantPast
+            lastStorageCheck = .distantPast
             waveformSamples = []
             isRecording = true
-            statusMessage = "Recording. The clip is saved on this device as it records."
+            statusMessage = "Recording. The clip appears below when you stop."
             updatePermissionStatusLabel()
             startStatusLoop()
             beginBackgroundAssertionIfNeeded()
@@ -264,20 +379,40 @@ final class RecordingManager: NSObject, ObservableObject {
         }
     }
 
-    func stopRecording() {
-        guard isRecording else { return }
+    func stopRecording(reason: RecordingStopReason = .user) {
+        guard isRecording, let audioRecorder, let activeFile else { return }
+
+        // A recorder that already ended on its own (its callback may still be on the way) no longer has a clock.
+        let isCapturing = audioRecorder.isRecording
+        let expectedDuration = isCapturing ? audioRecorder.currentTime : nil
+        let actualReason = reason == .user && !isCapturing ? RecordingStopReason.recorderEnded : reason
 
         stopStatusLoop()
         stopAudioRecorder()
+        let outcome = RecordingFiles.finish(activeFile.url, expectedDuration: expectedDuration)
+        // The conversion takes this lock next.
+        activeFile.unlock()
+        self.activeFile = nil
+        if actualReason != .recorderEnded {
+            closingRecorder = (recorder: audioRecorder, outcome: outcome, reason: actualReason)
+        }
         isRecording = false
 
         let startedAt = recordingStartedAt ?? .now
         elapsedTime = Date().timeIntervalSince(startedAt)
         lastActivityUpdate = .distantPast
-        statusMessage = "Saved. The new clip is ready to play."
+        show(RecordingMessage(outcome: outcome, reason: actualReason))
         deactivateAudioSessionIfNeeded()
         endBackgroundAssertionIfNeeded()
         refreshSavedRecordings()
+
+        switch outcome {
+        case .saved(let url), .incomplete(let url):
+            queueConversions(of: savedRecordings.filter { $0.url.lastPathComponent == url.lastPathComponent })
+        case .empty, .failed:
+            break
+        }
+        convertNextClip()
 
         #if os(iOS)
         pendingVisibilityAlert = false
@@ -291,18 +426,22 @@ final class RecordingManager: NSObject, ObservableObject {
 
     private func startAudioRecorderRecording(to url: URL) throws {
         stopAudioRecorder()
+        closingRecorder = nil
 
         let recorder = try AVAudioRecorder(url: url, settings: Self.recordingSettings)
         recorder.delegate = self
         recorder.isMeteringEnabled = true
-        recorder.prepareToRecord()
 
-        guard recorder.record() else {
-            throw NSError(
-                domain: "dev.subset.record",
-                code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "The recorder could not start capturing audio."]
-            )
+        do {
+            guard recorder.prepareToRecord() else { throw RecordingFileError.couldNotStart }
+            activeFile = try ActiveRecordingFile(url: url)
+            guard recorder.record() else { throw RecordingFileError.couldNotStart }
+        } catch {
+            // Nothing was captured, so leave no file behind for the next launch to recover.
+            recorder.stop()
+            activeFile = nil
+            try? FileManager.default.removeItem(at: url)
+            throw error
         }
 
         audioRecorder = recorder
@@ -315,14 +454,22 @@ final class RecordingManager: NSObject, ObservableObject {
         recorder?.stop()
     }
 
-    /// The recorder finished or failed without our stopRecording() call (system stop or encode error).
-    private func handleRecorderEndedUnexpectedly(_ recorderID: ObjectIdentifier, errorDescription: String?) {
-        guard isRecording, let audioRecorder, ObjectIdentifier(audioRecorder) == recorderID else { return }
-        stopRecording()
-        if let errorDescription {
-            errorMessage = errorDescription
+    private func handleRecorderFinished(_ recorderID: ObjectIdentifier, successfully: Bool, errorDescription: String?) {
+        // The recorder finished or failed without our stopRecording() call (system stop or encode error).
+        if isRecording, let audioRecorder, ObjectIdentifier(audioRecorder) == recorderID {
+            stopRecording(reason: .recorderEnded)
+            if let errorDescription {
+                errorMessage = [errorMessage, errorDescription].compactMap { $0 }.joined(separator: " ")
+            }
+            return
         }
-        statusMessage = "Recording stopped unexpectedly. The clip up to that point is saved."
+
+        // The answer to our own stop. A recorder that failed to close its file withdraws the saved message.
+        guard let closingRecorder, ObjectIdentifier(closingRecorder.recorder) == recorderID else { return }
+        self.closingRecorder = nil
+        if !successfully, case .saved(let url) = closingRecorder.outcome {
+            show(RecordingMessage(outcome: .incomplete(url), reason: closingRecorder.reason))
+        }
     }
 
     private func startStatusLoop() {
@@ -357,6 +504,25 @@ final class RecordingManager: NSObject, ObservableObject {
                 peakPower: audioRecorder.peakPower(forChannel: 0)
             )
         )
+        checkStorageIfNeeded()
+    }
+
+    /// Every few seconds, pushes the audio to the disk and stops while there is still room to finish the clip.
+    private func checkStorageIfNeeded() {
+        guard let activeFile, Date().timeIntervalSince(lastStorageCheck) >= Self.storageCheckInterval else { return }
+        lastStorageCheck = .now
+
+        Task.detached(priority: .utility) { [weak self] in
+            activeFile.synchronize()
+            let available = RecordingFiles.availableSpace(at: activeFile.url.deletingLastPathComponent())
+            guard RecordingFiles.mustStop(available: available) else { return }
+            await self?.stopForLowSpace(activeFile)
+        }
+    }
+
+    private func stopForLowSpace(_ file: ActiveRecordingFile) {
+        guard activeFile === file else { return }
+        stopRecording(reason: .lowSpace)
     }
 
     private func appendWaveformLevel(_ level: CGFloat) {
@@ -369,14 +535,6 @@ final class RecordingManager: NSObject, ObservableObject {
 
         waveformSamples = Array((waveformSamples + [smoothedLevel]).suffix(Self.waveformSampleCount))
         pushLiveActivityUpdateIfNeeded()
-    }
-
-    private func makeOutputURL() throws -> URL {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let fileName = "recording-\(formatter.string(from: .now)).m4a"
-        let recordingsFolder = try recordingsFolderURL()
-        return recordingsFolder.appendingPathComponent(fileName, isDirectory: false)
     }
 
     private func activitySamples(from bins: [CGFloat]) -> [CGFloat] {
@@ -425,7 +583,11 @@ final class RecordingManager: NSObject, ObservableObject {
         )
 
         let recordings = urls.compactMap { url -> RecordingItem? in
-            guard Self.supportedRecordingExtensions.contains(url.pathExtension.lowercased()) else {
+            guard
+                Self.supportedRecordingExtensions.contains(url.pathExtension.lowercased()),
+                !RecordingFiles.isInProgress(url),
+                !RecordingConverter.hasConvertedCopy(url)
+            else {
                 return nil
             }
 
@@ -454,6 +616,7 @@ final class RecordingManager: NSObject, ObservableObject {
     }
 
     private func recordingsFolderURL() throws -> URL {
+        if let customRecordingsFolder { return customRecordingsFolder }
         let root = try FileManager.default.url(
             for: .documentDirectory,
             in: .userDomainMask,
@@ -483,6 +646,10 @@ final class RecordingManager: NSObject, ObservableObject {
 
             audioPlayer = player
             playingRecordingURL = recording.url
+            // The file being played stays in place until playback ends.
+            if conversion?.clip == recording.url {
+                postponeConversion()
+            }
             playbackTime = 0
             playbackProgress = 0
             playbackWaveformSamples = cachedWaveformSamples(for: recording)
@@ -526,6 +693,7 @@ final class RecordingManager: NSObject, ObservableObject {
         if updateStatus, didHaveActivePlayback, !isRecording {
             statusMessage = "Playback stopped."
         }
+        convertNextClip()
     }
 
     private func startPlaybackLoop() {
@@ -814,7 +982,7 @@ extension RecordingManager: AVAudioRecorderDelegate {
     nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
         let recorderID = ObjectIdentifier(recorder)
         Task { @MainActor [weak self] in
-            self?.handleRecorderEndedUnexpectedly(recorderID, errorDescription: nil)
+            self?.handleRecorderFinished(recorderID, successfully: flag, errorDescription: nil)
         }
     }
 
@@ -822,7 +990,7 @@ extension RecordingManager: AVAudioRecorderDelegate {
         let recorderID = ObjectIdentifier(recorder)
         let errorDescription = error?.localizedDescription
         Task { @MainActor [weak self] in
-            self?.handleRecorderEndedUnexpectedly(recorderID, errorDescription: errorDescription)
+            self?.handleRecorderFinished(recorderID, successfully: false, errorDescription: errorDescription)
         }
     }
 }

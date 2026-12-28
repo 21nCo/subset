@@ -723,6 +723,153 @@ final class AppListModelTests: XCTestCase {
         XCTAssertEqual(model.installed["breaks"]?.map(\.versionLabel), ["0.1.0"], "the reload ended with a look of the description shown")
     }
 
+    // MARK: Looks that stall or end out of order
+
+    private static let other = CatalogApp(
+        id: "other", name: "Other", summary: "s", appName: "Other", bundleID: "dev.subset.other", live: AppInstallerTests.breaks.live, beta: nil
+    )
+
+    /// A model listing Breaks and Other from `held`, whose looks stall after 300 ms.
+    private func heldModel(_ held: HeldFinder) async -> AppListModel {
+        let catalog = Catalog(generatedAt: "2026-11-12T00:00:00Z", apps: [AppInstallerTests.breaks, Self.other], tools: [])
+        let loaded = LoadedCatalog(catalog: catalog, url: CatalogLocation.defaultURL, fetchedAt: clock.now, cached: false)
+        let model = AppListModel(loader: RecordedLoader([.success(loaded)]), finder: held, defaults: defaults)
+        model.scanStall = .milliseconds(300)
+        await model.refresh()
+        return model
+    }
+
+    private func waitFor(_ condition: () -> Bool, _ message: String = "timed out", line: UInt = #line) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition() {
+            guard Date() < deadline else {
+                XCTFail(message, line: line)
+                throw WaitTimedOut()
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    private func versions(_ model: AppListModel, _ id: String) -> [String]? { model.installed[id]?.map(\.versionLabel) }
+
+    func testAGivenUpLookEndingAfterANewerOneNeverReplacesIt() async throws {
+        let held = HeldFinder(["breaks": "0.0.9", "other": "1.0.0"], holding: ["breaks": [2]])
+        defer { held.releaseAll() }
+        let model = await heldModel(held)
+        XCTAssertEqual(versions(model, "breaks"), ["0.0.9"])
+        let reload = Task { await model.reloadInstalled() }
+        try await waitFor { held.isHolding("breaks", 2) }
+        held.set("breaks", "0.1.0")
+        await reload.value
+        XCTAssertEqual(versions(model, "breaks"), ["0.1.0"])
+        held.release("breaks", 2)
+        try await waitFor { held.hasEnded("breaks", 2) }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(versions(model, "breaks"), ["0.1.0"], "the older look saw 0.0.9")
+    }
+
+    // Two looks begun before Breaks is moved to the Trash end after it, in either order, while the look begun after it is
+    // still held: neither brings Breaks back, and until that look is published Breaks is not known, not "not installed".
+    func testALookBegunBeforeAMoveToTheTrashNeverBringsTheAppBack() async throws {
+        for order in [[2, 3], [3, 2]] {
+            let held = HeldFinder(["breaks": "0.0.9", "other": "1.0.0"], holding: ["breaks": Array(2...9)])
+            defer { held.releaseAll() }
+            let model = await heldModel(held)
+            let before = Task { await model.reloadInstalled() }
+            try await waitFor { held.isHolding("breaks", 2) && held.isHolding("breaks", 3) }
+            held.set("breaks", nil)
+            let after = Task { await model.reloadInstalled(of: AppInstallerTests.breaks) }
+            try await waitFor { !model.knowsInstalled("breaks") }
+            for call in order {
+                held.release("breaks", call)
+                try await waitFor { held.hasEnded("breaks", call) }
+                try await Task.sleep(for: .milliseconds(50))
+                XCTAssertFalse(model.knowsInstalled("breaks"), "\(order): look \(call) is stale")
+                XCTAssertNil(model.installed["breaks"], "\(order)")
+                XCTAssertEqual(model.rows.map(\.known), [false, true], "\(order)")
+                XCTAssertEqual(model.updatesMenuTitle, "Checking for updates…")
+            }
+            try await waitFor { held.isHolding("breaks", 4) }
+            held.releaseAll()
+            await after.value
+            await before.value
+            XCTAssertTrue(model.knowsInstalled("breaks"), "\(order)")
+            XCTAssertEqual(versions(model, "breaks"), [], "\(order)")
+        }
+    }
+
+    // `maxStalled` looks stall reading Breaks: looks for the other app still begin and publish, Breaks is not looked for
+    // again meanwhile, and is once one of them ends.
+    func testAnAppWhoseLooksStallHoldsUpNoOtherApp() async throws {
+        let held = HeldFinder(["breaks": "0.0.9", "other": "1.0.0"], holding: ["breaks": [2, 3]])
+        defer { held.releaseAll() }
+        let model = await heldModel(held)
+        let stalled = Task { await model.reloadInstalled() }
+        try await waitFor { held.isHolding("breaks", 2) && held.isHolding("breaks", 3) }
+        try await Task.sleep(for: .milliseconds(500))
+        for version in ["1.1.0", "1.2.0"] {
+            held.set("other", version)
+            let started = Date()
+            await model.reloadInstalled(of: Self.other, within: .seconds(5))
+            XCTAssertEqual(versions(model, "other"), [version])
+            XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        }
+        XCTAssertEqual(held.calls("breaks"), model.maxStalled + 1)
+        held.set("breaks", "0.1.0")
+        held.release("breaks", 2)
+        await stalled.value
+        try await waitFor { self.versions(model, "breaks") == ["0.1.0"] }
+    }
+
+    func testAReloadOfAnAppReturnsAtItsLimitWithTheAppNotKnown() async throws {
+        let held = HeldFinder(["breaks": "0.0.9", "other": "1.0.0"], holding: ["breaks": [2, 3]])
+        defer { held.releaseAll() }
+        let model = await heldModel(held)
+        let started = Date()
+        await model.reloadInstalled(of: AppInstallerTests.breaks, within: .milliseconds(300))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertFalse(model.knowsInstalled("breaks"))
+        held.release("breaks", 3)
+        try await waitFor { model.knowsInstalled("breaks") }
+        XCTAssertEqual(versions(model, "breaks"), ["0.0.9"])
+    }
+
+    // While the last fetched feed is refused, the list from the cached one offers updates but no install.
+    func testARefusedFeedOffersUpdatesButNoInstall() async throws {
+        try install("Breaks", "dev.subset.breaks", version: "0.0.9")
+        var refused = try loaded("catalog-valid-live-only", warning: "refused").get()
+        refused.refused = true
+        let (model, _) = model([.success(refused), try loaded("catalog-valid-live-only")])
+        await model.refresh()
+        XCTAssertTrue(model.feedRefused)
+        XCTAssertEqual(model.status, .offline("refused"))
+        XCTAssertNil(model.rows[0].install)
+        XCTAssertEqual(model.rows[0].update, "0.1.0")
+        await model.refresh()
+        XCTAssertFalse(model.feedRefused)
+        XCTAssertEqual(model.rows[0].install, "0.1.0")
+    }
+
+    // After a refused feed, neither a cached copy nor a refresh without network offers Install again; an accepted feed does.
+    func testInstallStaysOffAfterARefusedFeedUntilOneIsAccepted() async throws {
+        var refused = try loaded("catalog-valid-live-only", warning: "refused").get()
+        refused.refused = true
+        var cached = try loaded("catalog-valid-live-only").get()
+        cached.cached = true
+        let (model, _) = model([
+            .success(refused), try loaded("catalog-valid-live-only", warning: "offline"), .success(cached),
+            .failure(.unavailable("no network")), try loaded("catalog-valid-live-only")
+        ])
+        for step in ["refused", "offline", "cached", "unavailable"] {
+            await model.refresh()
+            XCTAssertTrue(model.feedRefused, step)
+            XCTAssertNil(model.rows[0].install, step)
+        }
+        await model.refresh()
+        XCTAssertFalse(model.feedRefused)
+        XCTAssertEqual(model.rows[0].install, "0.1.0")
+    }
+
     // A refresh with a new feed and a reload over the old feed: the list shows the new feed with what is installed for it.
     func testARefreshWithANewFeedAndAReloadOverTheOldOneListTheNewFeedsApps() async throws {
         try install("Breaks", "dev.subset.breaks", version: "0.0.9")
@@ -747,6 +894,65 @@ final class AppListModelTests: XCTestCase {
         XCTAssertEqual(model.catalog?.apps.map(\.id), ["breaks", "other"])
         XCTAssertEqual(model.installed["other"]?.map(\.versionLabel), ["1.0.0"])
         XCTAssertEqual(model.installed["breaks"]?.map(\.versionLabel), ["0.1.0"])
+    }
+}
+
+/// Finds each app at a version the test sets. Chosen calls (from 1, counted per app) wait after reading that version until
+/// the test releases them, in any order.
+final class HeldFinder: InstalledAppDetecting, @unchecked Sendable {
+    private struct Call: Hashable {
+        var id: String
+        var number: Int
+    }
+
+    private let lock = NSCondition()
+    private var versions: [String: String]
+    private var holding: Set<Call>
+    private var waiting: Set<Call> = []
+    private var ended: Set<Call> = []
+    private var counts: [String: Int] = [:]
+
+    init(_ versions: [String: String], holding: [String: [Int]]) {
+        self.versions = versions
+        self.holding = Set(holding.flatMap { id, numbers in numbers.map { Call(id: id, number: $0) } })
+    }
+
+    func set(_ id: String, _ version: String?) { lock.withLock { versions[id] = version } }
+    func calls(_ id: String) -> Int { lock.withLock { counts[id] ?? 0 } }
+    func isHolding(_ id: String, _ number: Int) -> Bool { lock.withLock { waiting.contains(Call(id: id, number: number)) } }
+    func hasEnded(_ id: String, _ number: Int) -> Bool { lock.withLock { ended.contains(Call(id: id, number: number)) } }
+
+    func release(_ id: String, _ number: Int) {
+        lock.withLock { _ = holding.remove(Call(id: id, number: number)) }
+        lock.broadcast()
+    }
+
+    func releaseAll() {
+        lock.withLock { holding = [] }
+        lock.broadcast()
+    }
+
+    func detect(_ apps: [CatalogApp]) -> [String: [InstalledCopy]] {
+        var found: [String: [InstalledCopy]] = [:]
+        for app in apps { found[app.id] = copies(of: app) }
+        return found
+    }
+
+    private func copies(of app: CatalogApp) -> [InstalledCopy] {
+        lock.withLock {
+            counts[app.id, default: 0] += 1
+            let call = Call(id: app.id, number: counts[app.id]!)
+            let version = versions[app.id]
+            while holding.contains(call) {
+                waiting.insert(call)
+                lock.wait()
+            }
+            waiting.remove(call)
+            ended.insert(call)
+            return version.map {
+                [InstalledCopy(path: "/Applications/\(app.appName).app", folder: "/Applications", version: $0, build: "1", channel: nil)]
+            } ?? []
+        }
     }
 }
 

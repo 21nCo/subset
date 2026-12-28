@@ -5,7 +5,7 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
 import { TIMER_LIMITS, TIMER_VIEW_ID, emptyStore, parseStore, runOperation, transitionsBetween } from '@subset.dev/timer-core';
-import { DaemonRunningError, IDLE_EXIT_MS, REARM_MS, createFakeClock, socketRequest, startDaemon } from '../../src/daemon/index.mjs';
+import { DAEMON_VERSION, DaemonRunningError, IDLE_EXIT_MS, REARM_MS, createFakeClock, socketRequest, startDaemon } from '../../src/daemon/index.mjs';
 import { eventually, rawRequest, spawnDaemonProcess, startTestDaemon, subscribe, tempDataDir, within } from './helpers.mjs';
 
 test('the data directory is 0700, the socket 0600, and there is no TCP listener', async (t) => {
@@ -34,7 +34,10 @@ test('read routes return the agent result, presets and daemon status', async (t)
   assert.equal(presets.status, 200);
   assert.deepEqual(presets.body.presets.map((preset) => preset.id), ['tabata', 'emom', 'hiit-40-20', 'pomodoro', 'amrap']);
   const status = await call('GET', '/v1/daemon');
-  assert.deepEqual({ pid: status.body.pid, alerts: status.body.alerts, socket: status.body.socket }, { pid: process.pid, alerts: 'recording', socket: daemon.paths.socket });
+  assert.deepEqual(
+    { version: status.body.version, pid: status.body.pid, alerts: status.body.alerts, socket: status.body.socket },
+    { version: DAEMON_VERSION, pid: process.pid, alerts: 'recording', socket: daemon.paths.socket }
+  );
 });
 
 test('operations persist before they answer and map typed errors to 400, 404 and 409', async (t) => {

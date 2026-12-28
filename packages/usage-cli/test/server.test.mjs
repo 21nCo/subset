@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { once } from 'node:events';
-
-const hostDirectory = fileURLToPath(new URL('..', import.meta.url));
+import { hostDirectory, startServe } from './serve-fixture.mjs';
 
 test('standalone host connects independent snapshot accounts, collects CLI JSON, and enforces mutation origins', async () => {
   const root = await mkdtemp(join(tmpdir(), 'subset usage server-'));
@@ -32,42 +28,15 @@ if [ -n "$CLAUDE_CONFIG_DIR" ]; then printf '%s\\n' '{"loggedIn":true,"authMetho
   const web = join(root, 'web');
   await mkdir(web);
   await writeFile(join(web, 'index.html'), '<!doctype html><title>Usage</title>');
-  const freePort = async () => {
-    const socket = createServer();
-    socket.listen(0, '127.0.0.1');
-    await once(socket, 'listening');
-    const free = socket.address().port;
-    await new Promise((resolve) => socket.close(resolve));
-    return free;
-  };
-  // The reserved port is released before the server binds; retry with a fresh one if another process takes it.
-  let port, env, child, exited;
+  let server;
   // Cleanup covers startup too, so a failed start never leaves a server or temp directory behind.
   try {
-    for (let attempt = 0; ; attempt++) {
-      port = await freePort();
-      env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PORT: String(port), SUBSET_USAGE_PROFILES_FILE: relative(hostDirectory, profilesFile), SUBSET_USAGE_DATA_DIR: root, SUBSET_USAGE_WEB_DIR: web, XDG_DATA_HOME: root, XDG_STATE_HOME: root };
-      child = spawn(process.execPath, ['src/server.mjs', 'serve', '--no-open'], { cwd: hostDirectory, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      exited = once(child, 'exit');
-      let stderr = '';
-      child.stderr.on('data', (data) => { stderr += data.toString(); });
-      const ready = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`Server did not become ready. ${stderr}`)), 5000);
-        child.stdout.on('data', (data) => { if (data.toString().includes('Subset usage listening')) { clearTimeout(timer); resolve(true); } });
-        child.once('error', (error) => { clearTimeout(timer); reject(error); });
-        // 'close' fires after stderr is fully read, so the port-in-use message is seen.
-        child.once('close', () => { clearTimeout(timer); if (/in use/.test(stderr) && attempt < 3) resolve(false); else reject(new Error(`Server exited before readiness. ${stderr}`)); });
-      });
-      if (ready) break;
-    }
-    const base = `http://127.0.0.1:${port}`;
-    const request = (path, method = 'GET', body, origin = base, extra = { 'X-Subset-Request': '1' }) => fetch(`${base}${path}`, {
-      method, headers: { ...(origin ? { Origin: origin } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...extra },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    server = await startServe({ ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: relative(hostDirectory, profilesFile), SUBSET_USAGE_DATA_DIR: root, SUBSET_USAGE_WEB_DIR: web, XDG_DATA_HOME: root, XDG_STATE_HOME: root });
+    const { env, request } = server;
+    const cookie = await server.signIn();
     // Reads need the dashboard's header, and requests a browser marks as cross-site are refused.
     assert.equal((await request('/api/status', 'GET', undefined, '', {})).status, 403);
-    assert.equal((await request('/api/profiles', 'GET', undefined, '', { 'X-Subset-Request': '1', 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+    assert.equal((await request('/api/profiles', 'GET', undefined, '', { 'X-Subset-Request': '1', Cookie: cookie, 'Sec-Fetch-Site': 'cross-site' })).status, 403);
     assert.equal((await request('/', 'GET', undefined, '', {})).status, 200);
     // Local sign-ins stay off until the user chooses, and stored logins are not listed meanwhile.
     assert.deepEqual(await (await request('/api/preferences')).json(), { localCredentials: false, localCredentialsChosen: false });
@@ -152,8 +121,7 @@ if [ -n "$CLAUDE_CONFIG_DIR" ]; then printf '%s\\n' '{"loggedIn":true,"authMetho
     assert.equal((await (await request('/api/status')).json()).accounts.length, 2);
     await assert.rejects(readFile(config[0].snapshotFile), { code: 'ENOENT' });
   } finally {
-    child?.kill('SIGTERM');
-    if (exited) await exited;
+    await server?.stop();
     await rm(root, { recursive: true, force: true });
   }
 });

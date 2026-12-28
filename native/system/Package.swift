@@ -32,7 +32,7 @@ let package = Package(
             name: "SubsetSystem",
             dependencies: ["SystemCore", "SystemProcesses", "SystemDisk"],
             path: "MacApp",
-            exclude: ["Info.plist", "SubsetSystem.entitlements", "Processes/Model", "Disk/Model"]
+            exclude: ["Assets.xcassets", "Info.plist", "SubsetSystem.entitlements", "Processes/Model", "Disk/Model"]
         ),
         // The read-only agent helper (SET-52): its commands and reports, linking SystemCore alone, so it cannot reach
         // the cleanups in SystemDisk.
@@ -65,6 +65,12 @@ let package = Package(
             name: "SystemHelperTests",
             dependencies: ["SystemCore", "SystemHelper"],
             path: "Tests/HelperTests"
+        ),
+        // The app's own windows and delegate, without launching the app.
+        .testTarget(
+            name: "SubsetSystemTests",
+            dependencies: ["SubsetSystem", "SystemCore", "SystemProcesses", "SystemDisk"],
+            path: "Tests/AppTests"
         )
     ]
 )

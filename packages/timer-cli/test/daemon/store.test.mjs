@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { join } from 'node:path';
 import test from 'node:test';
 import { emptyStore, runOperation } from '@subset.dev/timer-core';
-import { createStateStore, daemonPaths } from '../../src/daemon/index.mjs';
+import { createStateStore, daemonPaths, startDaemon } from '../../src/daemon/index.mjs';
 import { startTestDaemon, tempDataDir } from './helpers.mjs';
 
 const NOW = Date.UTC(2026, 0, 1);
@@ -59,7 +59,8 @@ test('a crash between the write and the rename keeps the previous store', (t) =>
 for (const [label, content] of [
   ['invalid JSON', '{"schemaVersion": 1, "timers": ['],
   ['an empty file', ''],
-  ['a store that fails validation', JSON.stringify({ schemaVersion: 2, idSequence: 0, timers: [], presets: [] })]
+  ['a store that fails validation', JSON.stringify({ schemaVersion: 1, idSequence: -1, timers: [], presets: [] })],
+  ['a store without a numeric schema version', JSON.stringify({ schemaVersion: '2', idSequence: 0, timers: [], presets: [] })]
 ]) {
   test(`${label} is moved aside to state.corrupt-<ts>.json and the store starts empty`, (t) => {
     const { paths, stateStore, logs } = storeIn(t);
@@ -71,6 +72,18 @@ for (const [label, content] of [
     assert.match(logs[0], new RegExp(`moved it to state\\.corrupt-${NOW}\\.json`));
   });
 }
+
+test('a store with a newer schema version is refused as store_too_new and left as it is, and the daemon does not start', async (t) => {
+  const { paths, stateStore, logs } = storeIn(t);
+  const content = JSON.stringify({ schemaVersion: 2, idSequence: 0, timers: [], presets: [], added: true });
+  writeFileSync(paths.state, content);
+  assert.throws(() => stateStore.load(), { name: 'StoreTooNewError', code: 'store_too_new' });
+  await assert.rejects(startDaemon({ dataDir: paths.dataDir, log: (message) => logs.push(message) }), { code: 'store_too_new' });
+  assert.equal(readFileSync(paths.state, 'utf8'), content);
+  // The refused daemon let go of its lock and never bound a socket.
+  assert.deepEqual(readdirSync(paths.dataDir), ['state.json']);
+  assert.deepEqual(logs, []);
+});
 
 test('a second corrupt file in the same millisecond does not overwrite the first', (t) => {
   const { paths, stateStore } = storeIn(t);

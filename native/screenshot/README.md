@@ -4,15 +4,15 @@ Screenshot is a native macOS menu-bar app for capturing, annotating, and sharing
 
 ## Capability boundary
 
-**User outcome:** capture an area, window, display, scrolling region, or recording; mark it up; then copy, save, pin, or (optionally) share it, without leaving the current app.
+**User outcome:** capture an area, window, display, or recording; mark it up; then copy, save, pin, or (optionally) share it, without leaving the current app.
 
-**Source of truth:** the user's screen through ScreenCaptureKit and CoreGraphics. Captures are written to the chosen export folder (Desktop by default) and indexed in `~/Library/Application Support/dev.subset.screenshot/history.json` with thumbnails under `Media/`. Editable annotations are saved as `.ssproject` JSON files (UTType `dev.subset.screenshot.project`); reopening a saved project in Annotate is not implemented yet. When "Save to Export Location" is off, a capture is kept only in the history archive. Nothing leaves the Mac unless the user configures a share Worker and chooses Upload.
+**Source of truth:** the user's screen through ScreenCaptureKit and CoreGraphics. Captures are written to the chosen export folder (Desktop by default) and indexed in `~/Library/Application Support/dev.subset.screenshot/history.json` with thumbnails under `Media/`. Annotations live only while the editor is open; Export writes them into a PNG or JPEG. When "Save to Export Location" is off, a capture is kept only in the history archive. Nothing leaves the Mac unless the user configures a share Worker and chooses Upload.
 
 **Explicit operations**
 
 | Operation | Kind | Entry points |
 | --- | --- | --- |
-| Capture area, window, fullscreen, previous area, scrolling, self-timer | read (screen) + local write | menu bar, global shortcuts for area (⌃⌥S), window (⌃⌥⇧S), and fullscreen (⌃⌥⇧F), rebindable in Settings > Shortcuts, and `subset-screenshot://` URLs |
+| Capture area, window, fullscreen, previous area, self-timer | read (screen) + local write | menu bar, global shortcuts for area (⌃⌥S), window (⌃⌥⇧S), and fullscreen (⌃⌥⇧F), rebindable in Settings > Shortcuts, and `subset-screenshot://` URLs (see [URL commands](#url-commands)) |
 | Record screen (MP4) or GIF | read (screen, optional mic/camera) + local write | menu bar, ⌃⌥⇧R by default, URLs |
 | Capture text (OCR via Vision) | read + clipboard write | ⌃⌥⇧O by default, URL |
 | Annotate (arrow, line, rectangle, ellipse, pencil, highlighter, text, pixelate, blur, spotlight, counter, crop, background) | local edit | Quick Access, History, menu |
@@ -29,7 +29,16 @@ The native target owns screen-capture, microphone, camera, and Accessibility per
 | Self-hosted share Worker (`share-worker/`) | Proposed. Typechecks only; not deployed anywhere. |
 | iOS, web, embed, agent CLI/view | Not proposed for this port. |
 
-Unverified: capture, recording, OCR, scrolling capture, and pinning were not exercised interactively in this port (they need an unlocked desktop and granted TCC permissions); signed distribution; Worker deployment and upload round trip; VoiceOver pass over the new accessibility labels.
+Not verified yet; each needs a person at a real Mac with the permissions granted:
+
+- capture, recording, OCR, and pinning in use;
+- a recording that macOS stops: unplug the recorded display, withdraw Screen Recording permission, let the Mac sleep, and use the stop button macOS shows in the menu bar;
+- quitting while an MP4 and a GIF are being recorded, and a force quit followed by a relaunch;
+- the question asked for a `subset-screenshot://` capture: that ⌘Return, Esc and Return behave as described, and that the question itself is not in the picture;
+- the Save, Discard, and Cancel question when an editor closes and when the app quits;
+- signed distribution, Worker deployment and the upload round trip, and a VoiceOver pass over the accessibility labels.
+
+Scrolling capture is not part of 1.0: joining the frames repeats content at the end of a page. `ScrollingCaptureService` stays in the source, but nothing calls it.
 
 ## Layout
 
@@ -39,7 +48,7 @@ native/screenshot/
   Screenshot.xcodeproj       Generated project; scheme "Screenshot"
   MacApp/                    App entry, AppDelegate, Info.plist, asset catalog
   Sources/                   Editor, Models, Services, Views
-  Tests/ScreenshotTests.swift
+  Tests/                     Unit tests
   share-worker/              Optional Cloudflare Worker for hosted links (not a workspace, not deployed)
 ```
 
@@ -60,6 +69,8 @@ xcodebuild -project Screenshot.xcodeproj -scheme Screenshot \
 
 No `DEVELOPMENT_TEAM` is set. To run with stable TCC grants, open the project in Xcode and pick your own signing team. The app is an `LSUIElement` menu-bar app (viewfinder icon).
 
+Debug builds accept launch arguments that capture, record, and take window snapshots for automation (`handleLaunchActions` in `AppDelegate.swift`). Release builds do not contain them, because any local process could use them to capture with the permission given to Screenshot.
+
 ### Release
 
 `macos-release.json` opts the `Screenshot` scheme into the signed Developer ID release flow described in [docs/macos-release.md](../../docs/macos-release.md). The hardened-runtime build carries `MacApp/Screenshot.entitlements` (camera and microphone input, both unrestricted). A signed, un-notarized build was verified locally; nothing has been notarized or published.
@@ -67,10 +78,38 @@ No `DEVELOPMENT_TEAM` is set. To run with stable TCC grants, open the project in
 ### Permissions
 
 - **Screen Recording**: required for every capture and recording. macOS prompts on first capture; Settings > General links to System Settings.
-- **Accessibility**: scrolling capture (synthetic scroll) and keystroke/click display while recording.
-- **Microphone**: only when narration is enabled in Recording settings. Microphone capture uses ScreenCaptureKit's microphone output, which needs macOS 15 or later; on macOS 14 recordings have no narration.
+- **Accessibility**: only for showing keystrokes while recording.
+- **Microphone**: only when narration is enabled in Recording settings. Microphone capture uses ScreenCaptureKit's microphone output, which needs macOS 15 or later; on macOS 14 recordings have no narration, and Settings says so instead of offering it.
 - **Camera**: only when the camera overlay is enabled in Recording settings.
 - **Keychain**: the optional upload token is stored under service `dev.subset.screenshot.cloud`.
+
+## Behaviour
+
+### URL commands
+
+`subset-screenshot://` accepts `capture-area` (also `all-in-one`), `capture-window`, `capture-fullscreen`, `capture-previous-area`, `record-screen`, `record-gif`, `capture-text`, `history`, and `settings` (optionally `?tab=<name>`). Any app or web page can open these URLs, so a URL alone never captures, saves, or copies anything:
+
+- `capture-fullscreen`, `capture-previous-area`, and `capture-window` ask first. ⌘Return captures, Esc cancels, and Return alone does nothing, because the question can appear while you are typing.
+- The other captures and recordings wait until you drag out an area; Esc or a right-click cancels.
+- Requests that arrive while a question, an error, a file panel, or a selection is open are dropped, so repeated URLs cannot pile up captures.
+- After you agree, the after-capture actions from Settings > General run, except Upload.
+
+### Recordings
+
+The MP4 is written in parts (the first after 1 second, then every 5 seconds), so a file that is cut off should still play up to the last part.
+
+- **macOS stops the recording** (a display is disconnected, permission is withdrawn, the Mac sleeps) or the file cannot be written any more: what was recorded is finished, listed in Capture History, and Screenshot says why it ended. The stop button that macOS shows in the menu bar counts as an ordinary stop.
+- **Quitting** finishes the recording first and waits at most 10 seconds. A GIF recording is then kept as an MP4, because making the GIF can take longer.
+- **After a crash, a force quit, or a quit that ran out of time**, the next launch lists the recording and says so. A file that cannot be played is left where it is, and Screenshot names it.
+- If a GIF cannot be made, the MP4 is kept.
+
+### Editor
+
+Closing an editor with changes that were not exported asks whether to save (which opens the export panel), discard, or cancel; Esc cancels. Quitting asks for each such editor. Copying to the clipboard does not count as saving. Undoing every change leaves nothing to ask about.
+
+### Capture history file
+
+`history.json` holds a version number and the records; the plain list that earlier builds saved is still read. A file that cannot be read, or that a newer version saved, is moved to `history.backup.json` (then `history.backup 2.json`, and so on) before anything is written, and Screenshot says so at launch. If it cannot be moved, it is not written over. Builds before 1.0.0 cannot read the new format, and replace the file when they save.
 
 ## UI/UX changes in this port
 
@@ -79,11 +118,11 @@ Informed by CleanShot X (Quick Access overlay with configurable auto-close, filt
 1. **First-run permission guidance.** On first launch without Screen Recording access, Settings opens to General with a "Get started" card that explains why, shows Screen Recording and Accessibility status, and links directly to the matching System Settings pane. Advanced settings rows gained the same links and a "Check Again" button.
 2. **Hosted sharing is opt-in and honest.** The POC defaulted to a Nucleum-hosted URL. The default is now empty; Cloud settings show "Not set up" or "Ready to upload", explain self-hosting, and validate the URL (https, or http only for localhost). Quick Access and History offer "Set up hosted sharing" instead of an Upload button that would fail.
 3. **Quick Access auto-close.** New Quick Access setting: never, 5, 10, or 30 seconds; hovering pauses the countdown. Each overlay button now has a tooltip and VoiceOver label/hint. The ambiguous "Save" (which revealed the file) is labelled "Show", and "Dismiss" uses a close icon instead of a trash can, because it does not delete anything.
-4. **Editor keyboard shortcuts.** ⌘Z / ⇧⌘Z undo/redo, ⌘S save project, ⇧⌘C copy image, ⌘E export, ⌘⌫ delete the selected annotation, with tooltips and accessibility labels on icon-only controls and the selected-tool trait on the tool bar.
+4. **Editor keyboard shortcuts.** ⌘Z / ⇧⌘Z undo/redo, ⇧⌘C copy image, ⌘E export, ⌘⌫ delete the selected annotation, with tooltips and accessibility labels on icon-only controls and the selected-tool trait on the tool bar.
 5. **Shortcut discoverability and rebinding.** Settings > Shortcuts lists global shortcuts, editor shortcuts, and the `subset-screenshot://` automation URLs. Each global shortcut can be re-recorded, removed, or reset to its default there; the menu bar menu and the first-run and empty-history hints show the current bindings.
 6. **History empty states.** An empty history shows the capture shortcuts and a Capture Area button; a search or filter with no results offers "Clear Filters". Hover actions have labels and tooltips.
 
-The default global shortcuts include Control because macOS 15 rejects hot keys whose only modifiers are Option or Option-Shift, and a recorded shortcut needs ⌃, or ⌘ with ⌥ or ⇧; shortcuts that fail to register are reported at launch and in Settings > Shortcuts. Captures started from a `subset-screenshot://` URL never run the Upload after-capture action, because any web page or app can open those URLs.
+The default global shortcuts include Control because macOS 15 rejects hot keys whose only modifiers are Option or Option-Shift, and a recorded shortcut needs ⌃, or ⌘ with ⌥ or ⇧; shortcuts that fail to register are reported at launch and in Settings > Shortcuts.
 
 A user-chosen Quick Access position and swipe gestures are competitor features that remain unimplemented. Quick Access opens on the display that holds the capture.
 
@@ -103,6 +142,6 @@ Reviewed the local Superfunctions checkout `/Users/ar/dev/superfunctions` (branc
 
 Ported from the private `21nCo/21n` monorepo, branch `codex/screenshot-poc`, path `poc/ios/ScreenshotPOC`, commit `82997bdb233a20cd5871588071cf0728a0c25def` ("feat(poc): add Screenshot macOS POC with share backend").
 
-Renames: `ScreenshotPOC` target/scheme/product → `Screenshot`; bundle ID `app.nucleum.ScreenshotPOC` → `dev.subset.screenshot`; URL scheme `screenshotpoc` → `subset-screenshot`; project UTType → `dev.subset.screenshot.project`; Keychain service → `dev.subset.screenshot.cloud`; Application Support folder → `dev.subset.screenshot`; Worker, R2, and D1 names → `subset-screenshot-*`. `Backend/` → `share-worker/`.
+Renames: `ScreenshotPOC` target/scheme/product → `Screenshot`; bundle ID `app.nucleum.ScreenshotPOC` → `dev.subset.screenshot`; URL scheme `screenshotpoc` → `subset-screenshot`; Keychain service → `dev.subset.screenshot.cloud`; Application Support folder → `dev.subset.screenshot`; Worker, R2, and D1 names → `subset-screenshot-*`. `Backend/` → `share-worker/`.
 
-Removed or changed: the POC's Apple `DEVELOPMENT_TEAM` ID; the Worker's `ss.nucleum.app` custom-domain route and its account-specific D1 database ID (replaced by a placeholder); the default share URL `https://ss.nucleum.app` (now empty). No API keys, tokens, or passwords were present in the source. The app's own-window exclusion during window capture now matches by process ID instead of the app name, so it survives the rename. The app icon was replaced with the Subset pixel-art icon. A unit test for the opt-in sharing default and URL validation was added.
+Removed or changed: the POC's Apple `DEVELOPMENT_TEAM` ID; the Worker's `ss.nucleum.app` custom-domain route and its account-specific D1 database ID (replaced by a placeholder); the default share URL `https://ss.nucleum.app` (now empty). No API keys, tokens, or passwords were present in the source. The app's own-window exclusion during window capture now matches by process ID instead of the app name, so it survives the rename. The app icon was replaced with the Subset pixel-art icon. A unit test for the opt-in sharing default and URL validation was added. The POC's Save Project action and `.ssproject` file type, which no version could open again, were removed for 1.0; files saved with them are left alone.

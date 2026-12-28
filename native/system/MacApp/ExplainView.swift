@@ -152,17 +152,18 @@ private struct Badge: View {
     }
 }
 
-/// Settings: the Explain provider (OpenRouter only while its key is stored), its availability, why the choice was set
-/// back, Send folder names, exactly which fields Explain sends, and the OpenRouter key and model.
+/// Settings: the Explain provider (OpenRouter only when offered and while its key is stored), its availability, why
+/// the choice was set back, Send folder names, exactly which fields Explain sends, and, when offered, the OpenRouter key and model.
 struct SettingsView: View {
     @Bindable var center: ExplainCenter
-    let openRouter: OpenRouterAccount
+    /// `nil` when this build does not offer OpenRouter (`AIProviderChoice.offersOpenRouter`).
+    let openRouter: OpenRouterAccount?
 
     var body: some View {
         Form {
             Section("Explain with AI") {
                 Picker("Provider", selection: Binding(get: { center.choice }, set: { center.choose($0) })) {
-                    ForEach(AIProviderChoice.allCases, id: \.self) { choice in
+                    ForEach(AIProviderChoice.offered, id: \.self) { choice in
                         Text(choice.title).tag(choice).selectionDisabled(!center.canChoose(choice))
                     }
                 }
@@ -170,7 +171,7 @@ struct SettingsView: View {
                 if let notice = center.notice {
                     Text(verbatim: notice).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
-                if let reason = center.openRouterUnavailableReason {
+                if openRouter != nil, let reason = center.openRouterUnavailableReason {
                     Text(reason)
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -211,17 +212,21 @@ struct SettingsView: View {
                 Text("Only these fields are sent. Your home folder's path is sent as ~ and your account name is removed. "
                     + "Tools' messages and error text are never sent; a reason is sent as one of a fixed list. Command-line "
                     + "arguments and file contents are never sent: System never reads them. Nothing is sent until you "
-                    + "choose a provider and press Explain; with OpenRouter, until it has answered a request you confirmed since "
-                    + "System opened, each request is shown to you, exactly as it will be sent, and sent only once you "
-                    + "confirm it. Ask sends your question, the thread's earlier questions and answers, and the results "
+                    + "choose a provider and press Explain\(openRouterPreview). Ask sends your question, the thread's "
+                    + "earlier questions and answers, and the results "
                     + "of the read-only tools it calls, redacted the same way.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            OpenRouterSection(account: openRouter)
+            if let openRouter { OpenRouterSection(account: openRouter) }
         }
         .formStyle(.grouped)
         .frame(minWidth: 480, minHeight: 420)
         .task(id: center.choice) { await center.refreshAvailability() }
+    }
+
+    private var openRouterPreview: String {
+        openRouter == nil ? "" : "; with OpenRouter, until it has answered a request you confirmed since System opened, each "
+            + "request is shown to you, exactly as it will be sent, and sent only once you confirm it"
     }
 }
 

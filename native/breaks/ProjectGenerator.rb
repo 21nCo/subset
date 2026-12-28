@@ -21,11 +21,12 @@ widget_group = main_group.new_group("WidgetExtension", "WidgetExtension")
 tests_group = main_group.new_group("Tests", "Tests")
 mac_group = main_group.new_group("Mac", "Mac")
 
-app_target = project.new_target(:application, "Breaks", :ios, "17.2")
+# The extensions come before the app that embeds them, or their derived IDs never settle.
 monitor_target = project.new_target(:app_extension, "BreakDeviceActivityMonitor", :ios, "17.2")
 shield_config_target = project.new_target(:app_extension, "BreakShieldConfiguration", :ios, "17.2")
 shield_action_target = project.new_target(:app_extension, "BreakShieldAction", :ios, "17.2")
 widget_target = project.new_target(:app_extension, "BreakLiveActivity", :ios, "17.2")
+app_target = project.new_target(:application, "Breaks", :ios, "17.2")
 tests_target = project.new_target(:unit_test_bundle, "BreaksTests", :ios, "17.2")
 mac_target = project.new_target(:application, "BreaksMac", :osx, "14.0")
 mac_tests_target = project.new_target(:unit_test_bundle, "BreaksMacTests", :osx, "14.0")
@@ -229,6 +230,10 @@ tests_target.add_dependency(app_target)
   end
 end
 
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 project.save
 
 scheme = Xcodeproj::XCScheme.new

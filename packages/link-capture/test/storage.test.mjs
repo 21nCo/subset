@@ -31,7 +31,7 @@ describe('createTokenStore', () => {
     const { browser, paths } = createFakeBrowser();
     const store = createTokenStore(browser, 'bookmarks');
     for (const value of [
-      { serverUrl: 'https://user:pw@example.com', token: 't' },
+      { serverUrl: `https://${'user:test-password'}@example.com`, token: 't' },
       { serverUrl: 'ftp://example.com', token: 't' },
       { serverUrl: 'example.com', token: 't' },
       { serverUrl: 'https://*/', token: 't' },
@@ -44,6 +44,23 @@ describe('createTokenStore', () => {
       await assert.rejects(store.set(value), TypeError, JSON.stringify(value));
     }
     assert.deepEqual(paths(), []);
+  });
+
+  it('keeps a token for plain http only on loopback', async () => {
+    for (const serverUrl of ['http://localhost:3000/', 'http://app.localhost/', 'http://127.0.0.1:8080/', 'http://127.1.2.3/', 'http://[::1]:8080/']) {
+      const { browser } = createFakeBrowser();
+      const store = createTokenStore(browser, 'bookmarks');
+      await store.set({ serverUrl, token: 'test-api-token' });
+      assert.deepEqual(await store.get(), { serverUrl, token: 'test-api-token' });
+    }
+    const { browser, paths, local } = createFakeBrowser();
+    const store = createTokenStore(browser, 'bookmarks');
+    const refused = ['http://bookmarks.example.com/', 'http://192.168.1.5:8080/', 'http://nas.local/', 'http://nas/', 'http://localhost.example.com/', 'http://notlocalhost/', 'http://127.0.0.1.example.com/', 'http://[::2]/', 'http://0.0.0.0/'];
+    for (const serverUrl of refused) await assert.rejects(store.set({ serverUrl, token: 'test-api-token' }), TypeError, serverUrl);
+    assert.deepEqual(paths(), []);
+    // One already in storage is not handed out either.
+    local.set('link-capture:token:bookmarks', { serverUrl: refused[0], token: 'test-api-token' });
+    assert.equal(await store.get(), undefined);
   });
 
   it('reads a malformed stored value as no token', async () => {

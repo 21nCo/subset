@@ -4,8 +4,11 @@ import {
   isIso8601,
   isLanguageTag,
   MAX_DESCRIPTION_LENGTH,
+  MAX_FIELD_LENGTH,
   MAX_ICONS,
   MAX_TITLE_LENGTH,
+  MAX_TOKEN_LENGTH,
+  MAX_URL_LENGTH,
   type LinkDetailsV1,
   type LinkIcon,
   type LinkIconRel
@@ -46,12 +49,12 @@ export function parseLinkDetails(html: string | ArrayBuffer | ArrayBufferView, o
   assign(details, 'canonicalUrl', found.canonicalUrl);
   assign(details, 'title', truncate(meta('og:title', 'twitter:title') ?? found.title, MAX_TITLE_LENGTH));
   assign(details, 'description', truncate(meta('og:description', 'twitter:description', 'name:description'), MAX_DESCRIPTION_LENGTH));
-  assign(details, 'siteName', meta('og:site_name'));
+  assign(details, 'siteName', truncate(meta('og:site_name'), MAX_FIELD_LENGTH));
   assign(details, 'language', found.language);
-  assign(details, 'type', meta('og:type'));
+  assign(details, 'type', truncate(meta('og:type'), MAX_FIELD_LENGTH));
   assign(details, 'image', meta('og:image:secure_url', 'og:image', 'twitter:image'));
   details.icons = found.icons.length ? found.icons : fallbackIcons;
-  assign(details, 'author', meta('name:author', 'article:author'));
+  assign(details, 'author', truncate(meta('name:author', 'article:author'), MAX_FIELD_LENGTH));
   assign(details, 'publishedTime', meta('article:published_time'));
   details.contentType = contentType.essence;
   return details;
@@ -91,8 +94,8 @@ function collect(text: string, documentUrl: URL): Found {
     const url = resolveHttpUrl(collapse(href), documentUrl);
     if (!url || icons.some((icon) => icon.url === url)) return;
     const icon: LinkIcon = { url, rel };
-    assign(icon, 'sizes', collapse(attributes.get('sizes'))?.toLowerCase());
-    assign(icon, 'type', collapse(attributes.get('type'))?.toLowerCase());
+    assign(icon, 'sizes', token(attributes.get('sizes')));
+    assign(icon, 'type', token(attributes.get('type')));
     icons.push(icon);
   };
 
@@ -169,10 +172,12 @@ function canonicalHref(href: string, documentUrl: URL): string | undefined {
   return url === undefined ? undefined : canonicalizeUrl(url);
 }
 
+/** The absolute http(s) URL without credentials, or undefined for another scheme or one over `MAX_URL_LENGTH`. */
 function resolveHttpUrl(href: string | undefined, base: URL): string | undefined {
   if (!href) return undefined;
   try {
-    return parseHttpUrl(href, base).href;
+    const url = parseHttpUrl(href, base).href;
+    return url.length <= MAX_URL_LENGTH ? url : undefined;
   } catch {
     return undefined;
   }
@@ -187,6 +192,12 @@ function languageTag(value: string | undefined): string | undefined {
 function collapse(value: string | undefined): string | undefined {
   const text = value?.replace(/\s+/gu, ' ').trim();
   return text ? text : undefined;
+}
+
+/** A collapsed, lowercased attribute value; one over `MAX_TOKEN_LENGTH` is undefined, as a cut would change its meaning. */
+function token(value: string | undefined): string | undefined {
+  const text = collapse(value)?.toLowerCase();
+  return text !== undefined && text.length <= MAX_TOKEN_LENGTH ? text : undefined;
 }
 
 function truncate(value: string | undefined, maxCodePoints: number): string | undefined {

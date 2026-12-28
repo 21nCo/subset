@@ -4,7 +4,7 @@ The directory's metadata (`src/index.ts`): every Subset capability, the surfaces
 
 ## Catalog feed: `subset.catalog@1`
 
-One JSON document says what Subset ships and where to get it. `subset` (the `subset.dev` launcher) and the Subset manager app for Mac read it; it is to be served at `https://subset.21n.dev/catalog/v1.json` (`SUBSET_CATALOG_URL` overrides that). Hosting the feed and reading it are separate issues; this package defines the contract.
+One JSON document says what Subset ships and where to get it. `subset` (the `subset.dev` launcher) and the Subset manager app for Mac read it; it is served at `https://catalog.subset.dev/catalog/v1.json`, and at `https://subset.21n.dev/catalog/v1.json` for earlier versions (`SUBSET_CATALOG_URL` may name either; no other host is accepted). Hosting the feed and reading it are separate issues; this package defines the contract.
 
 - Schema: [`feed/catalog.schema.json`](feed/catalog.schema.json) (JSON Schema 2020-12).
 - Generator: `node scripts/catalog-feed.mjs [--out <file>] [--recorded <responses.json>]`.
@@ -40,12 +40,14 @@ The generator asks GitHub (the REST releases list, with `GITHUB_TOKEN` when set;
 
 ### Reader rules
 
-A reader refuses the whole document, keeping whatever it had before, when any of these fails:
+A reader refuses the whole document when any of these fails. A refused document never replaces the cached copy, which serves listing, updating and uninstalling while it is less than 7 days old; nothing is newly installed while the fetched document is refused:
 
 1. The document is at most 262144 bytes (256 KiB) as received. Check the size before parsing.
 2. It is JSON and valid against `catalog.schema.json`. The schema is closed: an unknown field anywhere is refused, so a new field needs a new schema version (`subset.catalog@2`).
 3. Every `url` is a `.dmg` under `https://github.com/21nCo/subset/releases/download/` and every `releaseUrl` a page under `https://github.com/21nCo/subset/releases/tag/`, with plain path segments: no `.` or `..` segment, percent-escape, backslash, query or fragment, so the URL cannot resolve anywhere else. The schema's patterns encode this.
 4. App IDs, bundle IDs, helper commands and tool IDs are each unique across the document (the schema cannot express this).
+5. Its `generatedAt` is not before that of the cached copy from the same URL; the same time is accepted.
+6. Its `generatedAt` is at most a day ahead of the reader's clock. A cached copy dated further ahead counts as none, so a wrong date cannot shut out the feeds after it.
 
 A reader then verifies a downloaded DMG against the entry's `sha256` before using it.
 

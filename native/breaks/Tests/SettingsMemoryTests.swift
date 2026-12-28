@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.pwr_mgt
 import Observation
 import SwiftUI
 import XCTest
@@ -389,5 +390,226 @@ final class SettingsMemoryTests: XCTestCase {
         for (view, before) in zip(views, shown) {
             XCTAssertNotEqual(image(view.1), before, "The \(view.0) did not follow the clock")
         }
+    }
+}
+
+/// Stands in for the break screen, so a hard stop in a test covers no display.
+@MainActor
+private final class RecordedOverlay: BreakOverlayPresenting {
+    private(set) var isVisible = false
+    /// Every display given the keyboard; nil is the primary one.
+    private(set) var keyboardDisplays: [HardStopEmergencyExit.Display?] = []
+    func show() { isVisible = true }
+    func hide() { isVisible = false }
+    func screensChanged() { /* no displays */ }
+    func moveKeyboard(to display: HardStopEmergencyExit.Display?) { keyboardDisplays.append(display) }
+    /// Every request to take the keyboard back from another app.
+    private(set) var keptDisplays: [HardStopEmergencyExit.Display?] = []
+    func keepKeyboard(on display: HardStopEmergencyExit.Display?) { keptDisplays.append(display) }
+}
+
+@MainActor
+final class MacBreakControllerTests: XCTestCase {
+    /// Noon, so no short run of ticks crosses midnight, whatever the time of day.
+    private let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now)!
+    private let videoReason = "Aside is keeping the display awake"
+
+    /// Every day from noon to 1 PM, with no escape hatch.
+    private let lunch = HardStop(name: "Lunch", hour: 12, minute: 0, end: .after(3600), repeats: .weekdays(Set(1...7)),
+                                 warningMinutes: [], escapeHatch: .none, duringCalls: .startAnyway)
+
+    private func after(_ seconds: TimeInterval) -> Date { noon.addingTimeInterval(seconds) }
+
+    private func makeRepository(hardStops: [HardStop] = []) -> BreakRepository {
+        var settings = BreakSettings()
+        settings.officeHours.isEnabled = false
+        settings.plannedBreaks = []
+        settings.workInterval = 24 * 3600
+        settings.wellness.blinkEnabled = false
+        settings.wellness.postureEnabled = false
+        settings.desktop.idle.isEnabled = false
+        settings.customization.soundName = "None"
+        settings.hardStops = hardStops
+        let repository = BreakRepository(defaults: MemoryDefaults())
+        let start = after(-60)
+        repository.save(
+            settings: settings,
+            snapshot: EngineSnapshot(phase: .focusing, focusStartedAt: start, nextBreakAt: start.addingTimeInterval(settings.workInterval)),
+            records: []
+        )
+        return repository
+    }
+
+    /// A controller whose timer is not running. Each one made from the same repository is a relaunch.
+    private func makeController(
+        _ repository: BreakRepository, _ overlay: RecordedOverlay, signals: Set<PauseReason> = []
+    ) -> MacBreakController {
+        let reading = ActivitySignals.Reading(
+            idleSeconds: 0, signals: signals, frontmostAppName: nil, displayAwakeReason: signals.contains(.media) ? videoReason : nil
+        )
+        return MacBreakController(repository: repository, overlay: overlay, readSignals: { _ in reading })
+    }
+
+    // MARK: - Emergency exit
+
+    func testEmergencyExitEndsAStopWithoutAnEscapeHatch() {
+        let overlay = RecordedOverlay()
+        let controller = makeController(makeRepository(hardStops: [lunch]), overlay)
+        controller.tick(at: noon)
+        XCTAssertTrue(overlay.isVisible)
+        XCTAssertEqual(controller.hardStop.overlay?.actions, [])
+
+        // Held on the second display, which then takes the keyboard.
+        controller.beginEmergencyExitHold(on: 2, by: .pointer, at: after(10))
+        controller.emergencyExitHoldElapsed(at: after(14))
+        XCTAssertNil(controller.emergencyExit.confirmingDisplay)
+        controller.emergencyExitHoldElapsed(at: after(15))
+        controller.endEmergencyExitHold(at: after(16))
+        XCTAssertEqual(controller.emergencyExit.confirmingDisplay, 2)
+        XCTAssertEqual(overlay.keyboardDisplays, [2])
+
+        // Nothing ends before the word is typed, and ticks leave the panel open.
+        controller.confirmEmergencyExit(at: after(17))
+        controller.typeInEmergencyExit("EN")
+        controller.confirmEmergencyExit(at: after(18))
+        controller.tick(at: after(19))
+        XCTAssertEqual(controller.snapshot.activeHardStop?.id, lunch.id)
+        XCTAssertEqual(controller.emergencyExit.confirmingDisplay, 2)
+        XCTAssertTrue(controller.records.isEmpty)
+
+        controller.typeInEmergencyExit("END")
+        controller.confirmEmergencyExit(at: after(20))
+        XCTAssertNil(controller.snapshot.activeHardStop)
+        XCTAssertEqual(controller.phase, .focusing)
+        XCTAssertFalse(overlay.isVisible)
+        XCTAssertEqual(controller.emergencyExit, HardStopEmergencyExit())
+        XCTAssertEqual(overlay.keyboardDisplays, [2, nil])
+        XCTAssertEqual(controller.records.map(\.hardStopEndReason), [.dismissed])
+        XCTAssertEqual(controller.settings.hardStops, [lunch])
+    }
+
+    /// Another app may become active under the overlay, for example with Command-Tab.
+    func testEveryTickKeepsTheKeyboardOnAHardStop() {
+        let overlay = RecordedOverlay()
+        let controller = makeController(makeRepository(hardStops: [lunch]), overlay)
+        controller.tick(at: noon)
+        let before = overlay.keptDisplays.count
+        controller.tick(at: after(1))
+        XCTAssertGreaterThan(overlay.keptDisplays.count, before)
+        XCTAssertEqual(overlay.keptDisplays.last, .some(nil))
+
+        controller.openEmergencyExit(on: 2)
+        controller.tick(at: after(2))
+        XCTAssertEqual(overlay.keptDisplays.last, 2)
+
+        controller.typeInEmergencyExit("END")
+        controller.confirmEmergencyExit(at: after(3))
+        let afterStop = overlay.keptDisplays.count
+        controller.tick(at: after(4))
+        XCTAssertEqual(overlay.keptDisplays.count, afterStop, "Only a stop on the screen takes the keyboard")
+    }
+
+    func testAStopEndedByTheEmergencyExitStaysOffUntilItsNextTime() throws {
+        let repository = makeRepository(hardStops: [lunch])
+        let overlay = RecordedOverlay()
+        let controller = makeController(repository, overlay)
+        controller.tick(at: noon)
+        controller.openEmergencyExit(on: 1)
+        controller.typeInEmergencyExit("end")
+        controller.confirmEmergencyExit(at: after(20))
+        XCTAssertFalse(overlay.isVisible)
+
+        // The next tick, and one after a sleep that ends within the hour.
+        controller.tick(at: after(21))
+        controller.tick(at: after(1800), awayAtLeast: 1700)
+        XCTAssertFalse(overlay.isVisible)
+
+        // Relaunched within the hour, and still running at noon the next day.
+        let relaunchedOverlay = RecordedOverlay()
+        let relaunched = makeController(repository, relaunchedOverlay)
+        relaunched.tick(at: after(1900))
+        XCTAssertFalse(relaunchedOverlay.isVisible)
+        let nextNoon = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: noon))
+        relaunched.tick(at: nextNoon)
+        XCTAssertTrue(relaunchedOverlay.isVisible)
+        XCTAssertEqual(relaunched.snapshot.activeHardStop?.id, lunch.id)
+    }
+
+    func testEmergencyExitWorksAfterARelaunchDuringTheStop() {
+        let repository = makeRepository(hardStops: [lunch])
+        let first = makeController(repository, RecordedOverlay())
+        first.tick(at: noon)
+
+        let overlay = RecordedOverlay()
+        let relaunched = makeController(repository, overlay)
+        relaunched.tick(at: after(60))
+        XCTAssertTrue(overlay.isVisible)
+        relaunched.beginEmergencyExitHold(on: 1, by: .key, at: after(61))
+        relaunched.emergencyExitHoldElapsed(at: after(66))
+        XCTAssertNil(relaunched.emergencyExit.confirmingDisplay, "A key opens the panel on release")
+        relaunched.endEmergencyExitHold(at: after(67))
+        XCTAssertEqual(relaunched.emergencyExit.confirmingDisplay, 1)
+        relaunched.typeInEmergencyExit("END")
+        relaunched.confirmEmergencyExit(at: after(70))
+        XCTAssertFalse(overlay.isVisible)
+        XCTAssertNil(relaunched.snapshot.activeHardStop)
+    }
+
+    func testCancellingTheEmergencyExitKeepsTheStop() {
+        let overlay = RecordedOverlay()
+        let controller = makeController(makeRepository(hardStops: [lunch]), overlay)
+        // Nothing to end yet.
+        controller.beginEmergencyExitHold(on: 1, by: .pointer, at: after(-30))
+        controller.openEmergencyExit(on: 1)
+        XCTAssertEqual(controller.emergencyExit.state, .idle)
+
+        controller.tick(at: noon)
+        controller.beginEmergencyExitHold(on: 1, by: .pointer, at: after(1))
+        controller.cancelEmergencyExitHold()
+        controller.emergencyExitHoldElapsed(at: after(6))
+        XCTAssertEqual(controller.emergencyExit.state, .idle)
+
+        controller.openEmergencyExit(on: 1)
+        controller.typeInEmergencyExit("END")
+        controller.cancelEmergencyExit()
+        controller.confirmEmergencyExit(at: after(10))
+        XCTAssertNotNil(controller.snapshot.activeHardStop)
+        XCTAssertTrue(overlay.isVisible)
+        XCTAssertEqual(overlay.keyboardDisplays, [1, nil])
+
+        // The stop reaches its end with the panel open: the panel goes with it, and it is recorded as ended.
+        controller.openEmergencyExit(on: 1)
+        controller.tick(at: after(3600))
+        XCTAssertEqual(controller.emergencyExit.state, .idle)
+        XCTAssertEqual(controller.records.map(\.hardStopEndReason), [.ended])
+    }
+
+    // MARK: - Smart pause
+
+    func testResumeOverridesTheVideoThatPausedReminders() {
+        let controller = makeController(makeRepository(), RecordedOverlay(), signals: [.media])
+        controller.tick(at: noon)
+        XCTAssertEqual(controller.pauseReason, .media)
+        XCTAssertEqual(controller.statusLine, videoReason)
+
+        controller.resume(at: after(1))
+        XCTAssertEqual(controller.phase, .focusing)
+        for second in 2...120 {
+            controller.tick(at: after(TimeInterval(second)))
+            XCTAssertEqual(controller.phase, .focusing)
+        }
+    }
+
+    func testOnlyTheVideoPauseNamesTheApp() {
+        var reading = ActivitySignals.Reading(idleSeconds: 0, signals: [.media], frontmostAppName: nil, displayAwakeReason: videoReason)
+        XCTAssertEqual(reading.title(of: .media), videoReason)
+        XCTAssertEqual(reading.title(of: .meeting), PauseReason.meeting.title)
+        reading.displayAwakeReason = nil
+        XCTAssertEqual(reading.title(of: .media), PauseReason.media.title)
+    }
+
+    func testTheDisplayAssertionTypesAreTheSystemsOwn() {
+        let system: Set<String> = [kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionTypeNoDisplaySleep]
+        XCTAssertEqual(PowerAssertion.displayTypes, system)
     }
 }

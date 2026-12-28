@@ -5,7 +5,7 @@ import Foundation
 final class ClipboardMonitor {
     private let pasteboard = NSPasteboard.general
     private var timer: Timer?
-    private var onCapture: ((ClipboardItem) -> Void)?
+    private var onCapture: ((ClipboardCapture) -> Void)?
     private var lastChangeCount: Int
     private var isPaused = false
 
@@ -13,16 +13,19 @@ final class ClipboardMonitor {
         lastChangeCount = pasteboard.changeCount
     }
 
-    func start(onCapture: @escaping (ClipboardItem) -> Void) {
+    func start(onCapture: @escaping (ClipboardCapture) -> Void) {
         stop()
         self.onCapture = onCapture
         lastChangeCount = pasteboard.changeCount
 
-        timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.35, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.poll()
+                self?.checkNow()
             }
         }
+        // Common modes, so copies are still noticed while an alert is open.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     func stop() {
@@ -50,7 +53,9 @@ final class ClipboardMonitor {
         ClipboardPrivacy.shouldIgnore(typeIdentifiers: types.map(\.rawValue))
     }
 
-    private func poll() {
+    /// Captures a change the timer has not seen yet. Also called on quit, so a copy made just before is kept.
+    func checkNow() {
+        guard let onCapture else { return }
         let currentChangeCount = pasteboard.changeCount
         guard currentChangeCount != lastChangeCount else { return }
         lastChangeCount = currentChangeCount
@@ -59,10 +64,7 @@ final class ClipboardMonitor {
         guard !Self.shouldIgnore(types: pasteboard.types ?? []) else { return }
 
         let sourceApp = NSWorkspace.shared.frontmostApplication
-        guard let capturedItem = ClipboardItem.fromPasteboard(pasteboard, sourceApp: sourceApp) else {
-            return
-        }
-
-        onCapture?(capturedItem)
+        guard let capture = ClipboardCapture.read(pasteboard, sourceApp: sourceApp) else { return }
+        onCapture(capture)
     }
 }

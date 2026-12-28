@@ -405,7 +405,9 @@ final class DiskExplainTests: XCTestCase {
                      message: "No such file: \(home)/Clients/Acme ~/Private Client/docker.sock\nSecret Client"), .dockerFailed),
             (.contextUnreadable(path: "\(home)/Clients/Acme Inc. Holdings/config.json", message: "Private"),
              .dockerContextNotOnThisMac),
-            (.cliNotFound, .dockerNotFound), (.cancelled, .dockerStopped), (nil, .dockerNotReported)
+            (.cliNotFound, .dockerNotFound),
+            (.cliNotTrusted([SkippedDockerCLI(path: "\(home)/Clients/docker", signer: .unsigned)]), .dockerNotTrusted),
+            (.cancelled, .dockerStopped), (nil, .dockerNotReported)
         ]
         for (reason, category) in cases {
             let usage: DockerImageUsage = reason.map { .unavailable($0) }

@@ -117,6 +117,25 @@ final class RealInstallTests: XCTestCase {
         }
     }
 
+    // Move to Trash asks the real Security framework: neither an unsigned app nor an ad-hoc signed one that carries a
+    // Subset app's name and bundle ID is moved.
+    func testAnUnsignedOrAdHocSignedAppIsNotMovedToTheTrash() async throws {
+        let folder = root.appendingPathComponent("Applications")
+        for (sign, step) in [(false, InstallFailure.Step.signature), (true, .team)] {
+            let bundle = try await makeProbeApp(in: folder, sign: sign)
+            do {
+                _ = try await installer(downloader: FakeDownloader(images: [:])).moveToTrash(AppInstallerTests.breaks, quitAllowed: true)
+                XCTFail("an app signed: \(sign) was moved")
+            } catch let failure as InstallFailure {
+                XCTAssertEqual(failure.step, step, failure.message)
+                XCTAssertTrue(failure.message.hasPrefix("\(bundle.path) was not quit or moved because "), failure.message)
+            }
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["Breaks.app"])
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Trash").path), [])
+            try FileManager.default.removeItem(at: bundle)
+        }
+    }
+
     func testBreaks010InstallsFromItsLiveReleaseAndMovesToTheTrash() async throws {
         guard ProcessInfo.processInfo.environment["SUBSET_LIVE_INSTALL"] == "1" else {
             throw XCTSkip("downloads the Breaks 0.1.0 release asset; set SUBSET_LIVE_INSTALL=1 (the macOS CI job does)")
@@ -132,6 +151,15 @@ final class RealInstallTests: XCTestCase {
         XCTAssertEqual(outcome.path, installed.path)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Applications").path), ["Breaks.app"])
         try await SecurityAppVerifier().verify(installed, expected: ExpectedApp(bundleID: "dev.subset.breaks", version: "0.1.0", build: nil))
+        XCTAssertThrowsError(try SecurityAppVerifier().verifyInstalled(installed, bundleID: "dev.subset.other"), "another app's bundle ID") {
+            XCTAssertEqual(($0 as? InstallFailure)?.step, .team)
+        }
+        do {
+            try await SecurityAppVerifier().verify(installed, expected: ExpectedApp(bundleID: "dev.subset.other", version: "0.1.0", build: nil))
+            XCTFail("an app signed as another Subset app passed")
+        } catch let failure as InstallFailure {
+            XCTAssertEqual(failure.step, .team, "the signing identifier is checked, not only Info.plist: \(failure.message)")
+        }
         let receipt = try Receipt.parse(Data(contentsOf: root.appendingPathComponent("receipts/dev.subset.breaks.json"))).get()
         XCTAssertEqual(receipt.path, "/Applications/Breaks.app")
         XCTAssertEqual(receipt.sha256, release.sha256)

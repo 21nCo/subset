@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // subset <tool>[@<version>] [arguments...] or subset <command> [arguments...]: the subset.dev package's command.
-// `npx subset.dev usage status` does what `npx @subset.dev/usage status` does: npm fetches the tool (the launcher
-// depends on none of them), and the launcher then loads the tool's bin module into this same process. The commands
+// `npx subset.dev usage status` does what `npx @subset.dev/usage@<version> status` does, with the exact version the
+// catalog lists: npm fetches the tool (the launcher depends on none of them), and the launcher then loads the tool's bin module into this same process. The commands
 // (list, install and the others in commands.mjs) are the launcher's own; commands/<verb>.mjs runs `subset <verb>`.
 // A tool bundled in an installed Subset Mac app runs from the app (helpers.mjs) unless a version is given.
 import { spawnSync } from 'node:child_process';
@@ -14,8 +14,10 @@ import { route, VERBS, verbHelp } from './commands.mjs';
 import { findAppHelper, runNativeHelper } from './helpers.mjs';
 import { ApplicationsFoldersError } from './macos/apps.mjs';
 import { findNpmCli } from './npm.mjs';
-import { fetchFailureMessage, npmDistTagsArgs, npmLocateArgs, resolveTool, TOOLS, toolSource } from './tools.mjs';
+import { fetchFailureMessage, npmDistTagsArgs, npmLocateArgs, pinTool, resolveTool, TOOLS, toolSource } from './tools.mjs';
 
+// A tool waits at most this long for the catalog, which only decides its version.
+const TOOL_CATALOG_TIMEOUT_MS = 5000;
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 // A two-column list: each name padded to the longest, then its description.
@@ -37,8 +39,8 @@ Subset Mac app runs from the installed app, unless a version is given.
 Tools:
 ${tools}
 
-<version> is latest, beta, next or an exact version such as 0.2.0 of the npm
-package (default: latest).
+<version> is latest, beta or an exact version such as 0.2.0 of the npm package
+(default: latest). The catalog says which versions latest and beta are.
 
 Commands:
 ${commands}
@@ -94,8 +96,31 @@ async function load(name, file, args) {
   await import(pathToFileURL(file).href);
 }
 
+// The tool with the exact version to run: the one asked for, or its channel's in the catalog. Without a usable catalog,
+// that is the version in TOOLS, with a warning.
+async function pin(tool) {
+  if (tool.version !== undefined) return tool;
+  // Loaded only here and by the commands, so running an app's command or a named version never reads the catalog.
+  const { CatalogInvalidError, CatalogUnavailableError, loadCatalog } = await import('./feed.mjs');
+  let catalog;
+  let problem;
+  try {
+    catalog = await loadCatalog({ env: process.env, platform: process.platform, home: homedir(), cacheWhenRefused: true, timeoutMs: TOOL_CATALOG_TIMEOUT_MS });
+  } catch (error) {
+    if (!(error instanceof CatalogInvalidError || error instanceof CatalogUnavailableError)) throw error;
+    // The first line says what is wrong; a refused feed's problems follow it.
+    problem = error.message.split('\n')[0].replace(/[.:]$/, '');
+  }
+  if (catalog?.warning) console.error(`subset: ${catalog.warning}`);
+  const pinned = pinTool(tool, catalog?.feed);
+  if (pinned.error) fail(problem ? `${problem}; ${pinned.error}` : pinned.error);
+  if (problem) console.error(`subset: ${problem}; running ${pinned.spec}, the version this subset.dev was released with.`);
+  return pinned;
+}
+
 // Runs the npm package of a tool.
-async function runPackage(tool, args) {
+async function runPackage(resolved, args) {
+  const tool = await pin(resolved);
   const { file, reportedPath } = locate(tool);
   // The tool and the commands it starts see the PATH they would have under npx, with its packages' bin folders.
   process.env.PATH = reportedPath;
@@ -172,8 +197,7 @@ switch (command.action) {
     process.exitCode = 2;
     break;
   case 'command': {
-    // list, install, update and uninstall are the verbs route() runs. Loaded only here, so running a tool never reads
-    // the catalog schemas.
+    // list, install, update and uninstall are the verbs route() runs.
     const context = { env: process.env, platform: process.platform, home: homedir(), stdout: process.stdout, stderr: process.stderr };
     const runners = {
       list: async () => (await import('./commands/list.mjs')).runList,

@@ -16,6 +16,7 @@ const workflow = parse(readFileSync(path.join(repoRoot, '.github/workflows/catal
 const { generate, deploy } = workflow.jobs;
 const fixtures = path.join(repoRoot, 'packages/catalog/feed/fixtures');
 const checkFeed = path.join(appDir, 'check-feed.mjs');
+const checkPublished = path.join(appDir, 'check-published.mjs');
 const FEED_PATH = 'apps/catalog-feed/public/catalog/v1.json';
 
 const text = (value) => JSON.stringify(value);
@@ -77,13 +78,23 @@ test('the generate job has no secrets, environment or write access', () => {
 
 test('only the deploy job gets the Cloudflare token, after generate and never in a dry run', () => {
   assert.deepEqual([deploy.needs].flat(), ['generate']);
-  assert.equal(deploy.environment.name, 'catalog-feed');
+  // One run per account, each in the environment that holds that account's token.
+  assert.equal(deploy.environment.name, '${{ matrix.environment }}');
+  assert.equal(deploy.environment.url, '${{ matrix.url }}');
+  assert.equal(deploy.strategy['fail-fast'], false, 'a failed deploy to one account does not stop the other');
+  assert.deepEqual(deploy.strategy.matrix, {
+    include: [
+      { environment: 'catalog-feed', url: 'https://subset.21n.dev/catalog/v1.json', config: 'wrangler.jsonc' },
+      { environment: 'catalog-feed-production', url: 'https://catalog.subset.dev/catalog/v1.json', config: 'wrangler.production.jsonc' }
+    ]
+  });
   assert.equal(deploy.if, "github.event_name != 'pull_request' && !inputs.dry_run");
   assert.deepEqual(deploy.permissions, { contents: 'read' });
   const tokenSteps = deploy.steps.filter((step) => /secrets\./.test(text(step)));
   assert.equal(tokenSteps.length, 1, 'one step sees a secret');
   assert.deepEqual(tokenSteps[0].env.CLOUDFLARE_API_TOKEN, '${{ secrets.CLOUDFLARE_API_TOKEN }}');
-  assert.match(tokenSteps[0].run, /wrangler deploy\s*$/);
+  assert.equal(tokenSteps[0].env.WRANGLER_CONFIG, '${{ matrix.config }}');
+  assert.match(tokenSteps[0].run, /wrangler deploy --config "\$WRANGLER_CONFIG"\s*$/);
   assert.doesNotMatch(tokenSteps[0].run, /--dry-run/);
   const otherJobs = Object.entries(workflow.jobs).filter(([name]) => name !== 'deploy');
   for (const [name, job] of otherJobs) assert.doesNotMatch(text(job), /secrets\./, `${name} references no secret`);
@@ -114,7 +125,7 @@ test('the deploy job deploys exactly the feed generate validated, installing no 
   assert.doesNotMatch(steps[commit].run, /\b(npm|npx|node)\b/, 'the commit check runs only git');
 });
 
-test('the generate job validates the feed and builds the Worker before handing the feed on', () => {
+test('the generate job validates the feed and builds the Workers before handing the feed on', () => {
   const steps = generate.steps;
   const build = stepIndex(generate, runs('scripts/catalog-feed.mjs --out'), 'generate');
   const feedStep = steps[build];
@@ -127,6 +138,13 @@ test('the generate job validates the feed and builds the Worker before handing t
   assert.equal(generate.outputs.commit, '${{ steps.feed.outputs.commit }}');
   const dryRun = stepIndex(generate, runs('wrangler deploy --dry-run'), 'wrangler dry run');
   assert.equal(steps[dryRun]['working-directory'], 'apps/catalog-feed');
+  for (const { config } of deploy.strategy.matrix.include) assert.ok(steps[dryRun].run.split('\n').includes(`npx --no-install wrangler deploy --dry-run --config ${config}`), config);
+  // In every run, dry runs included: a change installed launchers would refuse fails its own pull request.
+  const published = stepIndex(generate, runs('check-published.mjs'), 'published launcher check');
+  assert.equal(steps[published].if, undefined);
+  assert.match(steps[published].run, /npm pack subset\.dev@latest --ignore-scripts /);
+  assert.ok(steps[published].run.includes(`check-published.mjs ${FEED_PATH} `));
+  assert.ok(build < published && published < dryRun);
   const upload = stepIndex(generate, uses('actions/upload-artifact'), 'upload');
   assert.equal(steps[upload].with.path, FEED_PATH);
   assert.ok(build < dryRun && dryRun < upload);
@@ -273,16 +291,23 @@ test('the deploy job deploys while dev keeps the inputs generate built from, and
   }
 });
 
-test('the Worker serves the feed from the 21n-dev account at subset.21n.dev with a 5-minute cache', () => {
-  // wrangler.jsonc has only whole-line comments.
-  const jsonc = readFileSync(path.join(appDir, 'wrangler.jsonc'), 'utf8');
-  const config = JSON.parse(jsonc.split('\n').filter((line) => !/^\s*\/\//.test(line)).join('\n'));
-  assert.equal(config.account_id, 'c801efc2879825babdb9b2534199c4dd');
-  assert.equal(config.main, undefined, 'static assets only');
-  assert.equal(config.assets.directory, './public');
-  assert.equal(path.join('apps/catalog-feed', config.assets.directory, 'catalog/v1.json'), FEED_PATH);
-  assert.deepEqual(config.routes, [{ pattern: 'subset.21n.dev', custom_domain: true }]);
-  assert.equal(config.workers_dev, false);
+test('one Worker per account serves the same files: subset.21n.dev on 21n-dev, catalog.subset.dev on 21n', () => {
+  // The configurations have only whole-line comments.
+  const read = (name) => JSON.parse(readFileSync(path.join(appDir, name), 'utf8').split('\n').filter((line) => !/^\s*\/\//.test(line)).join('\n'));
+  const targets = {
+    'wrangler.jsonc': { account_id: 'c801efc2879825babdb9b2534199c4dd', routes: [{ pattern: 'subset.21n.dev', custom_domain: true }] },
+    'wrangler.production.jsonc': { account_id: '1befb9044360e6ea040ea5038f8ddb5a', routes: [{ pattern: 'catalog.subset.dev', custom_domain: true }] }
+  };
+  for (const [name, target] of Object.entries(targets)) {
+    const config = read(name);
+    assert.equal(config.main, undefined, 'static assets only');
+    assert.equal(config.assets.directory, './public');
+    assert.equal(path.join('apps/catalog-feed', config.assets.directory, 'catalog/v1.json'), FEED_PATH);
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    // Nothing else differs between the two.
+    assert.deepEqual(config, { ...read('wrangler.jsonc'), ...target }, name);
+  }
 
   const headers = readFileSync(path.join(appDir, 'public/_headers'), 'utf8').trim().split('\n');
   assert.equal(headers[0], '/catalog/v1.json');
@@ -302,6 +327,41 @@ test('check-feed accepts every valid fixture and refuses every invalid one, so a
       assert.match(result.stderr, /is not a valid subset\.catalog@1 feed/);
       assert.equal(result.stdout, '');
     }
+  }
+});
+
+test('check-published refuses a feed the published launcher would refuse, such as one with an added field', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'catalog-feed-published-'));
+  try {
+    const launcher = (version, schema) => {
+      const folder = path.join(dir, `launcher-${version}${schema ? '' : '-bare'}`);
+      mkdirSync(path.join(folder, 'src/schemas'), { recursive: true });
+      writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name: 'subset.dev', version }));
+      if (schema) writeFileSync(path.join(folder, 'src/schemas/catalog.schema.json'), schema);
+      return folder;
+    };
+    const schema = readFileSync(path.join(repoRoot, 'packages/subset-dev/src/schemas/catalog.schema.json'), 'utf8');
+    const valid = path.join(fixtures, 'catalog-valid-live-and-beta.json');
+    const added = path.join(dir, 'added.json');
+    const feed = JSON.parse(readFileSync(valid, 'utf8'));
+    feed.tools[0].integrity = 'added';
+    writeFileSync(added, JSON.stringify(feed));
+    const check = (...args) => spawnSync(process.execPath, [checkPublished, ...args], { encoding: 'utf8' });
+
+    const accepted = check(valid, launcher('0.2.0', schema));
+    assert.deepEqual([accepted.status, accepted.stdout], [0, 'subset.dev 0.2.0 accepts the feed\n'], accepted.stderr);
+    const refused = check(added, launcher('0.2.0', schema));
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /subset\.dev 0\.2\.0, the published launcher, would refuse .*added\.json:\n {2}\/tools\/0 must NOT have additional properties \(integrity\)/);
+    // Launchers before 0.2.0 read no feed; a later one without its schema is refused, not skipped.
+    assert.equal(check(added, launcher('0.1.2')).status, 0);
+    assert.equal(check(valid, launcher('0.2.1')).status, 1);
+    assert.equal(check(valid, launcher('1.0.0')).status, 1);
+    assert.equal(check(valid, launcher('0.3.0', '{"type":"nothing"}')).status, 1);
+    assert.equal(check(valid, dir).status, 1, 'not a package');
+    assert.equal(check(valid).status, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -325,4 +385,13 @@ test('check-feed refuses a missing, empty or non-JSON file and needs exactly one
 test('the public folder commits only the headers file; the feed itself is generated', () => {
   const tracked = execFileSync('git', ['ls-files', 'public'], { cwd: appDir, encoding: 'utf8' }).trim().split('\n');
   assert.deepEqual(tracked, ['public/_headers']);
+});
+
+test('without the Cloudflare token the deploy job only leaves a notice', () => {
+  assert.equal(deploy.env.HAS_CLOUDFLARE_TOKEN, "${{ secrets.CLOUDFLARE_API_TOKEN != '' }}");
+  const [notice, ...rest] = deploy.steps;
+  assert.equal(notice.if, "env.HAS_CLOUDFLARE_TOKEN != 'true'");
+  assert.match(notice.run, /::notice /);
+  assert.equal(notice.env.DEPLOY_ENVIRONMENT, '${{ matrix.environment }}', 'names the environment without a token');
+  for (const step of rest) assert.equal(step.if, "env.HAS_CLOUDFLARE_TOKEN == 'true'", step.name);
 });

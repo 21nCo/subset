@@ -9,6 +9,7 @@ import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { readBounded, validateReceipt } from '../feed.mjs';
+import { testOverride } from '../overrides.mjs';
 
 const execFileAsync = promisify(execFile);
 // plutil for `subset list`: { code: 0, stdout }, or rejects when it fails, takes too long or writes too much.
@@ -26,7 +27,7 @@ export class ApplicationsFoldersError extends Error {}
 
 /**
  * The folders apps are looked for in, in this order: { label, path, dir }. `path` is the folder as receipts name it
- * (/Applications, <home>/Applications) and `dir` the one searched. SUBSET_APPLICATIONS_DIRS (tests only) replaces the
+ * (/Applications, <home>/Applications) and `dir` the one searched. SUBSET_APPLICATIONS_DIRS (tests only, overrides.mjs) replaces the
  * two searched folders with two absolute folders separated by the path delimiter, which stand in for them.
  */
 export function applicationsFolders({ env, home }) {
@@ -34,8 +35,8 @@ export function applicationsFolders({ env, home }) {
     { label: '/Applications', path: '/Applications' },
     { label: '~/Applications', path: path.posix.join(home, 'Applications') }
   ];
-  const override = env.SUBSET_APPLICATIONS_DIRS;
-  if (override === undefined || override === '') return folders.map((folder) => ({ ...folder, dir: folder.path }));
+  const override = testOverride(env, 'SUBSET_APPLICATIONS_DIRS');
+  if (override === undefined) return folders.map((folder) => ({ ...folder, dir: folder.path }));
   const dirs = override.split(path.delimiter);
   if (dirs.length !== 2 || !dirs.every((dir) => path.isAbsolute(dir))) {
     throw new ApplicationsFoldersError(`SUBSET_APPLICATIONS_DIRS must be two absolute folders separated by "${path.delimiter}"`);
