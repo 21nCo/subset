@@ -11,11 +11,16 @@
     title: string;
     open?: boolean;
     width?: string;
+    /** `end` docks the panel to the right edge at full height, for forms beside the page they change; `start` docks it to the left, for a menu drawer. */
+    placement?: 'center' | 'start' | 'end';
+    onclose?: () => void;
+    /** A mark before the title, such as the app's logo in its menu drawer. */
+    lead?: Snippet;
     children: Snippet;
     footer?: Snippet;
   }
 
-  let { title, open = $bindable(false), width = '32rem', children, footer }: Props = $props();
+  let { title, open = $bindable(false), width = '32rem', placement = 'center', onclose, lead, children, footer }: Props = $props();
   const titleId = $props.id();
   let dialog = $state<HTMLDialogElement>();
   // A click closes the dialog only when the press also began on the backdrop, so a drag (selecting text in a
@@ -32,13 +37,13 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   bind:this={dialog}
-  class="ui-dialog"
+  class={['ui-dialog', { end: placement === 'end', start: placement === 'start' }]}
   style:--ui-dialog-width={width}
   aria-labelledby={titleId}
   onclose={() => {
     // The close event is queued as a task, so it can arrive after the dialog was closed and reopened in the
     // same turn; only a dialog that is still closed should clear `open`.
-    if (!dialog?.open) open = false;
+    if (!dialog?.open) { open = false; onclose?.(); }
   }}
   onpointerdown={(event) => (pressedBackdrop = event.target === dialog)}
   onclick={(event) => {
@@ -48,6 +53,7 @@
 >
   <div class="panel">
     <header>
+      {#if lead}{@render lead()}{/if}
       <h2 id={titleId}>{title}</h2>
       <IconButton icon={XIcon} label="Close" variant="ghost" size="sm" onclick={() => (open = false)} />
     </header>
@@ -69,8 +75,10 @@
     font: inherit;
   }
   .ui-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+  .ui-dialog.end { height: 100dvh; max-height: 100dvh; margin: 0 0 0 auto; border-radius: var(--ui-radius-panel) 0 0 var(--ui-radius-panel); }
+  .ui-dialog.start { height: 100dvh; max-height: 100dvh; margin: 0 auto 0 0; border-radius: 0 var(--ui-radius-panel) var(--ui-radius-panel) 0; }
   .panel { display: grid; gap: var(--ui-space-4); padding: var(--ui-space-5); }
   header { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); }
-  h2 { margin: 0; font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
+  h2 { flex: 1; margin: 0; font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
   footer { display: flex; justify-content: flex-end; gap: var(--ui-space-2); }
 </style>

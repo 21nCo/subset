@@ -23,7 +23,15 @@ On the view's root element:
 <div class="ui-root" {...appearanceAttributes(appearance)}>…</div>
 ```
 
-Components: `import Button from '@subset.dev/ui/components/Button.svelte'` (also `IconButton`, `Card`, `Pill`, `SegmentedControl`, `Menu`, `MenuItem`, `Dialog`, `Icon`, `AppearancePicker`).
+Components: `import Button from '@subset.dev/ui/components/Button.svelte'` (also `IconButton`, `Card`, `Pill`, `SegmentedControl`, `Menu`, `MenuItem`, `Dialog`, `Icon`, `AppearancePicker`). Added for the Usage dashboard: `TextField`, `Select`, `Chip`, `Switch`, `SchemePicker`, `ListButton`, `placement="end"` on `Dialog`, `form` on `Menu` (the panel holds settings and stays open while they change; every menu opens on its other side when the window’s edge would cut it; `--ui-menu-width` sets its width), `size="sm"` on `SegmentedControl`, and:
+
+| Component | For |
+| --- | --- |
+| `TextLink` | A link or action inside text. `variant`: `dotted` opens details, `accent` is the next step, `quiet` is a heading that leads somewhere. With `href` it is a real link in a new tab. |
+| `NavItem` | An entry of an app menu or a list of sections: icon or `lead`, name, count (`meta`). `current` marks the open one, `compact` shows only the icon. An app can set the open tile's surface with `--ui-nav-current`. |
+| `PictureTile` | One choice of a set, shown as a small picture with its name. Needs a `role="radiogroup"` parent and a shared `name`. |
+| `Tooltips` | Hints on hover and keyboard focus. Mount it once inside `ui-root`; elements carry `data-ui-tip="…"`, and text cut off with an ellipsis shows in full by itself. It takes over `title` too, so `IconButton` needs no change, and an app without it keeps the browser's own hints. |
+| `HeatCell` | One square of an activity grid. `level` from 0 to 1, and a `label` that says what it stands for. |
 
 `npm run gallery --workspace=@subset.dev/ui` serves a page with every primitive, the appearance picker, and every scheme family in light and dark (development only; never built or shipped).
 
@@ -75,6 +83,8 @@ Reviewed on 2026-11-12:
 
 - **uifn** (`21nCo/superfunctions` `dev` at `f7ef86f3d`; npm `@uifn/tokens@0.0.1`, `@uifn/theme@0.0.1`, `@uifn/components-svelte@0.0.1`, `@uifn/svelte@0.0.3`). The web packages are Svelte 5 and CSP-safe, but they are pre-1.0, unchanged since their 2026-09-02 publish, untried inside MCP App iframes, and style through one whole-catalog stylesheet; current uifn work is the SwiftUI layer (UIF-21…28). uifn ships no font or icon set and has no shape or typeface axis outside its React-only registry presets, which load fonts from Google. **Package/version used: none.** Subset adopts uifn's token vocabulary only; revisit when UIF-3 (web primitives for production) and UIF-8 (tree-shakable core) ship.
 - **Nucleum** (`21nCo/nucleum` `dev` at `6e7ebfd0f`, open PRs #636, #637, #638). Its theming runs through Tailwind 3 and `tailwindcss-themer` and its `@21n/ui` components are Tailwind-class based, so neither is reusable as code here. Reused as data and design: the colour schemes, the scheme families, the semi-rounded shape values and the token nesting model.
+
+Checked again on 2026-12-28 for `TextLink`, `NavItem`, `PictureTile` and `HeatCell`: `@uifn/components-svelte@0.0.33` has no text link, menu entry, picture choice or activity grid. It has a `tooltip`; `Tooltips` stays local until Subset moves onto uifn. Its closest parts are `radio-group`, `breadcrumb` and `navigation-menu` (a site header with panels). **Package/version used: none.**
 
 ## Verification
 

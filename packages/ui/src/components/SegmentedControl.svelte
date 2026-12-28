@@ -11,18 +11,20 @@
     options: Option[];
     value: T;
     hideLabel?: boolean;
+    /** `sm` fits a card's header. */
+    size?: 'sm' | 'md';
     onchange?: (value: T) => void;
   }
 
-  let { label, options, value = $bindable(), hideLabel = false, onchange }: Props = $props();
+  let { label, options, value = $bindable(), hideLabel = false, size = 'md', onchange }: Props = $props();
   const name = $props.id();
 </script>
 
 <fieldset class="ui-segmented">
-  <legend class:sr-only={hideLabel}>{label}</legend>
-  <div class="segments">
+  <legend class={{ 'sr-only': hideLabel }}>{label}</legend>
+  <div class={['segments', size]}>
     {#each options as option (option.value)}
-      <label class="segment" class:checked={value === option.value}>
+      <label class={['segment', { checked: value === option.value }]}>
         <input
           type="radio"
           {name}
@@ -62,6 +64,8 @@
     cursor: pointer;
     white-space: nowrap;
   }
+  .sm { padding: 2px; border-radius: calc(var(--ui-radius-control) + 2px); }
+  .sm .segment { min-height: 1.5rem; padding: 0 var(--ui-space-2); font-size: var(--ui-font-size-xs); }
   .segment input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
   .segment.checked { color: var(--ui-color-text-primary); font-weight: var(--ui-font-weight-medium); background: var(--ui-color-surface-raised); box-shadow: var(--ui-shadow-raised); }
   .segment:has(input:focus-visible) { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--ui-focus-ring); }
