@@ -171,7 +171,8 @@ export function prepareRequests(adapter: KeyAdapter, account: KeyAccount, option
   const calls = structuredClone(adapter.calls);
   const needsScope = (call?: DeclaredCall) => scope === undefined ? info.scopeField?.required || (call && usesScope(call)) : !validScope(info, scope);
   const required = info.credentials.filter((field) => field.required);
-  const invalid = needsScope() ? 'wrong_scope'
+  const invalid = new Set(keys.values()).size !== keys.size ? 'key_rejected'
+    : needsScope() ? 'wrong_scope'
     : required.some(({ slot }) => !keys.has(slot)) ? 'missing_key'
     : required.some(({ slot }) => !/^[\x21-\x7e]+$/.test(keys.get(slot)!)) ? 'key_rejected' : null;
 

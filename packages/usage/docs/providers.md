@@ -99,7 +99,7 @@ These are the values of `info.ts`. `signIn` is `env-key` for all eleven, and `ma
 | `manus` | Manus | `saas` | `key` | `MANUS_API_KEY` | `MANUS` | yes |
 
 - The words are whole words between underscores, as in the present check (`credentialEnvAllowed`): `WORK_OPENROUTER_KEY` is allowed, `GITHUB_TOKEN` is refused for everyone. This stops a key from going to the wrong company.
-- The gateway slot needs `AI_GATEWAY`. A name that only holds `VERCEL`, such as `VERCEL_TOKEN`, is refused there, so that a team token never goes to the gateway. Both Vercel team slots require `VERCEL` and reject names containing `AI_GATEWAY`, including `VERCEL_AI_GATEWAY_API_KEY`.
+- The gateway slot needs `AI_GATEWAY`. A name that only holds `VERCEL`, such as `VERCEL_TOKEN`, is refused there, so that a team token never goes to the gateway. Both Vercel team slots require `VERCEL` and reject names containing `AI_GATEWAY`, including `VERCEL_AI_GATEWAY_API_KEY`. If both variables resolve to the same key after trimming, no request is sent.
 
 | ID | Team, organization or workspace ID | Pattern | Required |
 | -- | -- | -- | -- |

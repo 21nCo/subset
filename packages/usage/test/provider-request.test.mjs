@@ -161,3 +161,11 @@ test('a gateway-named variable cannot authorize either Vercel team endpoint', as
     assert.equal(candidates.sent.length, 0);
   }
 });
+
+test('the same key in two Vercel slots is rejected before any request', async () => {
+  const { prepare, env, sent } = fixture(registry['vercel-ai-gateway'], { scope: 'team_A' });
+  env.VERCEL_TOKEN = ' ' + env.AI_GATEWAY_API_KEY + '\r\n';
+  const { context } = prepare();
+  for (const call of ['credits', 'budgets']) assert.equal((await context.request(call)).kind, 'key_rejected');
+  assert.equal(sent.length, 0);
+});
