@@ -61,7 +61,7 @@
   <div class="panel">
     <header>
       {#if lead}{@render lead()}{/if}
-      <h2 id={titleId} tabindex={focusTitle ? -1 : undefined}>{title}</h2>
+      <h2 id={titleId} tabindex="-1">{title}</h2>
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
       <IconButton icon={XIcon} label="Close" variant="ghost" size="sm" onclick={() => (open = false)} />
     </header>
