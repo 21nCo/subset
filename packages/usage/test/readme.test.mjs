@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { registry } from '../dist/providers/registry.js';
+import { setVariable } from '../dist/providers/set-variable.js';
 
 async function providerRows(path) {
   const readme = await readFile(new URL(path, import.meta.url), 'utf8');
@@ -20,4 +21,27 @@ test('both Usage READMEs list every registered provider once with matching readi
   const cli = await providerRows('../../usage-cli/README.md');
   assert.deepEqual(core.map(({ id }) => id).sort(), Object.keys(registry).sort());
   assert.deepEqual(cli, core);
+});
+
+/** The npm README's key steps, from the same data as the add-account form. */
+export function keysSection() {
+  const { line, steps } = setVariable('OPENROUTER_BILLING_KEY');
+  const numbered = (items) => items.map((item, index) => `${index + 1}. ${item}`).join('\n');
+  return ['### Set the variable', numbered([`${steps[0]} \`${line}\``, ...steps.slice(1)]),
+    ...Object.values(registry).filter(({ info }) => info.getKey).flatMap(({ info }) => [
+      `### ${info.name}`, `[Make the key](${info.getKey.url}). Suggested variable: ${info.credentials.map(({ suggestedEnv }) => `\`${suggestedEnv}\``).join(' and ')}.`,
+      numbered(info.getKey.steps)])].join('\n\n');
+}
+
+test('every key provider has short steps, and the README shows the same ones as the form', async () => {
+  const keyed = Object.values(registry).filter(({ kind }) => kind === 'key');
+  assert.equal(keyed.length, 11);
+  for (const { info } of keyed) {
+    assert.ok(info.getKey.steps.length >= 2 && info.getKey.steps.length <= 4, info.id);
+    assert.equal(new URL(info.getKey.url).protocol, 'https:');
+    if (info.scopeField) assert.match(info.getKey.steps.join(' '), / ID|short name/, info.id);
+  }
+  const readme = await readFile(new URL('../../usage-cli/README.md', import.meta.url), 'utf8');
+  const section = readme.split(/^## Get the keys$/m)[1]?.split(/^## /m)[0];
+  assert.ok(section?.includes(keysSection()), 'Replace the steps under "Get the keys" with:\n\n' + keysSection());
 });

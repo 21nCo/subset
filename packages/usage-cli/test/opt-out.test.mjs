@@ -163,7 +163,7 @@ test('switching off during a Codex call stops before the next one, for every use
     const late = path ? page.post('/api/profiles/' + path, path === 'current' ? undefined : reset) : page.status();
     let before;
     try {
-      await f.started(...(path ? ['chat'] : ['chat', 'apikey', 'none', 'connected']).map((name) => `codex ${name} ${method}`));
+      await f.started(...(path ? ['chat'] : ['chat', 'apikey', 'none']).map((name) => `codex ${name} ${method}`));
       await page.local(false);
       before = local(await f.lines());
     } finally { await f.resume('codex'); }

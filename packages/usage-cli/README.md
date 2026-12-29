@@ -56,6 +56,110 @@ node packages/usage-cli/dist/cli.mjs status
 
 For Vercel AI Gateway budgets, use a team role that can view budgets. Contributors cannot read them. Vercel hosting charges require Owner, Member, Developer, Security, Billing or Enterprise Viewer. OpenRouter organization keys must be made by an organization admin.
 
+## Get the keys
+
+Make the key at the provider, put it in an environment variable, then enter the name of that variable in **Add account**. The form shows these same steps. On Windows, set the variable with `setx OPENROUTER_BILLING_KEY "your key"` and open a new terminal.
+
+### Set the variable
+
+1. In the terminal where you start Subset, run `export OPENROUTER_BILLING_KEY="your key"`
+2. To keep it, add the same line to ~/.zshrc on macOS or ~/.bashrc on Linux.
+3. Then start Subset again from that terminal. Enter only the variable name in the form, never the key.
+
+### OpenRouter
+
+[Make the key](https://openrouter.ai/settings/management-keys). Suggested variable: `OPENROUTER_BILLING_KEY`.
+
+1. Open Management API Keys, click New key, and set a name and expiration.
+2. Under Access level choose Custom. Set Billing, Activity and Budgets to Read Only, and leave the rest at None.
+3. Create the key and copy it right away. It is shown only once.
+4. Optional, for budgets: open the workspace’s Settings. Its short name is in the address, after /workspaces/.
+
+### Vercel AI Gateway
+
+[Make the key](https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys). Suggested variable: `AI_GATEWAY_API_KEY` and `VERCEL_TOKEN`.
+
+1. Open AI Gateway API Keys for your team, click Create key, name it and copy it. It is shown only once.
+2. Optional, for budgets: at vercel.com/account/tokens name a token. Under Scope pick your team, then All Projects.
+3. Choose an expiration for that token, select Create and copy it.
+4. For budgets, also copy the Team ID, which starts with team_, from the team’s Settings under General.
+
+### Vercel
+
+[Make the key](https://vercel.com/account/tokens). Suggested variable: `VERCEL_TOKEN`.
+
+1. Open Account Tokens and enter a token name.
+2. Open Scope, pick your team, then All Projects. A token for one project cannot read billing.
+3. Choose an expiration, select Create and copy the token. It is shown only once.
+4. Copy the Team ID, which starts with team_, from the team’s Settings under General.
+
+### xAI
+
+[Make the key](https://console.x.ai/team/default/settings/management-keys). Suggested variable: `XAI_MANAGEMENT_KEY`.
+
+1. In the console open Settings, then Management keys. Click Create management key and enter a name.
+2. Give it access to Billing, at the lowest level that can read. Leave every other group at No access.
+3. Create the key and copy it right away.
+4. Copy the Team ID from console.x.ai/team/default/settings/team.
+
+### Depot
+
+[Make the key](https://depot.dev/orgs/_/settings). Suggested variable: `DEPOT_ORG_TOKEN`.
+
+1. Open your Organization Settings in the Depot dashboard.
+2. Under API Tokens, enter a description and click Create token. A project token does not work here.
+3. Copy the token right away. You cannot see it again.
+
+### boat.dev
+
+[Make the key](https://boat.dev/dashboard?tab=api-keys). Suggested variable: `BOAT_USAGE_KEY`.
+
+1. Open the API Keys tab in the dashboard with Personal selected.
+2. Create a key, set its expiry, and allow only the action account.read.
+3. Copy the key right away. It is shown only once.
+4. Optional, for an organization: run boat org list and copy the ID that starts with team_.
+
+### Instabox
+
+[Make the key](https://dashboard.instabox.sh/api-keys). Suggested variable: `INSTABOX_USAGE_KEY`.
+
+1. In the dashboard sidebar select the workspace to read, then API keys, then Create Key.
+2. Choose Restricted and select only the scope images:read.
+3. Create the key and copy it right away. It is shown only once.
+
+### DigitalOcean
+
+[Make the key](https://cloud.digitalocean.com/account/api/tokens). Suggested variable: `DIGITALOCEAN_BILLING_TOKEN`.
+
+1. Under Personal access tokens, click Generate New Token.
+2. Enter a name, choose an expiration, and under Scopes choose Custom Scopes.
+3. Select only the billing scope billing:read.
+4. Click Generate Token and copy it right away. It is shown only once.
+
+### Railway
+
+[Make the key](https://railway.com/account/tokens). Suggested variable: `RAILWAY_WORKSPACE_TOKEN`.
+
+1. On the Tokens page of your account settings, enter a name under New Token.
+2. Under Workspace select your workspace. Do not leave No workspace selected.
+3. Click Create and copy the token.
+4. Copy the workspace ID: press Cmd or Ctrl + K in Railway and choose Copy Active Workspace ID, or run railway whoami --json.
+
+### Gamma
+
+[Make the key](https://gamma.app/settings/api-keys). Suggested variable: `GAMMA_API_KEY`.
+
+1. Open Settings in the sidebar. Under Personal, click My API keys.
+2. Click Create API key and copy it right away.
+
+### Manus
+
+[Make the key](https://manus.im/app#settings/developers). Suggested variable: `MANUS_API_KEY`.
+
+1. Open the Developers settings in the Manus web app.
+2. Click Create API Key and give it a name.
+3. Copy the key right away. It is shown only once.
+
 ## Add two accounts
 
 1. Set the two keys where Subset runs, for example in `WORK_OPENROUTER_BILLING_KEY` and `PERSONAL_OPENROUTER_BILLING_KEY`. Use a separate key for each account. The variable name must contain the provider word between underscores. Vercel AI Gateway uses `AI_GATEWAY` for its gateway key and `VERCEL` for its separate team token.

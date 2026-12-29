@@ -23,6 +23,8 @@ export interface ProviderInfo {
   category: 'coding' | 'sandbox' | 'hosting' | 'ai' | 'saas';
   signIn: 'cli' | 'snapshot' | 'local-login' | 'env-key';
   docs?: string;
+  /** Where the provider makes this key, and how, in its own names for menus. The form and the README both show it. */
+  getKey?: { url: string; steps: string[] };
   scopeHelp?: string;
   credentials: Array<{ slot: Slot; label: string; suggestedEnv: string;
                        envWords: string; required: boolean; alsoAllows?: string }>;

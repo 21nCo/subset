@@ -32,6 +32,10 @@ See quotas, reset times, credit balances, spend and budgets for the accounts you
 
 For Vercel AI Gateway budgets, use a team role that can view budgets. Contributors cannot read them. Vercel hosting charges require Owner, Member, Developer, Security, Billing or Enterprise Viewer. OpenRouter organization keys must be made by an organization admin.
 
+## Get the keys
+
+The steps for each provider are in `getKey` in `src/providers/<id>/info.ts`, and those for setting a variable in `src/providers/set-variable.ts`. The add-account form and [the CLI README](../usage-cli/README.md#get-the-keys) both show them.
+
 ## Add two accounts
 
 1. Set the two keys where Subset runs, for example in `WORK_OPENROUTER_BILLING_KEY` and `PERSONAL_OPENROUTER_BILLING_KEY`. Use a separate key for each account. The variable name must contain the provider word between underscores. Vercel AI Gateway uses `AI_GATEWAY` for its gateway key and `VERCEL` for its separate team token.
