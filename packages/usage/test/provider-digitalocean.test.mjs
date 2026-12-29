@@ -17,7 +17,7 @@ const answer = (json) => ({ ok: true, json });
 const balance = { month_to_date_usage: '83.27', month_to_date_balance: '9.25', generated_at: generatedAt };
 const wallets = { account_prepaid_balance: '16.50', trial_credit: { balance: '9.15', expires_at: expiresAt },
   wallets: [{ id: 'promotional', balance: '4.40' }, { id: 'adjustment', balance: '-0.50' }] };
-const alerts = { spend_alerts: [{ id: 'whole-account', alert_type: 'account', threshold_amount: '80.00' }] };
+const alerts = { spend_alerts: [{ id: 'whole-account', scope: { type: 'account' }, threshold_amount: '80.00' }] };
 const paths = ['/v2/customers/my/balance', '/v2/billing/my/wallets', '/v2/billing/my/spend_alerts'];
 const replies = new Map(paths.map((path, index) => [path, [balance, wallets, alerts][index]]));
 
@@ -69,7 +69,7 @@ test('DigitalOcean leaves missing trial credit unknown and preserves other readi
 });
 
 test('DigitalOcean drops model access key alerts and never treats an account alert as blocked', async () => {
-  const modelAlert = { id: 'model', alert_type: 'model_access_key', threshold_amount: '1.25' };
+  const modelAlert = { id: 'model', scope: { type: 'model_access_key' }, threshold_amount: '1.25' };
   const noScope = { id: 'unclassified', threshold_amount: '2.50' };
   const mixed = await read({ alerts: answer({ spend_alerts: [modelAlert, noScope, ...alerts.spend_alerts] }) });
   assert.equal(mixed.state, 'partial');

@@ -82,10 +82,11 @@ function alerts(row: Record<string, unknown>): ReadPart {
   let incomplete = false;
   for (const [index, value] of row.spend_alerts.entries()) {
     const alert = record(value);
-    if (alert?.alert_type === 'model_access_key') continue;
+    const scope = record(alert?.scope)?.type;
+    if (scope === 'model_access_key') continue;
     const limit = dollars(alert?.threshold_amount);
     // Only an explicitly account-wide alert applies to the account's spend.
-    if (alert?.alert_type !== 'account' || limit === null || limit < 0) { incomplete = true; continue; }
+    if (!alert || scope !== 'account' || limit === null || limit < 0) { incomplete = true; continue; }
     const id = `alert:${reportedId(alert, index)}`;
     if (ids.has(id)) { incomplete = true; continue; }
     ids.add(id);
