@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { credentialEnvAllowed } from '../index.js';
 import { retryAfterOf } from '../local-auth.js';
+import { cleanLabel } from '../measures.js';
 import type { Answer, DeclaredCall, ErrorKind, KeyAccount, KeyAdapter, ProviderInfo, ReadContext } from './types.js';
 
 const salt = randomBytes(32);
@@ -94,7 +95,7 @@ async function receive(response: Response, call: DeclaredCall, now: number, sign
   const bad = () => failure('bad_answer', status, retry);
   const limit = call.maxBytes ?? 512 * 1024;
   // A provider might echo the Authorization header, even in a successful response.
-  const echoesKey = (value: string) => secrets.some((key) => value.includes(key));
+  const echoesKey = (value: string) => secrets.some((key) => value.includes(key) || cleanLabel(value).includes(key));
   const parse = (raw: string) => {
     return JSON.parse(raw, (name, value) => {
       if (echoesKey(name) || (typeof value === 'string' && echoesKey(value))) throw new Error();

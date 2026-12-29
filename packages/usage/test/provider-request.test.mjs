@@ -169,3 +169,10 @@ test('the same key in two Vercel slots is rejected before any request', async ()
   for (const call of ['credits', 'budgets']) assert.equal((await context.request(call)).kind, 'key_rejected');
   assert.equal(sent.length, 0);
 });
+
+test('an echoed key interrupted by a control character is rejected', async () => {
+  for (const separator of ['\t', '\n']) {
+    const { prepare } = fixture(registry.openrouter, {}, () => Response.json({ name: 'test-api-' + separator + 'token-key' }));
+    assert.equal((await prepare().context.request('credits')).kind, 'bad_answer');
+  }
+});
