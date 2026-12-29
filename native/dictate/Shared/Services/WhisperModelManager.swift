@@ -156,6 +156,11 @@ struct WhisperModelManager {
     }
 }
 
+extension Notification.Name {
+    /// Posted when a model preparation ends, whatever started it and whether or not anyone still waits for it.
+    static let whisperModelPreparationDidEnd = Notification.Name("dev.subset.dictate.whisperModelPreparationDidEnd")
+}
+
 /// Coalesces concurrent preparations of the same model into one task.
 actor WhisperModelPreparationGate {
     static let shared = WhisperModelPreparationGate()
@@ -163,7 +168,10 @@ actor WhisperModelPreparationGate {
 
     func run(key: String, operation: @escaping @Sendable () async throws -> WhisperResolvedModel) async throws -> WhisperResolvedModel {
         if let existing = inFlight[key] { return try await existing.value }
-        let task = Task { try await operation() }
+        let task = Task {
+            defer { NotificationCenter.default.post(name: .whisperModelPreparationDidEnd, object: nil) }
+            return try await operation()
+        }
         inFlight[key] = task
         defer { inFlight[key] = nil }
         return try await task.value

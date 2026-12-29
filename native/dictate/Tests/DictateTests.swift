@@ -298,6 +298,61 @@ final class DictateTests: XCTestCase {
         XCTAssertEqual(store.loadState().committedText, "test final")
     }
 
+    func testASavedStatusIsNotShownAfterARelaunchAndTheTranscriptIsKept() {
+        let suiteName = "DictateTests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        let store = SharedTranscriptStore(suiteName: suiteName)
+        var saved = SharedTranscriptState.empty
+        saved.isRecording = true
+        saved.statusMessage = "Starting local dictation..."
+        saved.committedText = "test final"
+        saved.segments = [TranscriptionSegment(text: "test final", isFinal: true)]
+        store.save(state: saved)
+
+        let manager = DictationManager(store: store)
+
+        XCTAssertEqual(manager.transcriptState.statusMessage, "Ready.")
+        XCTAssertFalse(manager.transcriptState.isRecording)
+        XCTAssertEqual(manager.transcriptState.committedText, "test final")
+        XCTAssertEqual(manager.transcriptState.segments, saved.segments)
+    }
+
+    func testTheStatusNamesWhatSetupLacks() {
+        func readiness(
+            microphone: Bool = true,
+            accessibility: Bool = true,
+            model: Bool = true,
+            downloading: Bool = false
+        ) -> DictationReadiness {
+            DictationReadiness(
+                isMicrophoneGranted: microphone,
+                isAccessibilityTrusted: accessibility,
+                isModelReady: model,
+                isModelDownloading: downloading
+            )
+        }
+        let cases: [(DictationReadiness, String?)] = [
+            (readiness(microphone: false, accessibility: false, model: false), "Setup needed: microphone, Accessibility, speech model"),
+            (readiness(microphone: false), "Setup needed: microphone"),
+            (readiness(accessibility: false), "Setup needed for fn and inserting text: Accessibility"),
+            (readiness(model: false), "Setup needed: speech model"),
+            (readiness(model: false, downloading: true), "Setup needed: speech model (downloading)"),
+            (readiness(), nil),
+        ]
+        for (state, setup) in cases {
+            XCTAssertEqual(state.setupNeeded, setup)
+            XCTAssertEqual(state.windowStatus("Ready."), setup ?? "Ready.")
+            XCTAssertEqual(state.menuBarStatus, setup ?? "Ready. Hold fn to dictate.")
+        }
+    }
+
+    func testSessionMessagesStayWhileSetupIsMissing() {
+        let state = DictationReadiness(isMicrophoneGranted: false, isAccessibilityTrusted: false, isModelReady: false)
+        for message in ["Dictation stopped.", "Stream failed: test error", "Copied the last transcript to the clipboard."] {
+            XCTAssertEqual(state.windowStatus(message), message)
+        }
+    }
+
     func testClosingTheWindowKeepsTheAppRunning() {
         XCTAssertFalse(DictateAppDelegate().applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
     }
