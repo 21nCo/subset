@@ -60,7 +60,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   fs.appendFileSync(CALLS, 'codex ' + name + ' ' + method + '\\n');
   while (paused(method)) await new Promise((resolve) => setTimeout(resolve, 20));
   const result = method === 'account/read'
-    ? { account: name in accounts ? accounts[name] : { type: 'chatgpt', email: name + '@example.test', planType: 'plus' } }
+    ? { account: name in accounts ? accounts[name] : { type: 'chatgpt', email: name + '@example.test', planType: 'plus' }, ...(name === 'shared' ? { workspaceRouting: { chatgptAccountId: 'ws_shared' } } : {}) }
     : method === 'account/rateLimits/read' ? { rateLimits: { primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1900000000 } } }
       : method === 'account/rateLimitResetCredit/consume' ? { outcome: 'reset' } : {};
   console.log(JSON.stringify({ id, result }));
@@ -223,4 +223,36 @@ test('an account change found while switching off keeps the earlier account\'s s
   assert.doesNotMatch(await readFile(identities, 'utf8'), /next@example\.test/);
   collect();
   assert.equal((await page.status()).accounts[0].windows.length, 1);
+});
+
+test('switching off hides a login shared by a hidden account and a visible one, also during a read', { timeout: 40_000 }, async (t) => {
+  const f = await fixture(t, ({ home }) => [
+    { id: 'shared', label: '', codexHome: join(home, 'shared'), hidden: true },
+    { id: 'pi_login', label: '', provider: 'pi', managed: false, login: 'chatgpt', dataDir: join(home, 'pi') },
+  ]);
+  for (const name of ['shared', 'pi']) await mkdir(join(f.env.HOME, name));
+  const claims = { 'https://api.openai.com/profile': { email: 'shared@example.test' }, 'https://api.openai.com/auth': { chatgpt_account_id: 'ws_shared', chatgpt_plan_type: 'plus' } };
+  // Expired, so the Pi login itself is never sent.
+  await writeFile(join(f.env.HOME, 'pi', 'auth.json'), JSON.stringify({ 'openai-codex': { type: 'oauth',
+    access: ['test', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'test'].join('.'), expires: Date.now() - 60_000 } }));
+  const page = await f.serve();
+  const shown = ({ accounts }) => accounts.map(({ id, hidden, sameAs, windows }) => [id, !!hidden, sameAs, windows.length]);
+  await f.pause('codex', 'account/rateLimits/read');
+  const late = page.status();
+  try {
+    await f.started('codex shared account/rateLimits/read');
+    await page.local(false);
+  } finally { await f.resume('codex'); }
+  for (const answer of [await late, await page.status()]) {
+    assert.equal(answer.localSignInsOff, true);
+    assert.deepEqual(shown(answer), [['shared', true, undefined, 0], ['pi_login', false, undefined, 0]]);
+    assert.doesNotMatch(JSON.stringify(answer), /shared@example\.test/);
+  }
+
+  await page.local(true);
+  assert.deepEqual(shown(await page.status()), [['shared', true, undefined, 1], ['pi_login', false, 'shared', 1]]);
+  // The reading is kept once, under the account it came from.
+  const history = await readFile(join(f.data, 'usage-history.json'), 'utf8');
+  assert.match(history, /shared/);
+  assert.doesNotMatch(history, /pi_login/);
 });
