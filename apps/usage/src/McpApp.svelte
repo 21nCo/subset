@@ -63,5 +63,6 @@
   .failed { display: grid; justify-items: start; gap: var(--ui-space-3); }
   .error { color: var(--ui-color-danger-text); overflow-wrap: anywhere; }
   .failed .notice { padding: 0; }
-  .disclosure { margin-top: var(--ui-space-4); font-size: var(--ui-font-size-xs); color: var(--ui-color-text-muted); }
+  /* Same width and centring as the view's main column, so both start at the same margin. */
+  .disclosure { max-width: 80rem; margin: var(--ui-space-4) auto 0; font-size: var(--ui-font-size-xs); color: var(--ui-color-text-muted); }
 </style>
