@@ -4,7 +4,6 @@ import { mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, writeFi
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { isDeepStrictEqual } from 'node:util';
 import { credentialEnvAllowed } from '@subset.dev/usage-core';
 import { cleanLabel } from '@subset.dev/usage-core/measures';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
@@ -22,6 +21,7 @@ const labelOf = (value) => value === undefined || value === null ? '' : typeof v
 // Earlier versions named default accounts; those names now come from the Default tag and email.
 const legacyDefaultLabels = new Set(['Current Codex account', 'Claude Code (default)']);
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+export const collectorOffAfterFailedRemoval = 'The account was not removed. Its collector is off. Turn it on again or remove the account once more.';
 /** The account a Subset collector command collects for, or null for any other status line. */
 export const collectorAccountId = (command) => {
   const match = /(?: collect|subset-usage-collect(?:-[0-9a-f]{10})?'?) --account '?([a-zA-Z0-9_-]{1,64})'?\s*$/.exec(command);
@@ -144,11 +144,11 @@ export function createAccounts({
     return withAccountLock(directory, async () => {
       const existing = await presentProfiles();
       const keys = await keyAccounts(directory, existing, true);
-      const { next, result, undo } = await change(existing, keys);
+      const { next, result, saveError } = await change(existing, keys);
       try {
         if (next) await writeStateFile(profilesFile, JSON.stringify(next, null, 2) + '\n');
       } catch (error) {
-        await undo?.();
+        if (saveError) throw new Error(saveError, { cause: error });
         throw error;
       }
       return result;
@@ -221,10 +221,11 @@ export function createAccounts({
       if (!profile) return changeSettings(async (_, keys) => ({ result: await keys.change(id, null) }));
       await changeSettings(async (existing) => {
         if (!existing.some((item) => item.id === id && sourceKey(item) === sourceKey(profile))) throw new Error('Account was not found.');
-        let removal;
-        try { removal = await uninstallCollector(id, true); }
+        const hadCollector = !!await readChain(id);
+        try { await uninstallCollector(id); }
         catch { throw new Error('Could not restore the CLI status line for this account. Fix its settings.json, then remove the account again.'); }
-        return { next: existing.filter((item) => item.id !== id), undo: removal.undo };
+        return { next: existing.filter((item) => item.id !== id),
+          saveError: hadCollector ? collectorOffAfterFailedRemoval : undefined };
       });
       await rm(runFile(id), { force: true }).catch(() => {});
       if (profile.claudeConfigDir === defaultClaudeConfigDir) await setDefaultClaudeDismissed(true);
@@ -526,25 +527,19 @@ export function createAccounts({
     return { id, state: 'installed' };
   }
 
-  async function uninstallCollector(id, captureUndo = false) {
+  async function uninstallCollector(id) {
     if (typeof id !== 'string' || !validId.test(id)) throw new Error('Invalid account ID.');
     const chain = await readChain(id);
     if (!chain) return { id, state: 'not-installed' };
     const settings = await readSettings(chain.settingsFile);
-    let undo;
     // Leave settings alone when another tool has since replaced the collector.
     if (object(settings.statusLine)?.command === chain.command) {
       const next = { ...settings };
       if (chain.previous) next.statusLine = chain.previous; else delete next.statusLine;
       await writeSettings(chain.settingsFile, next);
-      if (captureUndo) undo = async () => {
-        if (await readChain(id) || !isDeepStrictEqual(await readSettings(chain.settingsFile), next)) return;
-        await writeChain(id, chain);
-        await writeSettings(chain.settingsFile, settings).catch(async (error) => { await rm(chainFile(id), { force: true }); throw error; });
-      };
     }
     await rm(chainFile(id), { force: true });
-    return { id, state: 'not-installed', ...(undo && { undo }) };
+    return { id, state: 'not-installed' };
   }
 
   /**

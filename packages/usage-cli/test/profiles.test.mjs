@@ -629,38 +629,46 @@ test('keeps an account whose collector cannot be removed', async (t) => {
   assert.ok((await accounts.list()).some((profile) => profile.id === added.id));
 });
 
-for (const newer of [false, true]) {
-  test(newer ? 'failed removal leaves an intervening status line alone' : 'failed removal restores the exact collector and chain', async (t) => {
+for (const [change, description] of [
+  ['none', 'failed account save keeps the restored status line and leaves the collector off'],
+  ['edit', 'failed account save preserves a status line set after collector removal'],
+  ['delete', 'failed account save leaves settings deleted after collector removal'],
+]) {
+  test(description, async (t) => {
     const { accounts, options, root } = await fixture(t);
     const configDir = join(root, 'claude');
     await mkdir(configDir);
     const settingsFile = join(configDir, 'settings.json');
-    const previous = { command: 'previous-tool', type: 'command', padding: 2 };
-    await writeFile(settingsFile, JSON.stringify({ statusLine: previous }));
+    const previous = change === 'delete' ? {} : { statusLine: { command: 'previous-tool', type: 'command', padding: 2 } };
+    await writeFile(settingsFile, JSON.stringify(previous));
     const added = await accounts.addProvider({ provider: 'claude-code', label: 'Work', claudeConfigDir: configDir });
     const command = `collect --account ${added.id}`;
     await accounts.installCollector(added.id, command);
-    const installed = { statusLine: { ...previous, command, padding: 4 } };
-    await writeFile(settingsFile, JSON.stringify(installed));
     const chainFile = join(options.snapshotRoot, `${added.id}.statusline.json`);
-    const chain = JSON.parse(await readFile(chainFile, 'utf8'));
-    chain.installedAt = '2026-12-01T00:00:00.000Z';
-    await writeFile(chainFile, JSON.stringify(chain));
-    const updated = { statusLine: { ...previous, command: 'another-tool' } };
+    const updated = { statusLine: { type: 'command', command: 'another-tool' } };
     const originalRename = fs.rename;
     const save = t.mock.method(fs, 'rename', async (source, target) => {
       if (target !== options.profilesFile) return originalRename(source, target);
-      assert.deepEqual(JSON.parse(await readFile(settingsFile, 'utf8')).statusLine, previous);
-      if (newer) await writeFile(settingsFile, JSON.stringify(updated));
+      assert.deepEqual(JSON.parse(await readFile(settingsFile, 'utf8')), previous);
+      if (change === 'edit') await writeFile(settingsFile, JSON.stringify(updated));
+      if (change === 'delete') await rm(settingsFile);
       throw new Error('profile save failed');
     });
     syncBuiltinESMExports();
-    try { await assert.rejects(accounts.removeProfile(added.id), /profile save failed/); }
+    try {
+      await assert.rejects(accounts.removeProfile(added.id), {
+        message: 'The account was not removed. Its collector is off. Turn it on again or remove the account once more.',
+        cause: { message: 'profile save failed' },
+      });
+    }
     finally { save.mock.restore(); syncBuiltinESMExports(); }
-    assert.deepEqual(JSON.parse(await readFile(settingsFile, 'utf8')), newer ? updated : installed);
-    if (newer) await assert.rejects(readFile(chainFile), { code: 'ENOENT' });
-    else assert.deepEqual(JSON.parse(await readFile(chainFile, 'utf8')), chain);
+    assert.equal(save.mock.calls.filter(({ arguments: [, target] }) => target === settingsFile).length, 1);
+    if (change === 'delete') await assert.rejects(readFile(settingsFile), { code: 'ENOENT' });
+    else assert.deepEqual(JSON.parse(await readFile(settingsFile, 'utf8')), change === 'edit' ? updated : previous);
+    await assert.rejects(readFile(chainFile), { code: 'ENOENT' });
     assert.ok((await accounts.list()).some(({ id }) => id === added.id));
+    const profile = (await accounts.profiles()).find(({ id }) => id === added.id);
+    assert.equal((await accounts.collectorStatus(profile, command)).state, 'not-installed');
   });
 }
 

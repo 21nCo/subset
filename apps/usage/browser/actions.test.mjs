@@ -23,6 +23,29 @@ async function paste(input, text) {
   }, text);
 }
 
+test('a failed account removal shows the retained account with its collector off', { timeout: 15000 }, async () => {
+  const error = 'The account was not removed. Its collector is off. Turn it on again or remove the account once more.';
+  const allowFailure = (url, status, origin) => url === `${origin}/api/profiles/default` && (status === undefined || status === 500);
+  await scenario(browser, { allowFailure }, async ({ page, server }) => {
+    const { profiles } = server.snapshot();
+    const profile = profiles.profiles.find(({ id }) => id === 'default');
+    await page.route('**/api/profiles', (route) => route.fulfill({ json: profiles }));
+    await page.route('**/api/profiles/default', (route) => {
+      profile.collector = { ...profile.collector, state: 'not-installed', chained: false };
+      return route.fulfill({ status: 500, json: { error } });
+    });
+    await open(page, server);
+    const panel = await detail(page, 'Claude Personal');
+    await button(panel, 'Uninstall').waitFor();
+    await remove(panel);
+    await button(panel, 'Remove account').click();
+    await message(page, error);
+    await button(panel, 'Install collector').waitFor();
+    await panel.press('Escape');
+    await accountButton(page, 'Claude Personal').waitFor();
+  });
+});
+
 test('setup checks a variable and scope before saving, rejects a pasted key, and accepts a second variable', { timeout: 23000 }, async () => {
   await scenario(browser, {}, async ({ page, server }) => {
     await open(page, server);

@@ -297,7 +297,8 @@ export class UsageStore {
   remove(id: string) {
     return this.run(async () => {
       const account = this.find(id);
-      await this.client.local!.remove(id);
+      try { await this.client.local!.remove(id); }
+      catch (cause) { await this.refresh(); throw cause; }
       this.profiles = this.profiles.filter((profile) => profile.id !== id);
       this.detailId = null;
       if (this.snapshot) {

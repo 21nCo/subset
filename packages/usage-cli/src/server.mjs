@@ -15,7 +15,7 @@ import { emptyUsageHistory, isUsageHistory, recordUsageHistory, removeHistoryAcc
 import { emptyMeasureHistory, isMeasureHistory, recordMeasureHistory, removeMeasureAccount } from '@subset.dev/usage-core/measure-history';
 import { measuresOf } from '@subset.dev/usage-core/measures';
 import { busy, full, marksOf, maxAccounts } from './key-accounts.mjs';
-import { createAccounts } from './accounts.mjs';
+import { collectorOffAfterFailedRemoval, createAccounts } from './accounts.mjs';
 import { claimServe } from './instance.mjs';
 import { createReader, publicAccounts, withFallback } from './reads.mjs';
 import { removeOpeningPages, writeOpeningPage } from './opening-page.mjs';
@@ -398,7 +398,7 @@ async function attachPlainName(port, signal) {
 }
 
 const publicErrors = new Set([
-  full, busy, 'The account was removed, but its history could not be cleared.',
+  full, busy, collectorOffAfterFailedRemoval, 'The account was removed, but its history could not be cleared.',
   'Expected a JSON request.', 'Request is too large.', 'Invalid JSON request.',
   'The current Codex home is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
   'Enter an account name of at most 80 characters.', 'Finish or cancel the current sign-in first.',
