@@ -465,7 +465,8 @@ if (flag('--help') || flag('-h')) {
   // An unreadable history file is an error here.
   const providers = await accounts.profiles().then((profiles) => profiles.map((profile) => profile.provider), () => null);
   const session = identitySession();
-  await serveStdio({ version: await packageVersion(), readStatus: () => status({ persist: false, identitySession: session }), readHistory: quotaHistory.read, readMeasures: measureHistory.read, providers, dashboardHtml: dashboardHtmlFile(packageRoot) });
+  await serveStdio({ version: await packageVersion(), readStatus: () => status({ persist: false, identitySession: session }), readHistory: quotaHistory.read, readMeasures: measureHistory.read,
+    measureAccountIds: async () => (await accounts.profiles()).map(({ id }) => id), providers, dashboardHtml: dashboardHtmlFile(packageRoot) });
   // serveStdio ended every provider subprocess; a read still waiting on anything else would keep the
   // process alive after the host closed stdin or signalled, and nothing here waits to be written, so exit once stdout has drained.
   await new Promise((resolveDrain) => process.stdout.write('', resolveDrain));

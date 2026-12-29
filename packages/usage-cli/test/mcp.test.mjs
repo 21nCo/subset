@@ -983,3 +983,15 @@ test('MCP lists both sets of providers and leaves hidden accounts out of the tex
   assert.doesNotMatch(JSON.stringify(mcp.frames) + mcp.stderr(), /test-api-token|OPENROUTER_OTHER/);
   assert.deepEqual(await tree(root), before);
 });
+
+test('MCP measure history lists only accounts from the selected configuration', async (t) => {
+  const credit = { type: 'credit', unit: 'USD', days: [{ date: '2026-10-28', at: '2026-10-28T01:00:00Z', amount: 20 }] };
+  const { call } = await session(t, {
+    measureAccountIds: async () => ['personal'],
+    readMeasures: async () => ({ schemaVersion: 1, series: { personal: { credit }, work: { credit } } }),
+  });
+  const all = await call('usage_history', { hours: 168 });
+  assert.deepEqual(Object.keys(all.structuredContent.measures), ['personal']);
+  const other = await call('usage_history', { accountId: 'work', hours: 168 });
+  assert.equal(other.structuredContent.measures, undefined);
+});

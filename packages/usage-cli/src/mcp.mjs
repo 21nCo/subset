@@ -241,7 +241,7 @@ export function identitySession() {
  * @param {(message: string) => void} [options.log]
  * @param {Set<Promise<unknown>>} [options.pending] Receives each running call until it settles.
  */
-export function usageTools({ readStatus, readHistory, readMeasures, providers, now = Date.now, log = () => {}, pending }) {
+export function usageTools({ readStatus, readHistory, readMeasures, measureAccountIds, providers, now = Date.now, log = () => {}, pending }) {
   const definitions = [
     {
       name: 'usage_status',
@@ -278,6 +278,10 @@ export function usageTools({ readStatus, readHistory, readMeasures, providers, n
         const start = end - hours * HOUR_MS;
         const series = historyInRange(await readHistory(), start, end, accountId);
         const measures = readMeasures ? measuresInRange(await readMeasures(), start, end, accountId) : {};
+        if (measureAccountIds) {
+          const ids = new Set(await measureAccountIds());
+          for (const id of Object.keys(measures)) if (!ids.has(id)) delete measures[id];
+        }
         const structuredContent = { schemaVersion: 1, from: iso(start), to: iso(end), series,
           ...(Object.keys(measures).length ? { measures } : {}) };
         return { content: [{ type: 'text', text: historyText(series, measures, hours, accountId) }], structuredContent };
