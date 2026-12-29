@@ -141,7 +141,7 @@ function keyDetails(json: unknown, today: string): ReadPart {
 const read: KeyAdapter['read'] = async (account, ctx) => {
   const today = new Date(ctx.now()).toISOString().slice(0, 10);
   const start = `${today.slice(0, 7)}-01`;
-  const noCompletedDay = missing('activity', 'spend', 'no_figure', 'no completed day yet');
+  const noCompletedDay = { ...missing('activity', 'spend', 'no_figure', 'no completed day yet'), skipped: true as const };
   const noScope = missing('budgets', 'budget', 'needs_scope');
   const balance = await ctx.request('credits');
   let creditPart = balance.ok ? credits(balance.json) : failed('credits', ['credit'], balance);

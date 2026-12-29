@@ -68,6 +68,7 @@ export interface ReadPart {
   windows?: UsageWindow[];
   missing?: MissingMeasure[];
   blocked?: boolean;
+  skipped?: true;
   error?: { kind: ErrorKind; message: string; retryAfterMs: number | null };
 }
 export interface ReadResult {

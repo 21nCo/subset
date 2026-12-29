@@ -61,8 +61,8 @@ export function buildAccount(adapter: KeyAdapter, account: KeyAccount, result: R
     const expected = (error?.kind === 'no_permission' || error?.kind === 'plan_required')
       && missing.length && !missingMakesPartial(missing);
     if (!error || expected) {
-      if (part.measures.length || part.windows?.length || part.blocked || !missing.length ||
-        missing.some(({ reason }) => !['needs_scope', 'needs_second_key', 'not_offered'].includes(reason))) fresh = true;
+      if (!part.skipped && (part.measures.length || part.windows?.length || part.blocked || !missing.length ||
+        missing.some(({ reason }) => !['needs_scope', 'needs_second_key', 'not_offered'].includes(reason)))) fresh = true;
       return { ...part, error: undefined };
     }
     const call = byId.get(callId);

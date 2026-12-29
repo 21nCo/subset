@@ -178,3 +178,10 @@ test('OpenRouter keeps separate observations for account credits and a blocked k
   assert.equal(keyOutage.measures.find(({ type }) => type === 'budget').asOf, previous.observedAt);
   assert.ok(keyOutage.errors.some(({ kind }) => kind === 'provider_down'));
 });
+
+test('a skipped first-day activity call cannot make a failed credits read current', async () => {
+  const account = await read({ credits: failure(503) }, { now: Date.parse('2026-12-01T23:59:59Z') });
+  assert.equal(account.observedAt, null);
+  assert.equal(account.state, 'unavailable');
+  assert.ok(account.missing.some(({ note }) => note === 'no completed day yet'));
+});
