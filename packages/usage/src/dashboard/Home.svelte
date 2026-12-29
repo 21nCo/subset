@@ -41,7 +41,10 @@
   const figure = (whole: Group): string => { const item = store.groupOnCard({ ...whole, accounts: whole.accounts.filter((account) => !account.sameAsId && !outdated(account)) });
     const used = Math.max(0, ...item.accounts.flatMap((account) => account.quota?.map((window) => window.used) ?? [])); if (item.provider.category === 'coding' && used) return `Fullest quota ${Math.round(asShown(used, store.lookOf('coding').percent))}%${store.lookOf('coding').percent === 'left' ? ' left' : ''}`;
     const spend = totals(item.accounts); if (spend.readers) return `${usd(spend.spend)} this period`;
-    const credit = item.accounts.map(mainCredit).filter((entry) => entry !== null); const some = credit.length && credit.length < item.accounts.length ? ` in ${credit.length} of ${item.accounts.length}` : '';
+    const credit = item.accounts.flatMap((account) => {
+      const main = mainCredit(account);
+      return main ? [{ ...main, amount: dollars(account) ?? main.amount }] : [];
+    }); const some = credit.length && credit.length < item.accounts.length ? ` in ${credit.length} of ${item.accounts.length}` : '';
     if (credit.length && credit.every((entry) => entry.unit === credit[0].unit && entry.amount >= 0)) { const all = amount(credit.reduce((total, entry) => total + entry.amount, 0), credit[0].unit); return `${credit[0].unit === 'credits' ? all.replace('credits', credit[0].label.toLowerCase()) : all} left${some}`; } return credit.length === 1 ? balance(credit[0]) : '';
   };
   const check = (item: Group): { text: string; tone: string } | null => { const list = item.accounts.filter((account) => !['ok', 'loading'].includes(account.state)); return list.length ? { text: item.accounts.length === 1 ? STATE[list[0].state].label : `${list.length} of ${item.accounts.length} to check`, tone: list.some((account) => STATE[account.state].tone === 'bad') ? 'bad' : 'warn' } : item.accounts.every((account) => account.state === 'loading') ? { text: 'Reading', tone: 'muted' } : null; };

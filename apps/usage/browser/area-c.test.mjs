@@ -26,3 +26,10 @@ test('the single-account category uses singular copy', { timeout: 15000 }, async
     assert.match(await page.locator('main header .lead').first().innerText(), /1 provider, 1 account\./);
   });
 });
+
+test('phone Home adds the available dollar balances for a provider', { timeout: 15000 }, async () => {
+  await scenario(browser, { viewport: { width: 390, height: 844 } }, async ({ page, server }) => {
+    await open(page, server);
+    await page.getByRole('button', { name: /DigitalOcean.*\$167\.00 left/ }).waitFor();
+  });
+});
