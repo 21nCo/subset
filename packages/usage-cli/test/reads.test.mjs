@@ -104,3 +104,18 @@ test('a missing Claude sign-in is reused for a minute before prompting for acces
   await read();
   assert.equal(calls, 2);
 });
+
+test('a Codex logout clears the last account and permits another read immediately', async () => {
+  const { normalizeCodexRead } = await import('@subset.dev/usage-core/codex');
+  const { read, pass } = clocked();
+  await read({ ...good(40), provider: 'codex-chatgpt', email: 'example@example.com', windows: [{ usedPercent: 40 }] }, 30_000);
+  pass(30_000);
+  const logout = normalizeCodexRead({ id: 'a', label: '' }, { account: null }, null, new Date());
+  logout.errors[0].kind = 'key_rejected';
+  const result = await read(logout, 30_000);
+  assert.deepEqual(result.windows, []);
+  assert.equal(result.email, null);
+  assert.equal(result.observedAt, null);
+  assert.equal(result.nextReadAt, null);
+  assert.equal((await read(good(50), 30_000)).used, 50);
+});

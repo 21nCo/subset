@@ -17,6 +17,9 @@ function delay(error, interval, shortRefusal) {
 
 // Key adapters already combined good and failed parts. Older readers give one answer.
 function afterRead(result, previous, interval, options, now) {
+  if (result.provider === 'codex-chatgpt' && result.errors.some(({ code }) => code === 'unauthorized')) {
+    return { account: { ...result, observedAt: null, nextReadAt: null }, wait: 0, failed: true };
+  }
   const errors = result.errors.map((error) => {
     const kind = kindOf(error);
     if (!kind) return error;
