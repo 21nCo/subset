@@ -15,3 +15,14 @@ test('provider summary keeps readings that are hidden on cards', { timeout: 1500
     assert.match(await summary.innerText(), /Credits left[^$]*\$/);
   });
 });
+
+test('the single-account category uses singular copy', { timeout: 15000 }, async () => {
+  await scenario(browser, {}, async ({ page, server }) => {
+    const { status } = server.snapshot();
+    status.accounts = status.accounts.filter((account) => account.id === 'ocean');
+    await page.route('**/api/status', (route) => route.fulfill({ json: status }));
+    await open(page, server);
+    await at(page, 'hosting', 'Hosting and cloud');
+    assert.match(await page.locator('main header .lead').first().innerText(), /1 provider, 1 account\./);
+  });
+});
