@@ -33,10 +33,11 @@
   const hiddenHere = $derived(store.hiddenOnes.filter((account) => open ? account.provider === open : byPlace(account) && passes(account)));
   const gone = $derived.by(() => {
     if (place === 'accounts' || !store.hiddenOnes.length) return null;
-    if ((open && !group || category && !kind && !open) && hiddenHere.length) {
-      return { name: open ? provider(open).name : category!.name, all: false, accounts: hiddenHere };
+    const hiddenOnPage = store.hiddenOnes.filter((account) => open ? account.provider === open : byPlace(account));
+    if ((open && !group || category && !kind && !open) && hiddenOnPage.length) {
+      return { name: open ? provider(open).name : category!.name, all: false, accounts: hiddenOnPage };
     }
-    if (store.visible.length) return null;
+    if (store.managedAccounts.some((account) => !account.hidden)) return null;
     return { name: agent ? 'Usage' : TOP.find((entry) => entry.id === place)?.name ?? 'Home', all: true, accounts: store.hiddenOnes };
   });
   async function openAccounts() {
@@ -45,17 +46,20 @@
     focusPageHeading();
   }
   async function showAgain(accounts: Account[]) {
-    if (await store.show(accounts.map((account) => account.id))) {
-      await tick();
-      focusPageHeading();
-    }
+    const opener = document.activeElement;
+    await store.show(accounts.map((account) => account.id));
+    await tick();
+    if (opener && !opener.isConnected && document.activeElement === document.body) focusPageHeading();
   }
   const sections = $derived([{ items: TOP }, { label: 'What you pay for', items: byCategory.map((item) => ({ id: item.id, name: item.name, icon: KIND[item.id] })) }]);
-  const to = (id: string) => { menu = false; if (id === 'settings') { settings = true; return; } open = null; look = false; only = null; place = id as Place; store.page = 'usage'; scrollTo({ top: 0 }); };
+  const leaveAccounts = (next: string) => {
+    if (next !== 'accounts' && place === 'accounts' && store.detail?.hidden) store.detailId = null;
+  };
+  const to = (id: string) => { menu = false; if (id === 'settings') { settings = true; return; } leaveAccounts(id); open = null; look = false; only = null; place = id as Place; store.page = 'usage'; scrollTo({ top: 0 }); };
   const address = $derived(agent ? null : addressOf({ place, open, add: store.page === 'add', addKind: store.addKind, addProvider: store.addProvider })); let written = false;
   $effect(() => { if (address !== null && !location.hash.startsWith('#session=') && address !== location.hash) history[written ? 'pushState' : 'replaceState'](history.state, '', location.pathname + location.search + address); written = true; });
   /** The browser's Back and Forward, and an address typed by hand. */
-  const follow = () => { if (agent || location.hash.startsWith('#session=')) return; const spot = spotAt(location.hash); menu = settings = sheet = look = false; only = null; place = spot.place; open = spot.open; if (spot.add && !store.readonly) { store.addKind = spot.addKind; store.addProvider = spot.addProvider; store.page = 'add'; } else store.page = 'usage'; };
+  const follow = () => { if (agent || location.hash.startsWith('#session=')) return; const spot = spotAt(location.hash); leaveAccounts(spot.place); menu = settings = sheet = look = false; only = null; place = spot.place; open = spot.open; if (spot.add && !store.readonly) { store.addKind = spot.addKind; store.addProvider = spot.addProvider; store.page = 'add'; } else store.page = 'usage'; };
   const openLook = () => { settings = false; sheet = true; };
   const toProvider = (id: string) => { to(provider(id).category); open = id; };
   const here = $derived(store.page === 'add' ? store.addKind ?? 'accounts' : place);
@@ -78,7 +82,7 @@
   /** Goes to an account's card and lights it up for a moment. The agent view has no such page, so it opens the account. */
   const jump = async (account: Account) => { if (agent) return store.open(account.id); const at = provider(account.provider).category; if (place !== at || open || (only && !passes(account))) to(at); await tick(); store.flash = account.id; document.getElementById(`account-${account.id}`)?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion.current ? 'auto' : 'smooth' }); setTimeout(() => { if (store.flash === account.id) store.flash = null; }, 1600); };
   const dialogAccount = (id: string | null) => place === 'accounts' && !agent ? store.find(id) : store.visible.find((account) => account.id === id);
-  const detail = $derived(agent ? dialogAccount(store.detailId) : store.detail);
+  const detail = $derived(dialogAccount(store.detailId));
   const resets = $derived(dialogAccount(store.resetsId));
   const trend = $derived(dialogAccount(store.trendId));
   const tiles = $derived(agent || (place === 'home' && !only)); const cols = $derived(Math.max(1, Math.floor((room + 12) / (tiles ? 260 : 312)))); /** A provider with many accounts takes the whole row, so they sit side by side instead of in a tall stack. */ const span = (item: Group) => { const count = item.accounts.length;  return count > (tiles ? 4 : 3) ? cols : Math.min(cols, count, tiles ? 2 : 3); };

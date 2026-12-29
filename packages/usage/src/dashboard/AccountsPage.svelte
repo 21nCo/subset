@@ -11,6 +11,7 @@
   let query = $state('');
   let filteringHidden = $state(false);
   let table = $state<HTMLElement>();
+  $effect(() => { if (!store.hiddenOnes.length) filteringHidden = false; });
   const onlyHidden = $derived(filteringHidden && store.hiddenOnes.length > 0);
   const active = $derived(store.managedAccounts.filter((account) => !account.hidden));
   const attention = $derived(active.filter((account) => !['ok', 'loading'].includes(account.state)).sort(bySeverity));
@@ -19,7 +20,6 @@
   const label = (account: Account) => account.state === 'newer' ? nameOf(account) : `${provider(account.provider).name} ${nameOf(account)}`;
   async function show(account: Account) {
     if (!await store.show([account.id])) return;
-    if (!store.hiddenOnes.length) filteringHidden = false;
     await tick();
     const row = table?.querySelector<HTMLElement>(`[data-account="${CSS.escape(account.id)}"] .ui-list-button`);
     (row ?? table?.querySelector<HTMLElement>('input'))?.focus();
@@ -57,7 +57,7 @@
             {#if account.state !== 'newer'}<span class="last" class:stale={stale(account)}>{ago(account.readMinAgo)}</span><Icon icon={CaretRightIcon} size={14} />{/if}
           {/if}
         </ListButton>
-        {#if account.hidden && account.profile}
+        {#if account.hidden}
           <Button size="sm" class="show" icon={EyeIcon} aria-label={`Show ${label(account)}`} aria-disabled={store.actionBusy} onclick={() => show(account)}>Show</Button>
         {/if}
       </li>

@@ -16,7 +16,9 @@ for (const viewport of sizes) {
   test(`${viewport.width}px: hide, undo, show and confirm removal with the keyboard`, { timeout: 45000 }, async () => {
     await scenario(browser, { viewport, set: 'hide-three' }, async ({ page, server }) => {
       await open(page, server);
-      const panel = await detail(page, 'OpenRouter Personal');
+      await at(page, 'accounts', 'Accounts');
+      await keyClick(page, accountButton(page, 'OpenRouter Personal'));
+      const panel = dialog(page, 'Account');
       assert.equal(await panel.locator('header').getByRole('button').count(), 4);
       await keyClick(page, button(panel, 'Unpin'));
       await button(panel, 'Pin').waitFor();
@@ -30,6 +32,7 @@ for (const viewport of sizes) {
       assert.equal(await active(page), 'Undo');
       await page.keyboard.press('Enter');
       await undo.waitFor({ state: 'hidden' });
+      assert.equal(await active(page), 'Accounts');
       await keyClick(page, accountButton(page, 'OpenRouter Personal'));
       await keyClick(page, button(panel, 'Hide'));
       const hidden = button(page, /^Hidden/);

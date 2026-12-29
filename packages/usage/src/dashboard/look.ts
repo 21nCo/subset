@@ -60,7 +60,15 @@ export function recall(agent: boolean): Look & { appearance: Appearance } {
   return { ...look, appearance };
 }
 
-export function remember(agent: boolean, look: Look, appearance: Appearance) {
-  if (!agent) write('appearance', serializeAppearance(appearance));
-  write(agent ? 'mcp.look' : 'look', JSON.stringify(agent ? { ...look, density: undefined } : look));
+export function remember(agent: boolean, look: Omit<Look, 'density'>, appearance: Appearance) {
+  if (agent) write('mcp.look', JSON.stringify(look));
+  else {
+    write('appearance', serializeAppearance(appearance));
+    const { density } = parse(read('look'));
+    write('look', JSON.stringify({ ...look, density }));
+  }
+}
+
+export function saveDensity(density: Density) {
+  write('look', JSON.stringify({ ...parse(read('look')), density }));
 }

@@ -22,22 +22,32 @@
   let error = $state('');
   const setError = (text: string) => { error = text; };
 
-  async function close(focusUndo = false) {
-    store.detailId = null;
+  async function restoreFocus(focusUndo = false) {
     await tick();
+    if (store.detailId || (document.activeElement !== document.body && document.activeElement !== opener)) return;
     const undo = focusUndo && document.querySelector<HTMLElement>('.usage-undo');
     if (undo) undo.focus();
     else if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) opener.focus();
     else focusPageHeading();
   }
 
-  async function toggleHidden() {
-    if (!editable || store.actionBusy) return;
+  async function close(focusUndo = false) {
+    store.detailId = null;
+    await restoreFocus(focusUndo);
+  }
+
+  async function togglePin() {
+    if (store.actionBusy) return;
     error = '';
-    if (account.hidden) await store.show([account.id], setError);
-    else if (await store.hide(account.id, setError)) {
-      if (store.detailId === account.id) await close(true);
-    }
+    await store.pin(account.id, setError);
+  }
+
+  async function toggleHidden() {
+    if (store.actionBusy) return;
+    const id = account.id;
+    error = '';
+    if (account.hidden) await store.show([id], setError);
+    else if (editable && await store.hide(id, setError) && store.detailId === id) await close(true);
   }
   async function confirm(event: MouseEvent) {
     if (store.actionBusy) return;
@@ -55,7 +65,7 @@
   }
   async function remove() {
     error = '';
-    if (await store.remove(account.id, setError)) await close();
+    await store.remove(account.id, setError, restoreFocus);
   }
 </script>
 
@@ -65,17 +75,26 @@
   {@const visibility = account.hidden ? 'Show' : 'Hide'}
   {@const visibilityIcon = account.hidden ? EyeIcon : EyeSlashIcon}
   {#if phone}
-    <IconButton size="sm" icon={pinIcon} label={pin} aria-disabled={store.actionBusy} onclick={() => store.pin(account.id, setError)} />
+    <IconButton size="sm" icon={pinIcon} label={pin} aria-disabled={store.actionBusy} onclick={togglePin} />
     <IconButton size="sm" icon={visibilityIcon} label={visibility} aria-disabled={store.actionBusy} onclick={toggleHidden} />
     <IconButton size="sm" variant="danger" icon={TrashIcon} label="Remove" aria-expanded={asking} aria-disabled={store.actionBusy} onclick={confirm} />
   {:else}
-    <Button size="sm" icon={pinIcon} aria-disabled={store.actionBusy} onclick={() => store.pin(account.id, setError)}>{pin}</Button>
+    <Button size="sm" icon={pinIcon} aria-disabled={store.actionBusy} onclick={togglePin}>{pin}</Button>
     <Button size="sm" icon={visibilityIcon} aria-disabled={store.actionBusy} onclick={toggleHidden}>{visibility}</Button>
     <Button size="sm" variant="danger" icon={TrashIcon} aria-expanded={asking} aria-disabled={store.actionBusy} onclick={confirm}>Remove</Button>
   {/if}
 {/snippet}
 
-<Dialog title="Account" width="34rem" open onclose={() => close()} actions={editable ? actions : undefined}>
+{#snippet showOnly()}
+  {#if phone}
+    <IconButton size="sm" icon={EyeIcon} label="Show" aria-disabled={store.actionBusy} onclick={toggleHidden} />
+  {:else}
+    <Button size="sm" icon={EyeIcon} aria-disabled={store.actionBusy} onclick={toggleHidden}>Show</Button>
+  {/if}
+{/snippet}
+
+<Dialog title="Account" width="34rem" open focusTitle onclose={() => close()}
+  actions={editable ? actions : !agent && !store.readonly && account.hidden ? showOnly : undefined}>
   <div class="in">
     {#if asking && editable && account.profile}
       <div class="ask" role="group" aria-label="Remove this account" bind:this={confirmation}>

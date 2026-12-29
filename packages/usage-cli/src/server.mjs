@@ -101,9 +101,10 @@ async function recordedStatus() {
   recording.add(removed);
   try {
     const spendDays = Object.create(null);
-    const current = await status({ spendDays });
+    const aliases = new Set();
+    const current = await status({ spendDays, aliases });
     if (recording.has(removed)) {
-      const kept = { ...current, accounts: current.accounts.filter(({ id }) => !removed.has(id)) };
+      const kept = { ...current, accounts: current.accounts.filter(({ id }) => !removed.has(id) && !aliases.has(id)) };
       await Promise.all(histories.map((history) => history.record(kept, spendDays)));
     }
     return current;
@@ -164,7 +165,7 @@ async function claudeIdentityRecord() {
  * snapshots show (see `claudeIdentityPeriod` in mcp.mjs).
  * @param {{ persist?: boolean, spendDays?: Record<string, import('@subset.dev/usage-core').SpendDay[]>, identitySession?: ReturnType<typeof import('./mcp.mjs').identitySession> }} [options]
  */
-async function status({ persist = true, identitySession, spendDays } = {}) {
+async function status({ persist = true, identitySession, spendDays, aliases } = {}) {
   // A missing or failed Claude CLI must not hide the other accounts.
   let configured;
   if (persist) {
@@ -257,7 +258,7 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
     if (!groups.has(key)) groups.set(key, { key, members: [] });
     groups.get(key).members.push(profile);
   }
-  const merged = new Set();
+  const merged = new Map();
   await Promise.all([...groups.values()].map(async (group) => {
     const { members } = group;
     let ownerId = owners.get(group.key);
@@ -269,7 +270,7 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
     }
     let recovered = false;
     for (const profile of rest) {
-      merged.add(profile.id);
+      merged.set(profile.id, ownerId);
       const owner = results.get(ownerId);
       const chosen = recovered ? owner : await withFallback(owner, () => readInTime(profile), catalog[profile.provider].name);
       if (chosen !== owner) recovered = true;
@@ -290,7 +291,7 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
   }
   const ownersOnly = configured.filter((profile) => !merged.has(profile.id));
   const readings = publicAccounts(ownersOnly.map((profile) => results.get(profile.id)), spendDays);
-  return createUsageStatus(readings.map((account, index) => {
+  const published = readings.map((account, index) => {
     const profile = ownersOnly[index];
     // Present readers predate the request helper's echo check. Their only
     // provider-supplied free text with a configured key is the plan and email.
@@ -301,7 +302,19 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
       if (key && account.email?.includes(key)) account.email = null;
     }
     return { ...account, ...marksOf(profile) };
-  }));
+  });
+  const byId = new Map(published.map((account) => [account.id, account]));
+  for (const profile of configured) {
+    const owner = byId.get(merged.get(profile.id));
+    if (!owner || (!owner.hidden && !profile.hidden)) continue;
+    // Keep the canonical read and its history under the original ID. This view of
+    // the same reading makes a visible merged connection available to count.
+    const { hidden, pinned, ...reading } = owner;
+    published.push({ ...reading, id: profile.id, label: profile.label, provider: profile.provider,
+      service: owner.provider, sameAs: owner.sameAs ?? owner.id, resetCredits: null, ...marksOf(profile) });
+    aliases?.add(profile.id);
+  }
+  return createUsageStatus(published);
 }
 
 function runStatusLine(command, input) {

@@ -10,7 +10,7 @@
 
 <div class="look">
   <div class="line"><h3>Theme</h3><SegmentedControl label="Theme" hideLabel options={MODES.map((value) => ({ value, label: MODE[value] }))} value={appearance.mode} onchange={(value) => { appearance = { ...appearance, mode: value }; }} /></div>
-  <div class="line"><h3>Density</h3><SegmentedControl label="Density" hideLabel options={[...DENSITIES]} bind:value={store.density} /></div>
+  <div class="line"><h3>Density</h3><SegmentedControl label="Density" hideLabel options={[...DENSITIES]} value={store.density} onchange={(value) => store.setDensity(value)} /></div>
   <div class="stack"><h3>Colour scheme</h3><SchemePicker bind:appearance families={USAGE_FAMILIES} /></div>
   <CardSettings {store} />
 </div>

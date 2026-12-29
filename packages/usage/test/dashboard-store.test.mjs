@@ -143,13 +143,15 @@ test('hide and show save only visibility, keep a pin and offer Undo for ten seco
   store.client.status = () => reading.promise;
   const refresh = store.refresh();
   assert.equal(await store.hide('router'), true);
-  reading.resolve(snapshot);
+  reading.resolve({ ...snapshot, status: { ...snapshot.status, generatedAt: new Date(Date.parse(snapshot.status.generatedAt) + 1000).toISOString() } });
   await refresh;
+  assert.equal(store.syncedAt, Date.parse(snapshot.status.generatedAt) + 1000);
   assert.ok(!store.visible.some(({ id }) => id === 'router'));
   assert.ok(store.find('router').pinned);
   const copy = store.visible.find(({ id }) => id === 'copy');
   assert.equal(copy.sameAsId, undefined);
   assert.equal(copy.spend.amount, originalSpend);
+  store.say('Updated another setting');
   t.mock.timers.tick(9999);
   assert.equal(store.undoId, 'router');
   t.mock.timers.tick(1);

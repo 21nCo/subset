@@ -11,6 +11,8 @@
     title: string;
     open?: boolean;
     width?: string;
+    /** Give the dialog title initial focus when the leading controls perform actions. */
+    focusTitle?: boolean;
     /** `end` docks the panel to the right edge at full height, for forms beside the page they change; `start` docks it to the left, for a menu drawer. */
     placement?: 'center' | 'start' | 'end';
     onclose?: () => void;
@@ -22,7 +24,7 @@
     footer?: Snippet;
   }
 
-  let { title, open = $bindable(false), width = '32rem', placement = 'center', onclose, lead, actions, children, footer }: Props = $props();
+  let { title, open = $bindable(false), width = '32rem', focusTitle = false, placement = 'center', onclose, lead, actions, children, footer }: Props = $props();
   const titleId = $props.id();
   let dialog = $state<HTMLDialogElement>();
   // A click closes the dialog only when the press also began on the backdrop, so a drag (selecting text in a
@@ -31,7 +33,10 @@
 
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      if (focusTitle) dialog.querySelector('h2')?.focus({ preventScroll: true });
+    }
     else if (!open && dialog.open) dialog.close();
   });
 </script>
@@ -56,7 +61,7 @@
   <div class="panel">
     <header>
       {#if lead}{@render lead()}{/if}
-      <h2 id={titleId}>{title}</h2>
+      <h2 id={titleId} tabindex={focusTitle ? -1 : undefined}>{title}</h2>
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
       <IconButton icon={XIcon} label="Close" variant="ghost" size="sm" onclick={() => (open = false)} />
     </header>
