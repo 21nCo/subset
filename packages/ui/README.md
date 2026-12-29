@@ -86,6 +86,8 @@ Reviewed on 2026-11-12:
 
 Checked again on 2026-12-28 for `TextLink`, `NavItem`, `PictureTile` and `HeatCell`: `@uifn/components-svelte@0.0.33` has no text link, menu entry, picture choice or activity grid. It has a `tooltip`; `Tooltips` stays local until Subset moves onto uifn. Its closest parts are `radio-group`, `breadcrumb` and `navigation-menu` (a site header with panels). **Package/version used: none.**
 
+The dialog accepts an `actions` snippet beside its close button. `IconButton` supports `variant="danger"` and `NavItem` accepts `--ui-nav-height` for spacing. The gallery shows the dialog actions and danger icon button. Subset keeps these options on its existing components. The Superfunctions dev checkout has dialog and button parts in `@uifn/components-svelte@0.0.49`.
+
 ## Verification
 
 `npm test --workspace=@subset.dev/ui` builds the module and checks that every scheme defines every token, that every text colour reaches its contrast target on every surface it can sit on and on every tone it is drawn over, that the list of departures from Nucleum's colours is the expected one, that the mapping covers every token, that appearance parsing falls back to defaults, and that `schemes.css` is current. `npm run check --workspace=@subset.dev/ui` type-checks the module and every component with `svelte-check --fail-on-warnings`.

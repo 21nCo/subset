@@ -45,9 +45,9 @@ You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.
 
 - **Home** shows your providers, where spend was reported and which accounts need attention. **Running out** shows quota windows and other limits close to exhaustion, plus credit expiry when reported.
 - **Spend** shows the amounts and billing periods each provider returned. The total includes only accounts with a known period. Open an account to see its source, last read, any missing figures, and the next time Subset can try after an error.
-- **Accounts** lists the source and status for each account. Open an account to rename it, pin it or remove it. The dashboard keeps quota history in `usage-history.json` and daily balances and spend in `usage-measures.json`. History is local and covers up to eight days. You can clear it in **Settings**.
+- **Accounts** lists the source and status for each account. Open an account to rename it or use Pin, Hide and Remove in its header. Hidden accounts still collect history and keep their pins. Choose Undo within ten seconds, or Show in Accounts, to restore one. The dashboard and the agent view exclude hidden accounts from totals. The dashboard keeps quota history in `usage-history.json` and daily balances and spend in `usage-measures.json`. History is local and covers up to eight days. You can clear it in **Settings**.
 - OpenRouter and Vercel hosting supply daily spend. For other providers, daily spend is calculated from successive readings when possible. A gap can cover several days. Missing readings stay unknown.
-- **Settings** lets you change automatic refresh and local sign-ins. The dashboard also lets you choose light, dark or system mode and a colour scheme.
+- **Settings** lets you change automatic refresh and local sign-ins. The dashboard also lets you choose light, dark or system mode and a colour scheme. Appearance also offers Comfortable and Compact spacing.
 
 ## Local sign-ins
 

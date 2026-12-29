@@ -59,6 +59,7 @@
     <IconButton icon={PauseIcon} label="Pause" weight="fill" />
     <IconButton icon={SkipForwardIcon} label="Skip" weight="fill" />
     <IconButton icon={DotsThreeIcon} label="More" variant="ghost" size="sm" />
+    <IconButton icon={TrashIcon} label="Remove" variant="danger" size="sm" />
     <Pill>Paused</Pill>
     <Pill tone="accent">Work</Pill>
     <Pill tone="success">Rest</Pill>
@@ -137,6 +138,7 @@
 
   <Dialog title="New timer" bind:open={dialogOpen}>
     <p>Dialogs use the native element, so focus, Escape and the backdrop behave as the browser defines.</p>
+    {#snippet actions()}<Button size="sm">Duplicate</Button><Button size="sm" variant="danger" icon={TrashIcon}>Remove</Button>{/snippet}
     {#snippet footer()}
       <Button variant="ghost" onclick={() => (dialogOpen = false)}>Cancel</Button>
       <Button variant="primary" onclick={() => (dialogOpen = false)}>Add timer</Button>

@@ -3,7 +3,14 @@ import { CATEGORIES, PROVIDERS, type Category } from './model.js';
 import { lookOr, type CardLook } from './bars.js';
 import { ORDERS, type Order } from './order.js';
 
+export const DENSITIES = [
+  { value: 'comfortable', label: 'Comfortable' },
+  { value: 'compact', label: 'Compact' },
+] as const;
+export type Density = (typeof DENSITIES)[number]['value'];
+
 export interface Look extends CardLook {
+  density: Density;
   order: Order;
   money: boolean;
   kinds: Partial<Record<Category, Partial<CardLook>>>;
@@ -32,6 +39,7 @@ export function recall(agent: boolean): Look & { appearance: Appearance } {
         money: read('showCredits') !== 'false', order: read('sort') };
   const look: Look = {
     percent: 'used', bars: 'segments', trends: true, ...lookOr(kept), money: kept.money !== false,
+    density: !agent && kept.density === 'compact' ? 'compact' : 'comfortable',
     order: ORDERS.find((entry) => entry.id === kept.order)?.id ?? 'default', kinds: {}, off: {},
   };
   for (const { id } of CATEGORIES) {
@@ -53,11 +61,6 @@ export function recall(agent: boolean): Look & { appearance: Appearance } {
 }
 
 export function remember(agent: boolean, look: Look, appearance: Appearance) {
-  if (!agent) {
-    write('appearance', serializeAppearance(appearance));
-    // Preserve a preference written by a newer dashboard.
-    const density = parse(read('look')).density;
-    if (density === 'compact' || density === 'comfortable') Object.assign(look, { density });
-  }
+  if (!agent) write('appearance', serializeAppearance(appearance));
   write(agent ? 'mcp.look' : 'look', JSON.stringify(look));
 }

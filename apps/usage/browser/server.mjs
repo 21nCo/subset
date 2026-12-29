@@ -10,7 +10,7 @@ import { createSession } from '../../../packages/usage-cli/src/session.mjs';
 import { dashboardAccounts } from '../../../packages/usage/test/fixtures/dashboard-accounts.mjs';
 import { signedOffAccounts } from '../../../packages/usage/test/fixtures/signed-off-accounts.mjs';
 
-const sets = ['everyday', 'states', 'many', 'first-run', 'loading', 'offline', 'limits', 'legacy-limit'];
+const sets = ['everyday', 'states', 'many', 'first-run', 'loading', 'offline', 'limits', 'legacy-limit', 'hide-three', 'hide-all-shot', 'hidden-agent-shot'];
 const excludedPorts = [4174, 5273, 5274, 7377, 7460, 7461, 7462, 7463];
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.woff': 'font/woff', '.woff2': 'font/woff2' };
@@ -35,6 +35,17 @@ function dataFor(set, now, signedOff) {
   }
   for (const [provider, fields] of Object.entries(options)) {
     for (const [slot, names] of Object.entries(fields)) (data.variables[provider][slot] ??= []).push(...names);
+  }
+  if (set === 'hide-all-shot' || set === 'hidden-agent-shot') {
+    const hide = set === 'hide-all-shot'
+      ? new Set(data.profiles.profiles.map(({ id }) => id).filter((id) => id !== 'manus-team'))
+      : new Set(accounts.filter(({ provider, label }) => ['digitalocean', 'openrouter'].includes(provider) && label === 'Studio').map(({ id }) => id));
+    for (const account of [...accounts, ...data.profiles.profiles]) if (hide.has(account.id)) account.hidden = true;
+  }
+  if (set === 'hide-three') {
+    const three = new Set(['router', 'copy', 'field']);
+    data.status.accounts = accounts.filter(({ id }) => three.has(id));
+    data.profiles.profiles = data.profiles.profiles.filter(({ id }) => three.has(id));
   }
   if (set === 'first-run') {
     data.status.accounts = [];

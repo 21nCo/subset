@@ -5,7 +5,7 @@ import { cleanLabel } from '../measures.js';
 import { DashboardError, type UsageClient, type Connection, type ConnectedProfile, type Preferences, type Snapshot, type StoredLogins, type Variables } from './client.js';
 import { liveAccount, liveAccounts } from './live.js';
 import { CATEGORIES, clock, nameOf, provider, without, type Account, type Category, type Group } from './model.js';
-import { oldPins, read, recall, refreshMinutes, remember, write } from './look.js';
+import { oldPins, read, recall, refreshMinutes, remember, write, type Density } from './look.js';
 import type { BarStyle, CardLook } from './bars.js';
 import type { Order } from './order.js';
 export { SetupForm, type Draft, type Check } from './setup.svelte.js';
@@ -39,8 +39,8 @@ export class UsageStore {
     }))];
   });
   visible = $derived(this.mapped?.visible ?? []);
-  hiddenOnes = $derived(this.mapped?.hiddenOnes ?? 0);
-  hidden = $derived(this.mapped?.hidden ?? 0);
+  hiddenOnes = $derived(this.managedAccounts.filter((account) => account.hidden));
+  newer = $derived(this.mapped?.newer ?? 0);
   leftOut = $derived(this.snapshot?.leftOut ?? 0);
   syncedAt = $derived(this.snapshot ? Date.parse(this.snapshot.status.generatedAt) : null);
   syncedMin = $derived(this.syncedAt === null ? 0 : (this.now - this.syncedAt) / 60_000);
@@ -53,6 +53,7 @@ export class UsageStore {
   detailId = $state<string | null>(null);
   busy = $state(false);
 
+  density = $state<Density>('comfortable');
   percent = $state<'used' | 'left'>('used');
   /** How each limit is drawn. */
   bars = $state<BarStyle>('segments');
@@ -87,6 +88,7 @@ export class UsageStore {
   signInActive = $derived(this.recovering || !!this.signIn && ['starting', 'pending', 'validating'].includes(this.signIn.state));
   toast = $state('');
   toastError = $state(false);
+  undoId = $state<string | null>(null);
   variables = $state.raw<Variables>({});
   variablesError = $state('');
   loadingOptions = $state(false);
@@ -102,7 +104,7 @@ export class UsageStore {
 
   remember() {
     remember(this.readonly, { percent: this.percent, trends: this.trends, money: this.money, order: this.order,
-      bars: this.bars, kinds: this.kinds, off: this.off }, this.appearance);
+      bars: this.bars, kinds: this.kinds, off: this.off, density: this.density }, this.appearance);
   }
   /** How the cards of one kind of service look, or the look for all kinds. */
   lookOf(kind: Category | null): CardLook { return { bars: this.bars, percent: this.percent, trends: this.trends, ...(kind && this.kinds[kind]) }; }
@@ -142,6 +144,7 @@ export class UsageStore {
   private movingPins?: Promise<void>;
 
   say(text: string, error = false) {
+    this.undoId = null;
     this.toast = text;
     this.toastError = error;
     clearTimeout(this.toastTimer);
@@ -213,6 +216,7 @@ export class UsageStore {
     try {
       const next = await this.client.status();
       if (!next || order !== this.orderRead || (this.syncedAt !== null && Date.parse(next.status.generatedAt) < this.syncedAt)) return;
+      if (profileRevision !== this.profileRevision) return;
       this.receive(next);
       const [quota, measures, connected] = await Promise.all([
         this.client.history?.().catch(() => undefined), this.client.measureHistory?.().catch(() => undefined), profiles,
@@ -241,25 +245,27 @@ export class UsageStore {
       for (const id of new Set(oldPins())) {
         if (profiles.some((item) => item.id === id) && !this.find(id)?.pinned) {
           await local.patch(id, { pinned: true });
-          this.updateMark(id, true);
+          this.updateMark(id, 'pinned', true);
         }
       }
       write('pinsMoved', 'true');
     } catch { this.say('Could not save all pins. Subset will try again on refresh.', true); }
   }
 
-  private updateMark(id: string, pinned: boolean) {
+  private updateMark(id: string, mark: 'hidden' | 'pinned', enabled: boolean) {
+    this.profileRevision++;
     this.profiles = this.profiles.map<ConnectedProfile>((profile) => {
       if (profile.id !== id) return profile;
-      const { pinned: _pinned, ...next } = profile;
-      return pinned ? { ...next, pinned: true } : next;
+      const next = { ...profile };
+      if (enabled) next[mark] = true; else delete next[mark];
+      return next;
     });
     if (!this.snapshot) return;
     const { status } = this.snapshot;
     const accounts = status.accounts.map((item) => {
       if (item.id !== id) return item;
       const next = { ...item };
-      if (pinned) next.pinned = true; else delete next.pinned;
+      if (enabled) next[mark] = true; else delete next[mark];
       return next;
     });
     this.snapshot = { ...this.snapshot, status: { ...status, accounts } };
@@ -280,14 +286,43 @@ export class UsageStore {
     finally { this.actionBusy = false; }
   }
 
-  pin(id: string) {
+  pin(id: string, onError?: (text: string) => void) {
     return this.run(async () => {
       const pinned = !this.find(id)?.pinned;
       await this.client.local!.patch(id, { pinned });
-      this.updateMark(id, pinned);
+      this.updateMark(id, 'pinned', pinned);
       await this.refresh();
-    }, 'Could not save the pin.');
+    }, 'Could not save the pin.', onError);
   }
+  hide(id: string, onError?: (text: string) => void) {
+    return this.run(async () => {
+      const account = this.find(id);
+      if (!account?.profile || account.hidden) return;
+      await this.client.local!.patch(id, { hidden: true });
+      this.updateMark(id, 'hidden', true);
+      this.say(`${provider(account.provider).name} · ${nameOf(account)} hidden.`);
+      this.undoId = id;
+      clearTimeout(this.toastTimer);
+      this.toastTimer = setTimeout(() => { this.toast = ''; this.undoId = null; }, 10_000);
+    }, 'Could not hide this account.', onError);
+  }
+
+  show(ids: string[], onError?: (text: string) => void) {
+    return this.run(async () => {
+      const failed: string[] = [];
+      for (const id of ids) {
+        const account = this.find(id);
+        if (!account?.profile || !account.hidden) continue;
+        try {
+          await this.client.local!.patch(id, { hidden: false });
+          this.updateMark(id, 'hidden', false);
+        } catch { failed.push(nameOf(account)); }
+      }
+      if (failed.length) throw new DashboardError(`Could not show ${failed.join(', ')}.`);
+      this.say(ids.length === 1 ? 'Account shown.' : 'Accounts shown.');
+    }, 'Could not show these accounts.', onError);
+  }
+
   rename(id: string, name: string, onError?: (text: string) => void) {
     return this.run(async () => {
       const label = cleanLabel(name.trim());

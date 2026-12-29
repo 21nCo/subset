@@ -1,27 +1,25 @@
-<!-- One account in full: all measures, source, state, pin and remove. The direction decides where it sits. -->
+<!-- One account in full: all measures, source and state. The direction decides where it sits. -->
 <script lang="ts">
   import { provideBars } from './bars.js';
-  import TextLink from '@subset.dev/ui/components/TextLink.svelte'; import PencilSimpleIcon from 'phosphor-svelte/lib/PencilSimpleIcon'; import PushPinIcon from 'phosphor-svelte/lib/PushPinIcon';
-  import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
+  import TextLink from '@subset.dev/ui/components/TextLink.svelte'; import PencilSimpleIcon from 'phosphor-svelte/lib/PencilSimpleIcon';
   import Button from '@subset.dev/ui/components/Button.svelte'; import TextField from '@subset.dev/ui/components/TextField.svelte'; import AlsoIn from './AlsoIn.svelte';
   import Mark from './Mark.svelte'; import Measures from './Measures.svelte'; import Problem from './Problem.svelte'; import Status from './Status.svelte'; import Text from './Text.svelte'; import TrendBlock from './TrendBlock.svelte'; import { cardTrend, moneyTrends, trendLater } from './trend.js';
-  import { bankedText, collectorHint, dayStamp, upper, removalDetail, stale, statusLineJson, wrapperScript, exact, readAt, nameOf, provider, sourceText, unavailableText, type Account } from './model.js';
+  import { bankedText, collectorHint, dayStamp, upper, stale, statusLineJson, wrapperScript, exact, readAt, nameOf, provider, sourceText, unavailableText, type Account } from './model.js';
   import type { UsageStore } from './store.svelte.js';
   let { account, store, wide = false, head = true, readonly = false }: { account: Account; store: UsageStore; wide?: boolean; head?: boolean; readonly?: boolean } = $props();
   const look = $derived(store.lookOf(provider(account.provider).category)); provideBars({ get style() { return look.bars; } });
-  let removing = $state(false); let naming = $state(false); let name = $state(''); let busy = $state(false);
+  let naming = $state(false); let name = $state(''); let busy = $state(false);
   const profile = $derived(account.profile);
   const locked = $derived(readonly || store.readonly || !profile);
   const collector = $derived(account.collector);
   const changeable = $derived(collector && ['installed', 'not-installed', 'replaced'].includes(collector.state));
   let renameError = $state('');
-  let removalError = $state('');
   async function rename(event: SubmitEvent) {
     event.preventDefault();
     renameError = '';
     if (!locked && await store.rename(account.id, name, (text) => { renameError = text; })) naming = false;
   }
-  const install = async () => { busy = true; if (await store.install(account.id)) removalError = ''; busy = false; };
+  const install = async () => { busy = true; await store.install(account.id); busy = false; };
   const trend = $derived(look.trends ? cardTrend(account, provider(account.provider).category === 'coding', look.percent, store.tabs[account.provider]) ?? moneyTrends(account)[0] : null);
 </script>
 
@@ -58,10 +56,7 @@
       {#if account.sameAs}<div><dt>Same account</dt><dd>Also connected as {account.sameAs}. Totals count it once.</dd></div>{/if}
       {#if unavailableText(account.provider, [account])}<div><dt>Not offered</dt><dd>{unavailableText(account.provider, [account])}</dd></div>{/if}
     </dl></div>
-  {#if profile && !locked}<div class="foot">
-    {#if removing}<p>Subset forgets this account and its history. {removalDetail(profile)}</p>{#if removalError}<p class="t-bad" role="alert">{removalError}</p>{/if}<Button size="sm" onclick={() => { removing = false; }}>Keep</Button><Button size="sm" variant="danger" disabled={store.actionBusy} onclick={async () => { removalError = ''; if (await store.remove(account.id, (text) => { removalError = text; })) removing = false; }}>Remove account</Button>
-    {:else}<Button size="sm" icon={PushPinIcon} disabled={store.actionBusy} onclick={() => store.pin(account.id)}>{account.pinned ? 'Unpin' : 'Pin'}</Button><Button size="sm" icon={TrashIcon} disabled={store.actionBusy} onclick={() => { removalError = ''; removing = true; }}>Remove…</Button>{/if}
-  </div>{/if}
+
   {/if}
 </div>
 
@@ -77,6 +72,5 @@
   .first { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-4); align-content: start; }
   dl { display: grid; gap: var(--ui-space-2); align-content: start; } dl div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--ui-space-2); font-size: var(--ui-font-size-sm); } dd { min-width: 0; overflow-wrap: break-word; }
   strong :global(.rename) { white-space: normal; } strong :global(.rename svg) { color: var(--ui-color-text-muted); } .also { display: inline-flex; gap: .25rem; margin-left: .375rem; vertical-align: -2px; } form { display: grid; gap: var(--ui-space-2); } form > span { display: flex; gap: var(--ui-space-2); } .do { display: block; margin-top: var(--ui-space-2); }
-  .foot { display: flex; align-items: center; gap: var(--ui-space-2); flex-wrap: wrap; } .foot p { flex: 1 1 14rem; font-size: var(--ui-font-size-sm); color: var(--ui-color-text-secondary); }
   @container (max-width: 760px) { .wide .body { grid-template-columns: 1fr; } }
 </style>

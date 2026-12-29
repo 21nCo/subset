@@ -257,7 +257,7 @@ export function liveAccounts(status: UsageStatus, history?: UsageHistory, now = 
     item.sameAs = original?.name;
     item.sameAsId = item.usage.sameAs = original?.id;
   }
-  return { accounts, visible, hiddenOnes: accounts.length - visible.length, leftOut, hidden: leftOut + status.accounts.length - accounts.length };
+  return { accounts, visible, hiddenOnes: accounts.length - visible.length, leftOut, newer: leftOut + status.accounts.length - accounts.length };
 }
 
 /** Entry point for an untrusted status, including a message from a host. */

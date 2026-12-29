@@ -7,8 +7,11 @@
   import { innerWidth } from 'svelte/reactivity/window';
   import type { Appearance } from '@subset.dev/ui';
   import TextLink from '@subset.dev/ui/components/TextLink.svelte'; import Tooltips from '@subset.dev/ui/components/Tooltips.svelte'; import Button from '@subset.dev/ui/components/Button.svelte'; import Dialog from '@subset.dev/ui/components/Dialog.svelte'; import Icon from '@subset.dev/ui/components/Icon.svelte'; import IconButton from '@subset.dev/ui/components/IconButton.svelte'; import ListButton from '@subset.dev/ui/components/ListButton.svelte';
-  import ShownMenu from './ShownMenu.svelte'; import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon'; import Compare from './Compare.svelte'; import Detail from './Detail.svelte'; import Empty from './Empty.svelte'; import Look from './Look.svelte'; import Mark from './Mark.svelte'; import NotShown from './NotShown.svelte'; import Glance from './Glance.svelte'; import ResetsDialog from './ResetsDialog.svelte'; import TrendDialog from './TrendDialog.svelte'; import { sorted } from './order.js'; import Filters from './Filters.svelte'; import Loading from './Loading.svelte'; import Notices from './Notices.svelte'; import GithubLogoIcon from 'phosphor-svelte/lib/GithubLogoIcon'; import { tick } from 'svelte'; import { prefersReducedMotion } from 'svelte/motion'; import ProviderCard from './ProviderCard.svelte'; import BrandMark from '../BrandMark.svelte'; import LimitRows from './LimitRows.svelte'; import RunningOut from './RunningOut.svelte'; import Settings from './Settings.svelte'; import SideMenu, { type Entry } from './SideMenu.svelte'; import SpendBar from './SpendBar.svelte'; import SpendPage from './SpendPage.svelte'; import AccountsPage from './AccountsPage.svelte'; import AddAccount from './AddAccount.svelte'; import Figures from './Figures.svelte'; import Status from './Status.svelte';
-  import { amount, balance, CATEGORIES, categoryName, hiddenText, dateIn, dollars, endsLater, eventsFor, exact, groupByProvider, headlines, limits, linkOf, SITES, pack, mainCredit, nameOf, outdated, provider, representatives, shown as asShown, stamp, STATE, totals, undated, usd, type Account, type Category, type Group, percentText } from './model.js'; import type { UsageStore } from './store.svelte.js';
+  import ShownMenu from './ShownMenu.svelte'; import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon'; import Compare from './Compare.svelte'; import AccountDialog from './AccountDialog.svelte'; import Empty from './Empty.svelte'; import Look from './Look.svelte'; import Mark from './Mark.svelte'; import NotShown from './NotShown.svelte'; import Glance from './Glance.svelte'; import ResetsDialog from './ResetsDialog.svelte'; import TrendDialog from './TrendDialog.svelte'; import { sorted } from './order.js'; import Filters from './Filters.svelte'; import Loading from './Loading.svelte'; import Notices from './Notices.svelte'; import GithubLogoIcon from 'phosphor-svelte/lib/GithubLogoIcon'; import { tick } from 'svelte'; import { prefersReducedMotion } from 'svelte/motion'; import ProviderCard from './ProviderCard.svelte'; import BrandMark from '../BrandMark.svelte'; import LimitRows from './LimitRows.svelte'; import RunningOut from './RunningOut.svelte'; import Settings from './Settings.svelte'; import SideMenu, { type Entry } from './SideMenu.svelte'; import SpendBar from './SpendBar.svelte'; import SpendPage from './SpendPage.svelte'; import AccountsPage from './AccountsPage.svelte'; import AddAccount from './AddAccount.svelte'; import Figures from './Figures.svelte'; import Status from './Status.svelte';
+  import { amount, balance, CATEGORIES, categoryName, dateIn, dollars, endsLater, eventsFor, exact, groupByProvider, headlines, limits, linkOf, SITES, pack, mainCredit, nameOf, outdated, provider, representatives, shown as asShown, stamp, STATE, totals, undated, usd, type Account, type Category, type Group, percentText } from './model.js'; import type { UsageStore } from './store.svelte.js';
+  import AllHidden from './AllHidden.svelte';
+  import Uncounted from './Uncounted.svelte';
+  import { focusPageHeading } from './focus.js';
   let { store, appearance = $bindable(), agent = false }: { store: UsageStore; appearance: Appearance; agent?: boolean } = $props();
   provideBars({ get style() { return store.bars; } }); $effect(() => store.remember());
   const KIND = { coding: TerminalWindowIcon, sandbox: CubeIcon, hosting: CloudIcon, ai: CpuIcon, saas: SquaresFourIcon };
@@ -20,12 +23,33 @@
   $effect(() => { if (!store.first && !store.busy) painted = true; });
   const width = $derived(innerWidth.current ?? 1440); const phone = $derived(!agent && width < 640); const compact = $derived(agent || phone); const rail = $derived(folded ?? width < 1100);
   const groups = $derived(groupByProvider(store.visible)); const group = $derived(groups.find((item) => item.provider.id !== 'unknown' && item.provider.id === open) ?? null);
-  const byPlace = (account: Account) => !kind || provider(account.provider).category === place; const passes = (account: Account) => !only || (only === 'pinned' ? !!account.pinned : account.provider === only);
+  const category = $derived(CATEGORIES.find((item) => item.id === place));
+  const byPlace = (account: Account) => !category || provider(account.provider).category === place; const passes = (account: Account) => !only || (only === 'pinned' ? !!account.pinned : account.provider === only);
   /** What the page is about right now: its kind of provider and the chosen filter, in the chosen order. The summary follows it too. */
   const scope = $derived(sorted(representatives(store.visible.filter((account) => byPlace(account) && passes(account))), store.order, store.history, store.now)); const sum = $derived(totals(scope)); const all = $derived(totals(store.visible));
   const grouped = (accounts: Account[]) => accounts.reduce<Group[]>((list, account) => { const at = list.find((item) => item.provider.id === account.provider); if (at) at.accounts.push(account); else list.push({ provider: provider(account.provider), accounts: [account] }); return list; }, []);
   const few = $derived(compact ? 3 : 5); const next = $derived(eventsFor(scope, 28).filter((event) => event.kind !== 'quota')); const near = $derived(limits(scope, store.percent).filter((row) => row.used >= 70));
   const byCategory = $derived(CATEGORIES.map((item) => ({ ...item, groups: groups.filter((entry) => entry.provider.category === item.id), spend: all.categories.find((entry) => entry.id === item.id)!.spend })).filter((item) => item.groups.length)); const kind = $derived(byCategory.find((item) => item.id === place) ?? null);
+  const hiddenHere = $derived(store.hiddenOnes.filter((account) => open ? account.provider === open : byPlace(account) && passes(account)));
+  const gone = $derived.by(() => {
+    if (place === 'accounts' || !store.hiddenOnes.length) return null;
+    if ((open && !group || category && !kind && !open) && hiddenHere.length) {
+      return { name: open ? provider(open).name : category!.name, all: false, accounts: hiddenHere };
+    }
+    if (store.visible.length) return null;
+    return { name: agent ? 'Usage' : TOP.find((entry) => entry.id === place)?.name ?? 'Home', all: true, accounts: store.hiddenOnes };
+  });
+  async function openAccounts() {
+    to('accounts');
+    await tick();
+    focusPageHeading();
+  }
+  async function showAgain(accounts: Account[]) {
+    if (await store.show(accounts.map((account) => account.id))) {
+      await tick();
+      focusPageHeading();
+    }
+  }
   const sections = $derived([{ items: TOP }, { label: 'What you pay for', items: byCategory.map((item) => ({ id: item.id, name: item.name, icon: KIND[item.id] })) }]);
   const to = (id: string) => { menu = false; if (id === 'settings') { settings = true; return; } open = null; look = false; only = null; place = id as Place; store.page = 'usage'; scrollTo({ top: 0 }); };
   const address = $derived(agent ? null : addressOf({ place, open, add: store.page === 'add', addKind: store.addKind, addProvider: store.addProvider })); let written = false;
@@ -54,7 +78,7 @@
   /** Goes to an account's card and lights it up for a moment. The agent view has no such page, so it opens the account. */
   const jump = async (account: Account) => { if (agent) return store.open(account.id); const at = provider(account.provider).category; if (place !== at || open || (only && !passes(account))) to(at); await tick(); store.flash = account.id; document.getElementById(`account-${account.id}`)?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion.current ? 'auto' : 'smooth' }); setTimeout(() => { if (store.flash === account.id) store.flash = null; }, 1600); };
   const dialogAccount = (id: string | null) => place === 'accounts' && !agent ? store.find(id) : store.visible.find((account) => account.id === id);
-  const detail = $derived(dialogAccount(store.detailId));
+  const detail = $derived(agent ? dialogAccount(store.detailId) : store.detail);
   const resets = $derived(dialogAccount(store.resetsId));
   const trend = $derived(dialogAccount(store.trendId));
   const tiles = $derived(agent || (place === 'home' && !only)); const cols = $derived(Math.max(1, Math.floor((room + 12) / (tiles ? 260 : 312)))); /** A provider with many accounts takes the whole row, so they sit side by side instead of in a tall stack. */ const span = (item: Group) => { const count = item.accounts.length;  return count > (tiles ? 4 : 3) ? cols : Math.min(cols, count, tiles ? 2 : 3); };
@@ -63,10 +87,12 @@
 {#snippet arrow(from: string, go: () => void)}<IconButton icon={ArrowLeftIcon} label={`Back to ${from}`} variant="ghost" class="back" onclick={go} />{/snippet}
 {#snippet name(account: Account, more = '')}{#if account.state !== 'newer'}<Mark id={account.provider} size={16} />{/if}<span class="t">{account.state === 'newer' ? '' : provider(account.provider).name} <em>{nameOf(account)}{more}</em></span>{/snippet}
 {#snippet more(text: string, id: string)}{#if !agent}<TextLink variant="quiet" icon={CaretRightIcon} class="more" onclick={() => to(id)}>{text}</TextLink>{/if}{/snippet}
+{#snippet left(count = hiddenHere.length)}{#if count}<Uncounted {count} go={agent ? undefined : openAccounts} />{/if}{/snippet}
 {#snippet fresh()}{#if synced !== null}<span class="sync" data-ui-tip={exact(synced)}>{store.busy ? 'Refreshing…' : `Refreshed ${stamp(synced)}`}</span>{#if !phone}<IconButton icon={ArrowClockwiseIcon} label="Refresh" disabled={store.busy} aria-keyshortcuts="r" variant="ghost" onclick={() => void store.refresh()} />{/if}{/if}{/snippet}
 {#snippet list()}{#each byCategory as item (item.id)}<section class="list"><h2>{item.name}</h2><ul>{#each item.groups as entry (entry.provider.id)}{#if entry.provider.id === 'unknown'}{#each entry.accounts as account (account.id)}<li><ListButton onclick={() => store.open(account.id)}><span class="t">{nameOf(account)}</span><Status {account} /></ListButton></li>{/each}{:else}{@const look = check(entry)}<li><ListButton onclick={() => toProvider(entry.provider.id)}><Mark id={entry.provider.id} size={28} tile /><span class="t">{entry.provider.name}<small>{entry.accounts.map(nameOf).join(', ')}</small></span><span class="say"><span>{figure(entry)}</span>{#if look}<span class={`t-${look.tone} hot`}>{look.text}</span>{/if}</span><Icon icon={CaretRightIcon} size={14} /></ListButton></li>{/if}{/each}</ul></section>{/each}{/snippet}
 
 <svelte:window onkeydown={onkey} onpopstate={follow} />
+<div class="density" data-ui-density={store.density}>
 <div class="home" class:agent>
   {#if !agent && !phone}<div class="side"><div class="pin"><SideMenu {sections} foot={store.readonly ? FOOT.slice(0, 1) : FOOT} {here} go={to} {rail} fold={() => { folded = !rail; }} /></div></div>{/if}
   <main>
@@ -74,13 +100,25 @@
     <Notices {store} {agent} />
     {#if store.page === 'add' && !agent && !store.readonly}{@const from = store.addKind ? categoryName(store.addKind) : 'Accounts'}{@const go = () => to(store.addKind ?? 'accounts')}<header>{@render arrow(from, go)}<div><h1>Add an account</h1></div></header>{#key store.addProvider}<AddAccount {store} done={(id) => toProvider(id)} />{/key}
     {:else if store.first || (store.busy && !painted && !agent)}<header><h1>{agent ? 'Usage' : 'Home'}</h1></header><Loading />
-    {:else if !store.accounts.length && !store.leftOut && !store.error}<Empty {store} {agent} />
-    {:else if !store.accounts.length}<header><h1>{agent ? 'Usage' : 'Home'}</h1>{@render fresh()}</header>
-    {:else if group}{@const from = agent ? 'Home' : categoryName(group.provider.category)}{@const go = () => to(agent ? 'home' : group.provider.category)}<header>{@render arrow(from, go)}<Mark id={group.provider.id} size={40} tile /><div><h1>{group.provider.name}{#if check(group)}{@const state = check(group)!}<span class={`pill t-${state.tone}`}>{state.text}</span>{/if}</h1>{#if linkOf(group)}{@const link = linkOf(group)!}<p class="lead"><TextLink href={link.href} icon={ArrowSquareOutIcon} data-ui-tip={link.tip}>{link.text}</TextLink></p>{/if}</div>{@render fresh()}{#if !agent && !store.readonly}<ShownMenu {group} {store} size="md" />{/if}{#if !agent && !store.readonly}<Button icon={PlusIcon} onclick={() => store.add(group.provider.id)}>Add another</Button>{/if}</header>
+    {:else if gone}
+      {@const hiddenAccounts = gone.accounts}
+      <header>
+        {#if open}
+          {@const kindOf = provider(open).category}
+          {@render arrow(agent ? 'Home' : categoryName(kindOf), () => to(agent ? 'home' : kindOf))}
+          <Mark id={open} size={40} tile />
+        {/if}
+        <div><h1>{gone.name}</h1></div>
+      </header>
+      <AllHidden all={gone.all} name={gone.name} count={gone.accounts.length} agent={agent || store.readonly}
+        show={() => showAgain(hiddenAccounts)} go={openAccounts} />
+    {:else if !store.managedAccounts.length && !store.leftOut && !store.error}<Empty {store} {agent} />
+    {:else if !store.managedAccounts.length}<header><h1>{agent ? 'Usage' : 'Home'}</h1>{@render fresh()}</header>
+    {:else if group}{@const from = agent ? 'Home' : categoryName(group.provider.category)}{@const go = () => to(agent ? 'home' : group.provider.category)}<header>{@render arrow(from, go)}<Mark id={group.provider.id} size={40} tile /><div><h1>{group.provider.name}{#if check(group)}{@const state = check(group)!}<span class={`pill t-${state.tone}`}>{state.text}</span>{/if}</h1>{#if linkOf(group)}{@const link = linkOf(group)!}<p class="lead"><TextLink href={link.href} icon={ArrowSquareOutIcon} data-ui-tip={link.tip}>{link.text}</TextLink></p>{/if}{@render left()}</div>{@render fresh()}{#if !agent && !store.readonly}<ShownMenu {group} {store} size="md" />{/if}{#if !agent && !store.readonly}<Button icon={PlusIcon} onclick={() => store.add(group.provider.id)}>Add another</Button>{/if}</header>
       <Figures label={`${group.provider.name} at a glance`} items={headlines(group, store.lookOf(group.provider.category).percent)} /><Compare {group} {store} tip={false} />
-    {:else if place === 'runs-out'}<header><h1>Running out</h1>{@render fresh()}</header><RunningOut {store} />
-    {:else if place === 'spend'}<header><h1>Spend</h1>{@render fresh()}</header><SpendPage {store} />
-    {:else if kind}{@const count = kind.groups.reduce((total, entry) => total + entry.accounts.length, 0)}<header><div><h1>{kind.name}</h1><p class="lead">{kind.spend ? `${usd(kind.spend)} spent this period. ` : ''}{kind.groups.length} {kind.groups.length === 1 ? 'provider' : 'providers'}, {count} {count === 1 ? 'account' : 'accounts'}.</p></div>{@render fresh()}{#if !agent && !store.readonly}<Button variant="primary" icon={PlusIcon} onclick={() => { store.add(null, kind.id); scrollTo({ top: 0 }); }}>Add account</Button>{/if}</header>
+    {:else if place === 'runs-out'}<header><div><h1>Running out</h1>{@render left()}</div>{@render fresh()}</header><RunningOut {store} />
+    {:else if place === 'spend'}<header><div><h1>Spend</h1>{@render left()}</div>{@render fresh()}</header><SpendPage {store} />
+    {:else if kind}{@const count = kind.groups.reduce((total, entry) => total + entry.accounts.length, 0)}<header><div><h1>{kind.name}</h1><p class="lead">{kind.spend ? `${usd(kind.spend)} spent this period. ` : ''}{kind.groups.length} {kind.groups.length === 1 ? 'provider' : 'providers'}, {count} {count === 1 ? 'account' : 'accounts'}.</p>{@render left()}</div>{@render fresh()}{#if !agent && !store.readonly}<Button variant="primary" icon={PlusIcon} onclick={() => { store.add(null, kind.id); scrollTo({ top: 0 }); }}>Add account</Button>{/if}</header>
       <Filters groups={kind.groups} {store} kind={kind.id} bind:only />
       <div class="grid" bind:clientWidth={room} style={`--cols:${cols}`}>{#each pack(shown, cols, span) as entry (entry.provider.id)}<div class="cell" style={`grid-column:span ${span(entry)}`}><ProviderCard group={entry} {store} {agent} go={toProvider} /></div>{/each}</div>
     {:else if place === 'accounts'}<header><div><h1>Accounts</h1><p class="lead">Subset reads each account through a sign-in, a variable’s name or a cloud CLI profile. It never saves keys.</p></div>{#if !agent && !store.readonly}<Button variant="primary" icon={PlusIcon} onclick={() => store.add()}>Add account</Button>{/if}</header>
@@ -88,7 +126,7 @@
     {:else}<header><h1>{agent ? 'Usage' : 'Home'}</h1>{@render fresh()}{#if !agent && !store.readonly}<Button variant="primary" icon={PlusIcon} onclick={() => store.add()}>Add account</Button>{/if}</header>
       <Filters {groups} {store} bind:only />
       <div class="top"><div>
-        <section class="card spend"><header><h2>Spend this period</h2>{@render more('Spend', 'spend')}</header><p class="big">{sum.readers ? usd(sum.spend) : 'Not reported'}</p>{#if store.hiddenOnes}<p class="fine">{hiddenText(store.hiddenOnes)}</p>{/if}<SpendBar totals={sum} /><p class="fine">{sum.readers === 1 ? '1 account' : `${sum.readers} accounts, each in its own billing period`}. Not included: {sum.left}.</p></section>
+        <section class="card spend"><header><h2>Spend this period</h2>{@render more('Spend', 'spend')}</header><p class="big">{sum.readers ? usd(sum.spend) : 'Not reported'}</p><SpendBar totals={sum} /><p class="fine">{sum.readers === 1 ? '1 account' : `${sum.readers} accounts, each in its own billing period`}. Not included: {sum.left}.</p>{@render left()}</section>
         <section class="card"><header><h2>Needs a look{#if sum.attention.length}<span class="count">{sum.attention.length}</span>{/if}</h2>{@render more('Accounts', 'accounts')}</header><ul>{#each sum.attention.slice(0, looks ? 50 : few) as account (account.id)}<li><ListButton onclick={() => store.open(account.id)}>{@render name(account)}<Status {account} times={false} /></ListButton></li>{:else}<li class="fine">Every account was read.</li>{/each}</ul>{#if sum.attention.length > few}<Button size="sm" variant="ghost" onclick={() => { if (agent) looks = !looks; else { to('accounts'); look = true; } }}>{looks ? 'Show fewer' : `Show all ${sum.attention.length}`}</Button>{/if}</section>
       </div><div>
         <section class="card"><header><h2>Next four weeks</h2>{@render more('Running out', 'runs-out')}</header><ul class="dated">{#each next.slice(0, few) as event (event.key)}<li><ListButton onclick={() => store.open(event.account.id)}><span class={`when t-${event.tone}`} class:hot={event.days <= 10}>{event.kind === 'owed' ? 'Now' : event.estimate ? event.text : dateIn(event.days)}</span>{@render name(event.account)}<span class="fine kind">{event.kind === 'owed' ? 'Below zero' : event.estimate ? 'Estimate' : event.text.replace(/ \w+ \d+$/, '')}</span><b>{event.estimate ? usd(dollars(event.account)!) : balance(event.credit!)}</b></ListButton></li>{:else}<li class="fine">No credits run out in the next four weeks.</li>{/each}</ul>{#if rest}<p class="fine">{rest === 1 ? '1 more balance ends later or has no known end' : `${rest} more balances end later or have no known end`}.</p>{/if}</section>
@@ -100,7 +138,7 @@
       {:else}{#each shownKinds as item (item.id)}<section class="cat"><header><h2>{#if agent}{item.name}{:else}<TextLink variant="quiet" icon={CaretRightIcon} iconSize={14} onclick={() => to(item.id)}>{item.name}</TextLink>{/if}</h2>{#if item.spend}<span class="fine">{usd(item.spend)} this period</span>{/if}</header><div class="grid" bind:clientWidth={room} style={`--cols:${cols}`}>{#each pack(item.groups, cols, span) as entry (entry.provider.id)}<div class="cell" style={`grid-column:span ${span(entry)}`}><ProviderCard group={entry} {store} {agent} brief go={toProvider} /></div>{/each}</div></section>{/each}{/if}
     {/if}
     {#if store.page !== 'add'}<NotShown count={store.leftOut} />{/if}
-    {#if store.visible.length && store.page !== 'add' && place !== 'accounts'}<p class="fine note">Usage, limits, balances and reset times are reported by each provider, or worked out by Subset where the account’s window says so; left is 100% minus used. Pace, run-out times, days left, window start and the dollar value of credits are estimates.</p>{/if}
+    {#if store.visible.length && !gone && store.page !== 'add' && place !== 'accounts'}<p class="fine note">Usage, limits, balances and reset times are reported by each provider, or worked out by Subset where the account’s window says so; left is 100% minus used. Pace, run-out times, days left, window start and the dollar value of credits are estimates.</p>{/if}
     {#if !agent && !store.first}<footer class="site"><span>Built at <a href={SITES.maker} target="_blank" rel="noopener noreferrer">21n.co</a></span><i aria-hidden="true">·</i><span data-ui-tip="Not live yet">usage.subset.dev</span><i aria-hidden="true">·</i><a href={SITES.code} target="_blank" rel="noopener noreferrer"><Icon icon={GithubLogoIcon} size={15} weight="fill" />Star on GitHub</a></footer>{/if}
   </main>
 </div>
@@ -109,10 +147,12 @@
 {#if !agent && !store.readonly && sheet}<div class="beside"><Dialog title="Appearance" placement="end" width="23rem" open onclose={() => { sheet = false; }}><Look {store} bind:appearance /></Dialog></div>{/if}
 {#if trend && trend.state !== 'newer'}<TrendDialog account={trend} {store} />{/if}
 {#if resets && resets.state !== 'newer'}<ResetsDialog account={resets} {store} readonly={agent || store.readonly} />{/if}
-{#if detail}<Dialog title="Account" width="34rem" open onclose={() => { store.detailId = null; }}>{#key detail.id}<Detail account={detail} {store} readonly={agent || store.readonly} />{/key}</Dialog>{/if}
+{#if detail}{#key detail.id}<AccountDialog account={detail} {store} {agent} {phone} />{/key}{/if}
 <Tooltips />
+</div>
 
 <style>
+  .density { display: contents; }
   .home { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100dvh; } .home.agent { display: block; min-height: 0; } .side { border-right: 1px solid var(--ui-color-border-default); background: var(--ui-color-surface-raised); } .pin { position: sticky; top: 0; height: 100dvh; } .mobile { display: flex; align-items: center; gap: var(--ui-space-2); margin: 0 calc(var(--ui-space-2) * -1); }
   main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-5); align-content: start; box-sizing: border-box; width: 100%; max-width: 80rem; margin: 0 auto; padding: var(--ui-space-6) var(--ui-space-8) var(--ui-space-8); min-width: 0; } .agent main { padding: 0; } main > :global(*) { min-width: 0; }
   /* The app stays clear and changes behind the sheet. */ .beside :global(dialog)::backdrop { background: transparent; }
@@ -130,5 +170,6 @@
   .top > :global(.glance) { gap: var(--ui-space-4); } .note { max-width: 60rem; text-wrap: pretty; } .site { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--ui-space-2); padding-top: var(--ui-space-4); border-top: 1px solid var(--ui-color-border-subtle); font-size: var(--ui-font-size-sm); color: var(--ui-color-text-muted); } .site a { display: inline-flex; align-items: center; gap: .25rem; color: var(--ui-color-text-secondary); text-decoration: none; border-radius: 2px; } .site a:hover { color: var(--ui-color-text-primary); text-decoration: underline; text-underline-offset: 3px; } .site i { font-style: normal; }
   @container (min-width: 1280px) { .top .kind { display: none; } } @container (max-width: 1279px) { .top { grid-template-columns: repeat(2, minmax(0, 1fr)); } .top > :global(.glance) { grid-column: 1 / -1; } }
   @container (max-width: 1100px) { main { padding-inline: var(--ui-space-6); } } @container (max-width: 980px) { .top { grid-template-columns: minmax(0, 1fr); } }
-  @container (max-width: 640px) { .home { display: block; } main { padding: var(--ui-space-2) var(--ui-space-4) var(--ui-space-6); } .mobile { position: sticky; top: 0; z-index: 8; background: var(--ui-color-surface-canvas); } .mobile b { flex: 1; } .home:not(.agent) main > header { position: static; margin: 0; padding: 0; } main > header { flex-wrap: wrap; } main > header > div:has(.lead) { display: contents; } main > header h1 { flex: 1; } main > header .lead { order: 8; flex: 1 0 100%; margin-top: calc(var(--ui-space-2) * -1); font-size: var(--ui-font-size-sm); } .card { padding: var(--ui-space-4); } .agent main { padding: 0; } .list li > :global(button) { flex-wrap: wrap; } .say { flex: 0 1 auto; display: grid; grid-template-columns: auto; gap: 0; justify-items: end; } .kind:not(.estimate) { display: none; } .card li b { min-width: 0; } main > header .sync { order: 9; flex-basis: 100%; } }
+  @container (max-width: 640px) { .home { display: block; } main { padding: var(--ui-space-2) var(--ui-space-4) var(--ui-space-6); } .mobile { position: sticky; top: 0; z-index: 8; background: var(--ui-color-surface-canvas); } .mobile b { flex: 1; } .home:not(.agent) main > header { position: static; margin: 0; padding: 0; } main > header { flex-wrap: wrap; } main > header > div:has(.lead, :global(.uncounted)) { display: contents; } main > header h1 { flex: 1; } main > header :is(.lead, :global(.uncounted)) { order: 8; flex: 1 0 100%; margin-top: calc(var(--ui-space-2) * -1); font-size: var(--ui-font-size-sm); } .card { padding: var(--ui-space-4); } .agent main { padding: 0; } .list li > :global(button) { flex-wrap: wrap; } .say { flex: 0 1 auto; display: grid; grid-template-columns: auto; gap: 0; justify-items: end; } .kind:not(.estimate) { display: none; } .card li b { min-width: 0; } main > header .sync { order: 9; flex-basis: 100%; } }
+  @container (max-width: 460px) { main > header:has(> :global(.back)) > :global(.ui-button) { order: 8; } }
 </style>

@@ -62,8 +62,8 @@ test('overlapping answers, older observations and a failed refresh keep the last
   await fast;
   first.resolve({ ...snapshot, status: { ...snapshot.status, accounts: [] } });
   await slow;
-  assert.equal(store.hidden, 2);
-  assert.equal(store.hiddenOnes, 1);
+  assert.equal(store.newer, 2);
+  assert.deepEqual(store.hiddenOnes.map(({ id }) => id), ['hidden']);
   assert.equal(store.first || store.busy, false);
   const previous = store.find('router').spend.amount;
   store.receive({ ...snapshot, status: { ...snapshot.status, generatedAt: new Date(previewTime - 1).toISOString(), accounts: [] } });
@@ -121,6 +121,48 @@ test('malformed choices and storage denial use defaults and keep the view usable
   assert.deepEqual([store.bars, store.appearance.mode, store.autoRefresh], ['segments', 'system', '5']);
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('disabled'); } });
   assert.doesNotThrow(() => make().remember());
+});
+
+test('hide and show save only visibility, keep a pin and offer Undo for ten seconds', async (t) => {
+  storage(t, { look: '{"density":"compact"}' });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = [];
+  let saves = true;
+  const store = make({ patch: async (...args) => {
+    calls.push(args);
+    if (!saves) throw new Error('Test write failed');
+  } });
+  delete store.say;
+  await store.refresh();
+  assert.equal(store.density, 'compact');
+  store.remember();
+  assert.equal(make().density, 'compact');
+  assert.equal(new UsageStore({ status: async () => {} }).density, 'comfortable');
+  const originalSpend = store.visible.find(({ id }) => id === 'router').spend.amount;
+  const reading = pending();
+  store.client.status = () => reading.promise;
+  const refresh = store.refresh();
+  assert.equal(await store.hide('router'), true);
+  reading.resolve(snapshot);
+  await refresh;
+  assert.ok(!store.visible.some(({ id }) => id === 'router'));
+  assert.ok(store.find('router').pinned);
+  const copy = store.visible.find(({ id }) => id === 'copy');
+  assert.equal(copy.sameAsId, undefined);
+  assert.equal(copy.spend.amount, originalSpend);
+  t.mock.timers.tick(9999);
+  assert.equal(store.undoId, 'router');
+  t.mock.timers.tick(1);
+  assert.equal(store.undoId, null);
+  assert.equal(store.toast, '');
+  saves = false;
+  assert.equal(await store.show(['router']), false);
+  assert.match(store.toast, /Could not show/);
+  assert.ok(store.find('router').hidden);
+  saves = true;
+  assert.equal(await store.show(['router']), true);
+  assert.ok(store.visible.some(({ id, pinned }) => id === 'router' && pinned));
+  assert.deepEqual(calls, [['router', { hidden: true }], ['router', { hidden: false }], ['router', { hidden: false }]]);
 });
 
 test('clearing both histories wins over in-flight reads and the clock advances freshness without a new request', async (t) => {

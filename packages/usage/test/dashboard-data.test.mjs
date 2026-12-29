@@ -26,8 +26,8 @@ test('fixture uses both wire histories, catalog fields, and a tolerant frame for
   assert.ok(isUsageHistory(data.history));
   assert.ok(isMeasureHistory(data.measures));
   assert.equal(read({}), null);
-  assert.equal(m.omittedText(result.hidden), '2 accounts are not shown');
-  assert.equal(m.omittedText(read(dashboardAccounts().status).hidden), '');
+  assert.equal(m.omittedText(result.newer), '2 accounts are not shown');
+  assert.equal(m.omittedText(read(dashboardAccounts().status).newer), '');
   assert.equal(m.hiddenText(result.hiddenOnes), '1 hidden account not counted');
   assert.equal(find('hidden').pinned, true);
   assert.ok(!m.groupByProvider(result.accounts).flatMap((g) => g.accounts).includes(find('hidden')));
