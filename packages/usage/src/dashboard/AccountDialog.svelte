@@ -85,7 +85,7 @@
     {/if}
     {#if error}<p class="t-bad error" role="alert">{error}</p>{/if}
     {#if account.hidden}<p class="away">Hidden everywhere but on the Accounts page, and not counted in totals. Subset still reads it.</p>{/if}
-    <Detail {account} {store} readonly={agent || store.readonly} />
+    <Detail {account} {store} readonly={agent || store.readonly} onCollectorChange={() => { error = ''; }} />
   </div>
 </Dialog>
 

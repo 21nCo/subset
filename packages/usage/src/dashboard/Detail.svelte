@@ -6,7 +6,7 @@
   import Mark from './Mark.svelte'; import Measures from './Measures.svelte'; import Problem from './Problem.svelte'; import Status from './Status.svelte'; import Text from './Text.svelte'; import TrendBlock from './TrendBlock.svelte'; import { cardTrend, moneyTrends, trendLater } from './trend.js';
   import { bankedText, collectorHint, dayStamp, upper, stale, statusLineJson, wrapperScript, exact, readAt, nameOf, provider, sourceText, unavailableText, type Account } from './model.js';
   import type { UsageStore } from './store.svelte.js';
-  let { account, store, wide = false, head = true, readonly = false }: { account: Account; store: UsageStore; wide?: boolean; head?: boolean; readonly?: boolean } = $props();
+  let { account, store, wide = false, head = true, readonly = false, onCollectorChange }: { account: Account; store: UsageStore; wide?: boolean; head?: boolean; readonly?: boolean; onCollectorChange?: () => void } = $props();
   const look = $derived(store.lookOf(provider(account.provider).category)); provideBars({ get style() { return look.bars; } });
   let naming = $state(false); let name = $state(''); let busy = $state(false);
   const profile = $derived(account.profile);
@@ -19,7 +19,7 @@
     renameError = '';
     if (!locked && await store.rename(account.id, name, (text) => { renameError = text; })) naming = false;
   }
-  const install = async () => { busy = true; await store.install(account.id); busy = false; };
+  const install = async () => { busy = true; if (await store.install(account.id)) onCollectorChange?.(); busy = false; };
   const trend = $derived(look.trends ? cardTrend(account, provider(account.provider).category === 'coding', look.percent, store.tabs[account.provider]) ?? moneyTrends(account)[0] : null);
 </script>
 

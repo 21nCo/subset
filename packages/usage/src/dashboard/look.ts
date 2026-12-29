@@ -55,12 +55,12 @@ export function recall(agent: boolean): Look & { appearance: Appearance } {
   }
   const appearance = agent ? { ...DEFAULT_APPEARANCE } : parseAppearance(read('appearance') ??
     JSON.stringify({ mode: modeOrDefault(read('theme')) }));
-  if (text === null) write(agent ? 'mcp.look' : 'look', JSON.stringify(look));
+  if (text === null) write(agent ? 'mcp.look' : 'look', JSON.stringify(agent ? { ...look, density: undefined } : look));
   if (!agent && read('appearance') === null) write('appearance', serializeAppearance(appearance));
   return { ...look, appearance };
 }
 
 export function remember(agent: boolean, look: Look, appearance: Appearance) {
   if (!agent) write('appearance', serializeAppearance(appearance));
-  write(agent ? 'mcp.look' : 'look', JSON.stringify(look));
+  write(agent ? 'mcp.look' : 'look', JSON.stringify(agent ? { ...look, density: undefined } : look));
 }
