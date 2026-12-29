@@ -130,7 +130,7 @@ export function createReader({ now = Date.now, env = process.env, fetch, lookup 
     const late = () => unavailable(profile, 'timeout');
     // Once the switch was off, this read never uses the sign-in again.
     let off = false;
-    const switchedOff = async () => off ||= !!context.localCredentials && !!context.canReadLocal && !await context.canReadLocal(profile);
+    const switchedOff = async () => { if (context.localCredentials && context.canReadLocal && !await context.canReadLocal(profile)) off = true; return off; };
     const requireLocal = async () => { if (await switchedOff()) throw new Error('Local sign-ins are off.'); };
     const result = await schedule(async (hold) => {
       const cached = (own, interval, run, options) => {
