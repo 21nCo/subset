@@ -173,7 +173,7 @@ export function recordMeasureHistory(history: MeasureHistory, status: UsageStatu
       const reportsDays = !!providerZone || rows.length > 0 || spend.days[0]?.basis === 'reported';
       if (reportsDays) {
         spend.days = spend.days.filter((day) => day.basis === 'reported');
-        for (const row of rows) {
+        for (const row of point && (!spend.last || ms >= Date.parse(spend.last.at)) ? rows : []) {
           if (row.timeZone !== zone || !recent(row)) continue;
           const { date, amount, fromDate } = row;
           spend.days = replaceDay(spend.days, { date, amount, ...(fromDate ? { fromDate } : {}), basis: 'reported' });

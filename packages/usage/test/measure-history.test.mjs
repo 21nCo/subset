@@ -153,3 +153,18 @@ test('rejects broken, newer and oversized history before the host writes', () =>
   assert.equal(isMeasureHistory({ ...h, series: many(51, {}) }), false);
   assert.equal(isMeasureHistory({ ...h, series: { a: many(101, bill) } }), false);
 });
+
+test('late reported spend does not overwrite a day from a newer observation', async () => {
+  const { createUsageStatus } = await import('../dist/index.js');
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  const spend = { type: 'spend', id: 'spend', label: 'Spend', basis: 'provider-reported', unit: 'USD', amount: 12,
+    periodStart: '2026-12-01', periodEnd: '2026-12-05' };
+  const status = (at) => createUsageStatus([{ id: 'router', label: '', provider: 'openrouter',
+    source: 'API', state: 'ok', observedAt: new Date(at).toISOString(), plan: null, errors: [], windows: [],
+    resetCredits: null, measures: [spend] }], new Date(now));
+  const reported = (amount) => ({ router: [{ measureId: spend.id, date: '2026-12-04', amount, currency: 'USD',
+    timeZone: 'UTC', basis: 'reported' }] });
+  const history = recordMeasureHistory(emptyMeasureHistory(), status(now), { now, spendDays: reported(12) });
+  const late = recordMeasureHistory(history, status(now - 60_000), { now, spendDays: reported(4) });
+  assert.equal(late.series.router.spend.days[0].amount, 12);
+});
