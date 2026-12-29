@@ -308,3 +308,12 @@ test('Depot response text and transport exceptions cannot leak the token into re
   assert.doesNotMatch(usageText(status, new Date(now)), /test-api-token/);
   assert.deepEqual(logs, []);
 });
+
+test('a failed_precondition on optional spend leaves the other Depot figures current', async () => {
+  const { reader } = host({ spend: () => reply({ code: 'failed_precondition' }, 400) });
+  const account = await reader.read(accountFor());
+  assert.equal(account.state, 'ok');
+  assert.equal(account.nextReadAt, null);
+  assert.deepEqual(account.errors, []);
+  assert.deepEqual(account.missing, [{ measure: 'spend', reason: 'plan_required' }]);
+});

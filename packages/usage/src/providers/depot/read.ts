@@ -38,7 +38,7 @@ function missing(callId: CallId, reason: MissingMeasure['reason'], extra?: Pick<
 
 function failed(callId: CallId, kind: ErrorKind, retryAfterMs: number | null): ReadPart {
   if (kind === 'no_permission' && callId !== 'credit') return missing(callId, kind, { optional: true });
-  if (kind === 'plan_required' && callId === 'contract') return missing(callId, kind);
+  if (kind === 'plan_required' && callId !== 'credit') return missing(callId, kind);
   const message = kind === 'key_rejected' ? 'Depot refused this token.'
     : kind === 'no_permission' ? 'This token may not read Depot credit.'
     : kind === 'rate_limited' ? 'Depot asked Subset to wait.'
