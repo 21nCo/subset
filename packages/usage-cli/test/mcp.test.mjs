@@ -947,6 +947,23 @@ test('usage_history filters daily series by account and calendar day and omits e
   assert.equal(history.series.one.activity.days.length, 4);
 });
 
+test('usage_history returns net-credit daily spend alongside another account', async (t) => {
+  const total = { at: '2026-10-28T09:00:00Z', date: '2026-10-28', amount: null, periodStart: null };
+  const corrected = { type: 'spend', unit: 'USD', timeZone: 'America/Los_Angeles',
+    base: { ...total, at: '2026-10-27T09:00:00Z', date: '2026-10-27' }, last: total,
+    days: [{ date: '2026-10-27', basis: 'reported', amount: 3 }] };
+  const normal = { ...corrected, base: null, last: { ...total, amount: 8 },
+    days: [{ date: '2026-10-27', basis: 'reported', amount: 8 }] };
+  const series = { vercel: { spend: corrected }, other: { spend: normal } };
+  const { call, mcp } = await session(t, { readMeasures: async () => ({ schemaVersion: 1, series }) });
+  await mcp.listTools();
+  const result = await call('usage_history');
+  assert.equal(result.isError, undefined, JSON.stringify(result));
+  assert.deepEqual(result.structuredContent.measures, series);
+  assert.match(result.content[0].text, /^vercel spend spend .*2026-10-27 3 \(reported\)\. No spend figure is available for this period\.$/m);
+  assert.match(result.content[0].text, /^other spend spend .*2026-10-27 8 \(reported\)$/m);
+});
+
 test('MCP lists both sets of providers and leaves hidden accounts out of the text', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'subset-usage-mcp-marks-'));
   t.after(() => rm(root, { recursive: true, force: true }));

@@ -45,7 +45,7 @@ const nullable = (schema) => ({ anyOf: [schema, { type: 'null' }] });
 const date = { type: 'string', format: 'date' };
 const time = { type: 'string' };
 const amount = { type: 'number' };
-const reading = nullable(requiredObject({ at: time, date, amount, periodStart: nullable(time) }));
+const reading = nullable(requiredObject({ at: time, date, amount: nullable(amount), periodStart: nullable(time) }));
 const daysOf = (items) => ({ type: 'array', minItems: 1, items });
 const measureSeries = {
   anyOf: [
@@ -157,7 +157,8 @@ function historyText(series, measures, hours, accountId) {
       const when = at ?? (fromDate ? `${fromDate} to ${date}` : date);
       return `${when} ${amount ?? 'unknown'}${basis ? ' (' + basis + ')' : ''}`;
     });
-    return `${id} ${key} ${entry.type} (${entry.unit}${entry.timeZone ? ', ' + entry.timeZone : ''}): ${points.join(', ')}`;
+    const total = entry.last?.amount === null ? ' No spend figure is available for this period.' : '';
+    return `${id} ${key} ${entry.type} (${entry.unit}${entry.timeZone ? ', ' + entry.timeZone : ''}): ${points.join(', ')}${total}`;
   }));
   const scope = `${accountId === undefined ? '' : ` for account ${accountId}`} in the last ${hours} hour${hours === 1 ? '' : 's'}`;
   if (daily.length) return `Usage history${scope} (recorded while the dashboard was open):\n${[...lines, ...daily].join('\n')}`;
