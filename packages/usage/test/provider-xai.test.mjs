@@ -16,7 +16,7 @@ const key = 'test-api-token';
 const env = { XAI_MANAGEMENT_KEY: key };
 const base = 'https://management-api.x.ai/v1/billing/teams/team-test/';
 const paths = { balance: 'prepaid/balance', invoice: 'postpaid/invoice/preview', limits: 'postpaid/spending-limits' };
-const invoice = { billingCycle: '2026-12', coreInvoice: { totalWithCorr: { val: '1837' } }, prepaidCreditsUsed: { val: '425' } };
+const invoice = { billingCycle: '2026-12', coreInvoice: { totalWithCorr: { val: '1837' }, prepaidCreditsUsed: { val: '425' } } };
 const json = {
   balance: { total: { val: '-1000' } }, invoice,
   limits: { spendingLimits: { effectiveSl: { val: '5025' }, softSl: { val: '5000' }, effectiveHardSl: { val: '10000' } } },
@@ -78,8 +78,9 @@ test('the prepaid part is excluded from the spend total and measure history', as
 });
 
 test('a missing prepaid field leaves the invoice, prepaid balance, and limit visible', async () => {
-  const { billingCycle, coreInvoice } = invoice;
-  const account = await read({ invoice: answer({ billingCycle, coreInvoice }) });
+  const { billingCycle } = invoice;
+  const { totalWithCorr } = invoice.coreInvoice;
+  const account = await read({ invoice: answer({ billingCycle, coreInvoice: { totalWithCorr } }) });
   assert.equal(account.state, 'partial');
   assert.deepEqual(account.measures.map(({ id }) => id), ['balance', 'invoice', 'spending-limit']);
   assert.deepEqual(account.missing, [{ measure: 'spend', reason: 'unknown', note: 'Prepaid credit used was not reported.' }]);

@@ -329,7 +329,7 @@ New fields of an account, all optional in the type: `measures` (at most 30), `me
   | Provider | Whole | Part |
   | -- | -- | -- |
   | Depot | `upcoming.total` | `upcoming.amountDue`: the same bill after credit |
-  | xAI | `coreInvoice.totalWithCorr` | `prepaidCreditsUsed` |
+  | xAI | `coreInvoice.totalWithCorr` | `coreInvoice.prepaidCreditsUsed.val` |
   | Manus | `total_credits` | `free_credits`, `periodic_credits`, `addon_credits`, `event_credits`, `refresh_credits` |
   | OpenRouter | the balance | what is left of the grant |
 

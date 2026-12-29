@@ -38,13 +38,14 @@ function balance(row: Record<string, unknown>): Measure[] {
 }
 
 function invoice(row: Record<string, unknown>): Measure[] {
-  const amount = dollars(record(record(row.coreInvoice)?.totalWithCorr)?.val);
+  const core = record(row.coreInvoice);
+  const amount = dollars(record(core?.totalWithCorr)?.val);
   const period = monthPeriod(row.billingCycle);
   if (!period || amount === null || amount < 0) return [];
   const base = { ...money, ...period, type: 'spend' } as const;
   const measures: Measure[] = [{ ...base, id: spendId, amount,
     label: cleanLabel(`Invoice for ${monthLabel.format(new Date(period.periodStart))}`) }];
-  const prepaid = dollars(record(row.prepaidCreditsUsed)?.val);
+  const prepaid = dollars(record(core?.prepaidCreditsUsed)?.val);
   if (prepaid !== null && prepaid >= 0) {
     measures.push({ ...base, id: 'prepaid-credits-used', label: 'Paid from prepaid credit', amount: prepaid, partOf: spendId });
   }
