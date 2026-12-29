@@ -37,7 +37,7 @@ test('spend, its limit and balances keep their own places; unknown spend is not 
   const [item] = read([account('a', 'claude-code', { spend, balances: [{ kind: 'provider-reported-balance', currency: 'USD', amount: 5, label: 'Extra' }, { kind: 'provider-reported-amount', currency: 'USD', amount: 0, label: 'Free', note: 'Unlimited' }] })]).accounts;
   assert.equal(item.spend, undefined); assert.equal(item.caps[0].limit, 50); assert.equal(item.caps[0].used, undefined); assert.deepEqual(item.credits, [{ label: 'Extra', amount: 5, unit: 'USD' }]);
 });
-test('an account of another tool counts under its service, and one with no page is counted as hidden', () => {
+test('an account of another tool counts under its service, and one with no page is counted as newer', () => {
   const result = read([account('a', 'pi', { service: 'claude-code' }), account('b', 'hermes')]);
-  assert.deepEqual([result.accounts.map((item) => item.provider), result.hidden], [['claude-code'], 1]);
+  assert.deepEqual([result.accounts.map((item) => item.provider), result.newer], [['claude-code'], 1]);
 });

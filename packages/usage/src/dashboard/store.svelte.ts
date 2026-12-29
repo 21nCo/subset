@@ -39,7 +39,7 @@ export class UsageStore {
     }))];
   });
   visible = $derived(this.mapped?.visible ?? []);
-  hiddenOnes = $derived(this.managedAccounts.filter((account) => account.hidden));
+  hiddenOnes = $derived((this.readonly ? this.accounts : this.managedAccounts).filter((account) => account.hidden));
   newer = $derived(this.mapped?.newer ?? 0);
   leftOut = $derived(this.snapshot?.leftOut ?? 0);
   syncedAt = $derived(this.snapshot ? Date.parse(this.snapshot.status.generatedAt) : null);
