@@ -11,14 +11,15 @@ final class DictationAppController: ObservableObject {
     /// Whether the current fn press started a session. Only that press's release inserts,
     /// so a press during finalization or during a window-started session does nothing.
     private var pressStartedSession = false
-    /// Runs only while Accessibility is missing, to notice when it is granted in System Settings.
-    private var accessibilityTimer: Timer?
+    /// Runs only while a permission is missing, to notice when it is granted in System Settings.
+    private var permissionTimer: Timer?
 
     init(manager: DictationManager = DictationManager()) {
         self.manager = manager
         startHotkeyMonitoring()
         observeRecordingState()
         observeAccessibility()
+        observePermissions()
     }
 
     deinit {
@@ -63,15 +64,24 @@ final class DictationAppController: ObservableObject {
         manager.$isAccessibilityTrusted
             .removeDuplicates()
             .sink { [weak self] isTrusted in
+                if isTrusted { self?.hotkeyMonitor.reinstallMonitors() }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Keeps the status right when a permission is given while the window is closed.
+    private func observePermissions() {
+        manager.$isAccessibilityTrusted
+            .combineLatest(manager.$microphonePermission)
+            .map { isTrusted, microphone in isTrusted && microphone == "Granted" }
+            .removeDuplicates()
+            .sink { [weak self] allGranted in
                 guard let self else { return }
-                accessibilityTimer?.invalidate()
-                accessibilityTimer = nil
-                if isTrusted {
-                    hotkeyMonitor.reinstallMonitors()
-                } else {
-                    accessibilityTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.manager.refreshAccessibilityStatus() }
-                    }
+                permissionTimer?.invalidate()
+                permissionTimer = nil
+                guard !allGranted else { return }
+                permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.manager.refreshPermissionStatus() }
                 }
             }
             .store(in: &cancellables)

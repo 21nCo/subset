@@ -101,6 +101,20 @@ final class SwitcherPanelTests: XCTestCase {
         XCTAssertEqual(labels, ["Search: tq", "No matching windows"])
     }
 
+    func testTheShownPanelIsAtThePopUpMenuLevelAndNeverKey() throws {
+        let panel = SwitcherPanel()
+        XCTAssertEqual(panel.level, .popUpMenu)
+        XCTAssertFalse(panel.canBecomeKey)
+        XCTAssertFalse(panel.canBecomeMain)
+
+        let screen = try XCTUnwrap(NSScreen.main ?? NSScreen.screens.first)
+        panel.show(.message("test message"), on: screen)
+        defer { panel.hide() }
+        XCTAssertEqual(panel.level, .popUpMenu)
+        XCTAssertFalse(panel.isKeyWindow)
+        XCTAssertFalse(panel.isMainWindow)
+    }
+
     func testHidingThePanelDropsTheQuery() {
         let panel = SwitcherPanel()
         var model = SwitcherViewModel(items: [.window(entry(1, title: "One", app: "Xcode"))], available: CGSize(width: 1440, height: 900))
