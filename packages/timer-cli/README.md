@@ -81,8 +81,8 @@ While the Timer macOS app is running and allowed to post notifications, it regis
 
 What `serve` prints depends on whether you need the link to open the board:
 
-- **On macOS, when the browser was opened:** the plain address, such as `http://127.0.0.1:4175/`. It holds no token, so on its own it does not give a browser access to your timers. A second line names `--no-open`, for when the page opened in a program that is not a browser.
-- **With `--no-open`, on Linux, or when the browser could not be opened:** the link with its token. On Linux the command that opens the browser can fail without a message, so the link is always printed.
+- **On macOS, when the system's `open` command accepted the page:** the plain address, such as `http://127.0.0.1:4175/`. It holds no token, so on its own it does not give a browser access to your timers. A second line names `--no-open`, for when the page opened in a program that is not a browser.
+- **With `--no-open`, on Linux, or when the page could not be written or `open` failed or took more than 5 seconds:** the link with its token. On Linux the command that opens the browser can fail without a message, so the link is always printed.
 - **With `--json`:** always the link with its token, as `url`.
 
 To open the board again, for example in another browser, run `serve` again, or run `serve --no-open` for a link.

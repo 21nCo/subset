@@ -26,7 +26,7 @@ export const serveCommands = {
   serve: {
     options: { port: { type: 'string' }, 'no-open': { type: 'boolean' } },
     positionals: [0, 0],
-    async run({ client, values, packageRoot, print, openUrl, untilStopped = untilInterrupted, cli }) {
+    async run({ client, values, packageRoot, print, openUrl, untilStopped = untilInterrupted }) {
       const port = parsePort(values.port);
       const page = openingPage(client.paths.dataDir);
       const webDir = join(packageRoot, 'web');
@@ -53,7 +53,7 @@ export const serveCommands = {
         if (waits) {
           const outcome = await Promise.race([opening, stopped.then(() => 'stopped')]);
           // `open` also succeeds when it hands the page to a program that is not a browser, hence the hint.
-          if (outcome === true) announce(`http://127.0.0.1:${host.port}/`, `If the board did not open, run ${cli} serve --no-open for a link.\n`);
+          if (outcome === true) announce(`http://127.0.0.1:${host.port}/`, 'If the board did not open, stop this and run the same command with --no-open for a link.\n');
           else if (outcome !== 'stopped') announce(host.url);
         }
         await stopped;

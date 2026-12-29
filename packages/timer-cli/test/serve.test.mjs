@@ -564,7 +564,7 @@ for (const [name, { platform, plain = false, noOpen = false, script = 'exit 0', 
         assert.equal(BOARD_URL.exec(url)?.[1], String(port));
         continue;
       }
-      const [, address, hint] = /^Timer is at (\S+)\n(If the board did not open, run .* serve --no-open for a link\.\n)?Press Ctrl-C to stop\.\n$/.exec(stdout) ?? assert.fail(stdout);
+      const [, address, hint] = /^Timer is at (\S+)\n(If the board did not open, stop this and run the same command with --no-open for a link\.\n)?Press Ctrl-C to stop\.\n$/.exec(stdout) ?? assert.fail(stdout);
       assert.equal(Boolean(hint), plain);
       if (plain) assert.equal(address, `http://127.0.0.1:${port}/`);
       else assert.equal(BOARD_URL.exec(address)?.[1], String(port));
