@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -157,4 +157,19 @@ test('live locks time out, two processes recover a dead owner and lose no additi
   assert.equal(rows.length, 20);
   assert.equal(new Set(rows.map((row) => row.credentials.key)).size, 20);
   assert.deepEqual(await readdir(root), ['usage-accounts.json']);
+});
+
+test('a profile deletion rejected by settings validation leaves its collector installed', async (t) => {
+  const { accounts, file, profilesFile, root } = await fixture(t);
+  const dir = join(root, 'claude');
+  await mkdir(dir);
+  const settings = join(dir, 'settings.json');
+  await writeFile(settings, '{}');
+  await writeFile(profilesFile, JSON.stringify([{ id: 'claude', label: '', provider: 'claude-code',
+    claudeConfigDir: dir, snapshotFile: join(root, 'snapshot.json') }]));
+  const command = 'test-collector';
+  await accounts.installCollector('claude', command);
+  await symlink(file, file);
+  await assert.rejects(accounts.removeProfile('claude'));
+  assert.equal(JSON.parse(await readFile(settings, 'utf8')).statusLine.command, command);
 });

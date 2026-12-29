@@ -143,8 +143,13 @@ export function createAccounts({
     return withAccountLock(directory, async () => {
       const existing = await presentProfiles();
       const keys = await keyAccounts(directory, existing, true);
-      const { next, result } = await change(existing, keys);
-      if (next) await writeStateFile(profilesFile, JSON.stringify(next, null, 2) + '\n');
+      const { next, result, undo } = await change(existing, keys);
+      try {
+        if (next) await writeStateFile(profilesFile, JSON.stringify(next, null, 2) + '\n');
+      } catch (error) {
+        await undo?.();
+        throw error;
+      }
       return result;
     });
   }
@@ -213,13 +218,14 @@ export function createAccounts({
     return enqueue(async () => {
       const profile = (await presentProfiles()).find((item) => item.id === id);
       if (!profile) return changeSettings(async (_, keys) => ({ result: await keys.change(id, null) }));
-      // Keep the account when its collector can't be removed. Do not hold the
-      // settings lock while restoring another CLI's status line or removing data.
-      try { await uninstallCollector(id); }
-      catch { throw new Error('Could not restore the CLI status line for this account. Fix its settings.json, then remove the account again.'); }
-      await changeSettings((existing) => {
+      await changeSettings(async (existing) => {
         if (!existing.some((item) => item.id === id && sourceKey(item) === sourceKey(profile))) throw new Error('Account was not found.');
-        return { next: existing.filter((item) => item.id !== id) };
+        const chain = await readChain(id);
+        const active = chain && (await collectorStatus(profile, chain.command)).state === 'installed';
+        try { await uninstallCollector(id); }
+        catch { throw new Error('Could not restore the CLI status line for this account. Fix its settings.json, then remove the account again.'); }
+        return { next: existing.filter((item) => item.id !== id),
+          undo: active ? () => installCollector(id, chain.command) : undefined };
       });
       await rm(runFile(id), { force: true }).catch(() => {});
       if (profile.claudeConfigDir === defaultClaudeConfigDir) await setDefaultClaudeDismissed(true);
