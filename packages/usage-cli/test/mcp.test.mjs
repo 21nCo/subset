@@ -454,12 +454,12 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 25, resets_at: 1900000000 } } }),
     });
     assert.equal(result.status, 0, result.stderr);
+    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: false })).status, 200);
+    await writeFile(calls, '');
     await page('/api/status');
     const seeded = JSON.parse(await readFile(quotaFile, 'utf8'));
     seeded.series.claude_default[unknown] = [[Date.now() - 1000, 10]];
     await writeFile(quotaFile, JSON.stringify(seeded));
-    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: false })).status, 200);
-    await writeFile(calls, '');
     await assertAnswers(false);
     await offMutations();
     const before = await readFile(quotaFile, 'utf8');

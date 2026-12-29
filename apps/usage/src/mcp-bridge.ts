@@ -207,16 +207,23 @@ export function createBridge({
         .then((result) => {
           if (read < historyShown || current.closed || result.isError || !isUsageHistory(result.structuredContent)) return;
           historyShown = read;
-          const { schemaVersion, series } = result.structuredContent;
+          const { schemaVersion, series, localSignInHistoryHidden } = result.structuredContent;
           // Both series maps share the tool result's version.
           const measures = { schemaVersion, series: result.structuredContent.measures };
-          update({ history: { schemaVersion, series }, measures: isMeasureHistory(measures) ? measures : undefined });
+          update({ history: { schemaVersion, series, ...(localSignInHistoryHidden ? { localSignInHistoryHidden } : {}) },
+            measures: isMeasureHistory(measures) ? measures : undefined });
         })
         .catch(() => {
           // No history leaves the trends empty, as in the standalone dashboard.
         })
         .finally(done);
     });
+  }
+
+  function showStatus(result: { status: UsageStatus; leftOut: number }) {
+    const off = result.status.localSignInsOff === true;
+    if (off) historyShown = ++historyOrder;
+    update({ ...result, ...(off ? { history: undefined, measures: undefined } : {}), toolError: null, refreshError: null });
   }
 
   /** A Refresh's reply: shown unless something newer was; returns whether a status was taken (only then is history read again). */
@@ -227,7 +234,7 @@ export function createBridge({
     if (order < statusShown) return false;
     if ('status' in result) {
       statusShown = order;
-      update({ ...result, toolError: null, refreshError: null });
+      showStatus(result);
       return true;
     }
     // An earlier Refresh's failure says nothing about the one now running or shown.
@@ -297,8 +304,10 @@ export function createBridge({
     if (!isObject(params)) return;
     statusShown = ++statusOrder;
     const result = statusOf(params as CallToolResult);
-    if ('status' in result) update({ ...result, toolError: null, refreshError: null });
-    else update({ status: null, leftOut: 0, toolError: result.error, refreshError: null });
+    if ('status' in result) {
+      showStatus(result);
+      if (ready && result.status.localSignInsOff) void loadHistory();
+    } else update({ status: null, leftOut: 0, toolError: result.error, refreshError: null });
   }
 
   function takeToolInput(params: unknown) {

@@ -315,7 +315,7 @@ async function status({ persist = true, identitySession, spendDays, independentI
   if (localCredentials && !await canReadLocal()) return status({ persist, identitySession, spendDays, independentIds, localCredentials: false });
   const ownersOnly = configured.filter((profile) => !merged.has(profile.id));
   const readings = publicAccounts(ownersOnly.map((profile) => results.get(profile.id)), spendDays);
-  return createUsageStatus(readings.map((account, index) => {
+  const current = createUsageStatus(readings.map((account, index) => {
     const profile = ownersOnly[index];
     if (independentUsage(profile, account)) independentIds?.add(profile.id);
     // Present readers predate the request helper's echo check. Their only
@@ -328,6 +328,7 @@ async function status({ persist = true, identitySession, spendDays, independentI
     }
     return { ...account, ...marksOf(profile) };
   }));
+  return localCredentials ? current : { ...current, localSignInsOff: true };
 }
 
 function runStatusLine(command, input) {
