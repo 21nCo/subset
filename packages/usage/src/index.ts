@@ -113,6 +113,7 @@ export interface UsageStatus {
   viewId: typeof USAGE_VIEW_ID;
   generatedAt: string;
   accounts: UsageAccount[];
+  localSignInsOff?: true;
 }
 
 export interface UsageProfile {
@@ -120,6 +121,7 @@ export interface UsageProfile {
   label: string;
   codexHome: string;
   provider?: 'codex-chatgpt';
+  managed?: boolean;
 }
 
 export interface SnapshotProfile {
@@ -275,7 +277,9 @@ export function readUsageStatus(value: unknown): { status: UsageStatus; leftOut:
     accounts.push(isAccount(account) ? account : unreadableAccount(account, account.id));
   }
   const { schemaVersion, viewId, generatedAt } = value;
-  return { status: { schemaVersion, viewId, generatedAt, accounts }, leftOut: value.accounts.length - accounts.length };
+  const status: UsageStatus = { schemaVersion, viewId, generatedAt, accounts,
+    ...(value.localSignInsOff === true ? { localSignInsOff: true } : {}) };
+  return { status, leftOut: value.accounts.length - accounts.length };
 }
 
 export function createUsageStatus(accounts: UsageAccount[], now = new Date()): UsageStatus {
@@ -396,6 +400,7 @@ export function agentUsageResult(status: UsageStatus) {
     };
     return { ...rest, errors: rest.errors.map(({ code, message, kind }) => ({ code, message, ...(kind ? { kind } : {}) })) };
   });
-  const structuredContent: UsageStatus = { schemaVersion, viewId, generatedAt, accounts };
+  const structuredContent: UsageStatus = { schemaVersion, viewId, generatedAt, accounts,
+    ...(status.localSignInsOff === true ? { localSignInsOff: true } : {}) };
   return { structuredContent, text: usageText(structuredContent), viewId: USAGE_VIEW_ID };
 }

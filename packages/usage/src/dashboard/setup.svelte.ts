@@ -41,7 +41,10 @@ export class SetupForm {
   get scopeHelp() { return this.item?.scopeHelp; }
   get variablesError() { return this.draft.method === 'env' ? this.store.variablesError : ''; }
   get factory() { return this.item?.id === 'factory-droid'; }
-  get needsLocal() { return this.draft.method === 'signin' && this.item?.signIn === 'local-login' && !this.store.localSignIns; }
+  get needsLocal() {
+    return this.draft.method === 'signin' && !this.store.localSignIns
+      && (this.item?.signIn === 'local-login' || this.item?.id === 'amp' || ['current', 'claude-default'].includes(this.draft.value));
+  }
   get canInstall() { return this.item?.id === 'antigravity' || (this.draft.value === 'folder' && !!this.draft.folder.trim()); }
   get signins() {
     const id = this.item?.id;

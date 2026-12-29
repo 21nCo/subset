@@ -945,6 +945,60 @@ test('late and failed history reads cannot replace newer balances', async (t) =>
   assert.deepEqual(bridge.state().measures, { schemaVersion: 1, series: measures });
 });
 
+test('only a marked refresh clears old history and fences replies already on their way', async (t) => {
+  const date = at(0).slice(0, 10);
+  const state = { measures: { schemaVersion: 1, series: {
+    chatgpt_main: { balance: { type: 'credit', unit: 'USD', days: [{ date, at: at(0), amount: 25 }] } },
+  } } };
+  const { host, bridge, timeouts, mcp } = await connectedBridge(t, { state });
+  await passToolResult({ mcp, host });
+  const original = bridge.state();
+  assert.ok(original.history && original.measures);
+
+  host.withhold = ({ name }) => name === 'usage_history';
+  const old = bridge.refresh();
+  await host.idle();
+  const oldId = host.callIds('usage_history').at(-1);
+  timeouts.advance(view.HISTORY_TIMEOUT_MS);
+  await old;
+  assert.deepEqual(bridge.state().history, original.history);
+
+  state.status = { ...fixtureStatus(), localSignInsOff: true };
+  host.withhold = null;
+  host.refuse = ({ name }) => name === 'usage_status' ? 'Status failed.' : null;
+  await bridge.refresh();
+  assert.deepEqual(bridge.state().status, original.status);
+  assert.deepEqual(bridge.state().history, original.history);
+  assert.deepEqual(bridge.state().measures, original.measures);
+
+  host.refuse = ({ name }) => name === 'usage_history' ? 'History failed.' : null;
+  await bridge.refresh();
+  assert.equal(bridge.state().status.localSignInsOff, true);
+  assert.equal(bridge.state().history, undefined);
+  assert.equal(bridge.state().measures, undefined);
+  host.answer(oldId, { structuredContent: fixtureHistory() });
+  await host.idle();
+  assert.equal(bridge.state().history, undefined);
+
+  host.refuse = null;
+  state.status = fixtureStatus();
+  await bridge.refresh();
+  assert.deepEqual(bridge.state().history, original.history);
+  state.status = { ...state.status, localSignInsOff: true };
+  host.withhold = ({ name }) => name === 'usage_history';
+  const slow = bridge.refresh();
+  await host.idle();
+  assert.equal(bridge.state().history, undefined);
+  assert.equal(bridge.state().measures, undefined);
+  timeouts.advance(view.HISTORY_TIMEOUT_MS);
+  await slow;
+  assert.equal(bridge.state().history, undefined);
+  host.answerLast({ structuredContent: { schemaVersion: 1, series: {}, localSignInHistoryHidden: true } });
+  await host.idle();
+  assert.equal(bridge.state().history.localSignInHistoryHidden, true);
+  assert.match(rendered(bridge), /Readings from local sign-ins are hidden while Use local sign-ins is off/);
+});
+
 test('the agent view follows chat mode and distinguishes hidden accounts from unreadable IDs', async (t) => {
   const { host, bridge } = await connectedBridge(t);
   const status = fixtureStatus();

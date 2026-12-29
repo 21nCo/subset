@@ -42,19 +42,123 @@ node packages/usage-cli/dist/cli.mjs status
 | OpenCode (`opencode`) | ChatGPT or Claude quota. For OpenCode Go, rolling, weekly and monthly quota and resets. | The saved login, with **Use local sign-ins** on. | OpenCode Go at `https://opencode.ai/inference/go/v1/usage` is not yet verified live. |
 | omp (`omp`) | ChatGPT or Claude quota from a saved login. | The saved login, with **Use local sign-ins** on. | — |
 | Hermes (`hermes`) | ChatGPT or Claude quota from a saved login. | The saved login, with **Use local sign-ins** on. | — |
-| OpenRouter (`openrouter`) | Calculated credit and grant balances. Spend covers completed UTC days this month. Workspace budgets show limits. An ordinary key can show its own budgets and free-model quota. | A management key with **Billing: Read Only**. Add **Activity: Read Only** for spend and **Budgets: Read Only** plus the workspace ID or short name for budgets. An ordinary key can spend credit. | not yet verified live |
-| Vercel AI Gateway (`vercel-ai-gateway`) | Credit balance and any token-pass allowance and quota. With a second key, active budgets and their reported spend. | An AI Gateway key, which can spend credit. For budgets, add a separate Vercel access token and the team ID. The token can write to the team. Vercel has no read-only token. | not yet verified live |
-| Vercel hosting (`vercel`) | Billed spend for the latest billing period returned, through the last completed day reported in Los Angeles time. | A Vercel team token and team ID. Vercel has no read-only token. The token can write to the team. A project token cannot read billing. | not yet verified live |
+| OpenRouter (`openrouter`) | Calculated credit and grant balances. Spend covers completed UTC days this month. Workspace budgets show limits. An ordinary key can show its own budgets and free-model quota. | A management key with **Billing: Read Only**. Add **Activity: Read Only** for spend and **Budgets: Read Only** plus the workspace ID or short name for budgets. An ordinary key can spend credit. | Verified live for one account. A second account is not yet verified live. |
+| Vercel AI Gateway (`vercel-ai-gateway`) | Credit balance and any token-pass allowance and quota. With a second key, active budgets and their reported spend. | An AI Gateway key, which can spend credit. For budgets, add a separate Vercel access token and the team ID. The token can write to the team. Vercel has no read-only token. | Verified live. |
+| Vercel hosting (`vercel`) | Billed spend for the latest billing period returned, through the last completed day reported in Los Angeles time. | A Vercel team token and team ID. Vercel has no read-only token. The token can write to the team. A project token cannot read billing. | Verified live. |
 | xAI (`xai`) | Prepaid credit, monthly invoice preview, prepaid portion when reported, and the postpaid spending limit. | A management key and team ID. No read-only key is confirmed. The key can buy credit, change the spending limit, payment method and billing address, and manage API keys. | not yet verified live |
-| Depot (`depot`) | Credit balance, estimated current-period spend, amount due after credit, and yearly contract usage when available. | An organization token. It can also create, change and delete projects; Depot has no read-only organization token. The organization must be billed through Stripe. | not yet verified live |
-| boat.dev (`boat`) | Wallet balance, included machine hours and list-price spend. A personal account is read by default. | A key with only `account.read`. For an organization, enter its `team_` ID. Organization spend needs an owner or admin. | not yet verified live |
-| Instabox (`instabox`) | Credits and earliest expiry, spend, included usage and any reported budget amount left. | A key with only `images:read` or only `machines:read`. | not yet verified live |
-| DigitalOcean (`digitalocean`) | Prepaid, trial and wallet balances, trial expiry, month-to-date spend and account spend alerts. Alerts send a message. | A token with only `billing:read`. | not yet verified live |
-| Railway (`railway`) | Workspace plan and, when billing access allows it, whether a hard limit has blocked use. Credit, spend and limit amounts are unknown until the units are confirmed. | A workspace token and workspace ID. The token can change everything in the workspace. Railway has no read-only workspace token. | not yet verified live |
-| Gamma (`gamma`) | Credits remaining and plan. | An API key, which can also make documents and use credits. Gamma has no read-only key. | not yet verified live |
-| Manus (`manus`) | Total credits, credit breakdown, monthly Pro credits, current period end, and refresh limit and time when reported. | An API key with full account access. Manus has no read-only key. | not yet verified live |
+| Depot (`depot`) | Credit balance, estimated current-period spend, amount due after credit, and yearly contract usage when available. | An organization token. It can also create, change and delete projects; Depot has no read-only organization token. The organization must be billed through Stripe. | Verified live. |
+| boat.dev (`boat`) | Wallet balance, included machine hours and list-price spend. A personal account is read by default. | A key with only `account.read`. For an organization, enter its `team_` ID. Organization spend needs an owner or admin. | Verified live. |
+| Instabox (`instabox`) | Credits and earliest expiry, spend, included usage and any reported budget amount left. | A key with only `images:read` or only `machines:read`. | Verified live. |
+| DigitalOcean (`digitalocean`) | Prepaid, trial and wallet balances, trial expiry, month-to-date spend and account spend alerts. Alerts send a message. | A token with only `billing:read`. | Verified live. |
+| Railway (`railway`) | Workspace plan and, when billing access allows it, whether a hard limit has blocked use. Credit, spend and limit amounts are unknown until the units are confirmed. | A workspace token and workspace ID. The token can change everything in the workspace. Railway has no read-only workspace token. | Verified live. |
+| Gamma (`gamma`) | Credits remaining and plan. | An API key, which can also make documents and use credits. Gamma has no read-only key. | Verified live. |
+| Manus (`manus`) | Total credits, credit breakdown, monthly Pro credits, current period end, and refresh limit and time when reported. | An API key with full account access. Manus has no read-only key. | Verified live. |
 
 For Vercel AI Gateway budgets, use a team role that can view budgets. Contributors cannot read them. Vercel hosting charges require Owner, Member, Developer, Security, Billing or Enterprise Viewer. OpenRouter organization keys must be made by an organization admin.
+
+## Get the keys
+
+Make the key at the provider, put it in an environment variable, then enter the name of that variable in **Add account**. The form shows these same steps. On Windows, set the variable with `setx OPENROUTER_BILLING_KEY "your key"` and open a new terminal.
+
+### Set the variable
+
+1. In the terminal where you start Subset, run `export OPENROUTER_BILLING_KEY="your key"`
+2. To keep it, add the same line to ~/.zshrc on macOS or ~/.bashrc on Linux.
+3. Then start Subset again from that terminal. Enter only the variable name in the form, never the key.
+
+### OpenRouter
+
+[Make the key](https://openrouter.ai/settings/management-keys). Suggested variable: `OPENROUTER_BILLING_KEY`.
+
+1. Open Management API Keys, click New key, and set a name and expiration.
+2. Under Access level choose Custom. Set Billing, Activity and Budgets to Read Only, and leave the rest at None.
+3. Create the key and copy it right away. It is shown only once.
+4. Optional, for budgets: open the workspace’s Settings. Its short name is in the address, after /workspaces/.
+
+### Vercel AI Gateway
+
+[Make the key](https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys). Suggested variable: `AI_GATEWAY_API_KEY` and `VERCEL_TOKEN`.
+
+1. Open AI Gateway API Keys for your team, click Create key, name it and copy it. It is shown only once.
+2. Optional, for budgets: at vercel.com/account/tokens name a token. Under Scope pick your team, then All Projects.
+3. Choose an expiration for that token, select Create and copy it.
+4. For budgets, also copy the Team ID, which starts with team_, from the team’s Settings under General.
+
+### Vercel
+
+[Make the key](https://vercel.com/account/tokens). Suggested variable: `VERCEL_TOKEN`.
+
+1. Open Account Tokens and enter a token name.
+2. Open Scope, pick your team, then All Projects. A token for one project cannot read billing.
+3. Choose an expiration, select Create and copy the token. It is shown only once.
+4. Copy the Team ID, which starts with team_, from the team’s Settings under General.
+
+### xAI
+
+[Make the key](https://console.x.ai/team/default/settings/management-keys). Suggested variable: `XAI_MANAGEMENT_KEY`.
+
+1. In the console open Settings, then Management keys. Click Create management key and enter a name.
+2. Give it access to Billing, at the lowest level that can read. Leave every other group at No access.
+3. Create the key and copy it right away.
+4. Copy the Team ID from console.x.ai/team/default/settings/team.
+
+### Depot
+
+[Make the key](https://depot.dev/orgs/_/settings). Suggested variable: `DEPOT_ORG_TOKEN`.
+
+1. Open your Organization Settings in the Depot dashboard.
+2. Under API Tokens, enter a description and click Create token. A project token does not work here.
+3. Copy the token right away. You cannot see it again.
+
+### boat.dev
+
+[Make the key](https://boat.dev/dashboard?tab=api-keys). Suggested variable: `BOAT_USAGE_KEY`.
+
+1. Open the API Keys tab in the dashboard with Personal selected.
+2. Create a key, set its expiry, and allow only the action account.read.
+3. Copy the key right away. It is shown only once.
+4. Optional, for an organization: run boat org list and copy the ID that starts with team_.
+
+### Instabox
+
+[Make the key](https://dashboard.instabox.sh/api-keys). Suggested variable: `INSTABOX_USAGE_KEY`.
+
+1. In the dashboard sidebar select the workspace to read, then API keys, then Create Key.
+2. Choose Restricted and select only the scope images:read.
+3. Create the key and copy it right away. It is shown only once.
+
+### DigitalOcean
+
+[Make the key](https://cloud.digitalocean.com/account/api/tokens). Suggested variable: `DIGITALOCEAN_BILLING_TOKEN`.
+
+1. Under Personal access tokens, click Generate New Token.
+2. Enter a name, choose an expiration, and under Scopes choose Custom Scopes.
+3. Select only the billing scope billing:read.
+4. Click Generate Token and copy it right away. It is shown only once.
+
+### Railway
+
+[Make the key](https://railway.com/account/tokens). Suggested variable: `RAILWAY_WORKSPACE_TOKEN`.
+
+1. On the Tokens page of your account settings, enter a name under New Token.
+2. Under Workspace select your workspace. Do not leave No workspace selected.
+3. Click Create and copy the token.
+4. Copy the workspace ID: press Cmd or Ctrl + K in Railway and choose Copy Active Workspace ID, or run railway whoami --json.
+
+### Gamma
+
+[Make the key](https://gamma.app/settings/api-keys). Suggested variable: `GAMMA_API_KEY`.
+
+1. Open Settings in the sidebar. Under Personal, click My API keys.
+2. Click Create API key and copy it right away.
+
+### Manus
+
+[Make the key](https://manus.im/app#settings/developers). Suggested variable: `MANUS_API_KEY`.
+
+1. Open the Developers settings in the Manus web app.
+2. Click Create API Key and give it a name.
+3. Copy the key right away. It is shown only once.
 
 ## Add two accounts
 
@@ -125,7 +229,7 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 
 - `codex-profiles.json` and `usage-preferences.json` live beside `usage-accounts.json`. Use `SUBSET_USAGE_PROFILES_FILE` to select a different profiles file. `SUBSET_CODEX_PROFILES_FILE` is also accepted for older setups.
 - Managed Codex homes, quota snapshots, collector files and history live in `~/.local/share/subset/` by default. Set `SUBSET_USAGE_DATA_DIR` to change it.
-- **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys work independently of this setting.
+- **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys, ChatGPT accounts connected through the browser, and saved quota snapshots work independently of this setting.
 - Installing a collector edits the CLI's settings only when you ask. It keeps a backup and continues to run your previous status line. Collectors require macOS or Linux. Reading the Cursor app sign-in is unavailable on Windows.
 - Run `subset usage` again to get a new session link if the dashboard has lost its session. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
 

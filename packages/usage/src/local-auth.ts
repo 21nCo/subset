@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -10,8 +11,15 @@ import { homedir } from 'node:os';
  */
 export type SecretReader = (service: string, account?: string) => Promise<string | null>;
 
+/** The consent check for the account being read. A stored sign-in is read, and a request sent with it, only after asking. */
+const consent = new AsyncLocalStorage<() => Promise<void>>();
+export const withConsent = <T>(check: () => Promise<void>, use: () => Promise<T>): Promise<T> => consent.run(check, use);
+/** Rejects once local sign-ins are off, which is never the same as a missing answer. */
+export const askConsent = async (): Promise<void> => { await consent.getStore()?.(); };
+
 /** macOS login keychain lookup through the system `security` tool. Other platforms return null. */
-export const readKeychainSecret: SecretReader = (service, account) => {
+export const readKeychainSecret: SecretReader = async (service, account) => {
+  await askConsent();
   if (process.platform !== 'darwin') return Promise.resolve(null);
   const args = ['find-generic-password', '-s', service, ...(account ? ['-a', account] : []), '-w'];
   return new Promise((resolve) => {
@@ -25,6 +33,7 @@ export const readKeychainSecret: SecretReader = (service, account) => {
 
 /** Reads a small regular file without following links or blocking on special files. */
 export async function readSmallFile(path: string, maxBytes = 64 * 1024): Promise<string | null> {
+  await askConsent();
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
@@ -68,6 +77,7 @@ export function retryAfterOf(value: string | null, now = Date.now()): number | n
 /** Fetches JSON from a fixed HTTPS origin with a timeout, no redirects, and a response size bound. */
 export async function fetchJson(url: string, init: { headers: Record<string, string>; method?: string; body?: string },
   options: { fetch?: typeof globalThis.fetch; timeoutMs?: number; maxBytes?: number } = {}): Promise<{ status: number; json: unknown; retryAfterMs: number | null }> {
+  await askConsent();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
   try {

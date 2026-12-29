@@ -52,7 +52,7 @@
     {#if view.refreshError || view.connectError}{@render notice()}{/if}
     <div class="host"><Home {store} {appearance} agent /></div>
   {/if}
-  <p class="disclosure">With <strong>Use local sign-ins</strong> on, this view also shows the accounts signed in to Claude Code, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp, and Hermes on this computer, and the Antigravity account email. Their usage endpoints are undocumented by their makers, so they may change or stop working.</p>
+  <p class="disclosure">With <strong>Use local sign-ins</strong> on, this view also shows the accounts signed in to Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp, and Hermes on this computer, and the Antigravity account email. Some of the usage endpoints are undocumented and may change or stop working.</p>
 </div>
 
 <style>

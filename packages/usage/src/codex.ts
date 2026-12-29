@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { askConsent } from './local-auth.js';
 import { CODEX_LIMIT_REASONS, isEmail, type CodexLimitReason, type UsageAccount, type UsageProfile, type UsageWindow } from './index.js';
 
 type RecordValue = Record<string, unknown>;
@@ -181,10 +182,12 @@ export async function consumeCodexResetCredit(profile: UsageProfile, options: { 
     child.stdin.write(`${JSON.stringify({ method: 'initialized', params: {} })}\n`);
     // Use the credit that expires first, the same one the dashboard names, instead of the backend's choice.
     // If the credits can't be read, stop: redeeming without an ID would let the backend pick another credit.
+    await askConsent();
     const limits = await request('account/rateLimits/read');
     if (limits.error !== undefined || !object(limits.result)) throw new Error('Codex could not use a reset.');
     // When the read lists no credit IDs, the documented method picks the credit itself.
     const creditId = nextResetCredit(object(object(limits.result)?.rateLimitResetCredits)?.credits)?.id ?? null;
+    await askConsent();
     const response = await request('account/rateLimitResetCredit/consume', { idempotencyKey: options.idempotencyKey, ...(creditId ? { creditId } : {}) });
     const outcome = object(response.result)?.outcome;
     if (response.error !== undefined || !['reset', 'nothingToReset', 'noCredit', 'alreadyRedeemed'].includes(outcome as string)) throw new Error('Codex could not use a reset.');
@@ -205,6 +208,7 @@ export async function readCodexProfile(profile: UsageProfile, options: { codexBi
   const home = resolve(profile.codexHome);
   try { if (!(await stat(home)).isDirectory()) return empty('unavailable', 'Codex profile directory is missing.'); }
   catch { return empty('unavailable', 'Codex profile directory is missing.'); }
+  await askConsent();
 
   const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: home };
   delete env.OPENAI_API_KEY;
@@ -276,11 +280,14 @@ export async function readCodexProfile(profile: UsageProfile, options: { codexBi
   try {
     await request('initialize', { clientInfo: { name: 'subset_usage', title: 'Subset Usage', version: '0.0.0' } });
     await write({ method: 'initialized', params: {} });
+    await askConsent();
     const account = await request('account/read', { refreshToken: false });
     if (object(object(account)?.account)?.type !== 'chatgpt') return normalizeCodexRead(profile, account, null, new Date());
+    await askConsent();
     const limits = await request('account/rateLimits/read');
     return normalizeCodexRead(profile, account, limits, new Date());
   } catch (error) {
+    await askConsent();
     const safe = error instanceof Error && /^Codex app-server (closed|request failed|timed out|response malformed)\.$/.test(error.message) ? error.message : 'Could not read Codex usage from this profile.';
     const failed = empty('unavailable', safe);
     return rateLimited ? { ...failed, errors: [{ code: 'codex_rate_limited', message: safe }] } : failed;

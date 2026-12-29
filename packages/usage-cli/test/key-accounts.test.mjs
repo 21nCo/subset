@@ -135,6 +135,7 @@ test('the combined limit protects the fiftieth account, including automatic addi
   const message = 'The dashboard already has 50 accounts.';
   for (const input of [router('WORK_OPENROUTER_KEY'), { provider: 'amp' }]) await assert.rejects(accounts.addProvider(input), { message });
   await assert.rejects(accounts.startLogin('extra'), { message });
+  await accounts.setUsagePreferences({ localCredentials: true });
   await assert.rejects(accounts.ensureDefaultClaude({ force: true }), { message });
   assert.equal(await accounts.ensureDefaultClaude(), null);
   assert.equal(await accounts.defaultClaudeCandidate(), null);
