@@ -112,14 +112,13 @@ const read: KeyAdapter['read'] = async (account, ctx) => {
   for (const [date, units] of [...latest.days].sort(([a], [b]) => a.localeCompare(b))) {
     sum += units;
     through = date;
-    if (units < 0n) continue;
-    spendDays.push({ measureId: 'spend', date, amount: latest.dollars(units), currency: 'USD', timeZone, basis: 'reported' });
+    spendDays.push({ measureId: 'spend', date, amount: units < 0n ? null : latest.dollars(units), currency: 'USD', timeZone, basis: 'reported' });
   }
   const amount = latest.dollars(sum);
   if (!Number.isFinite(amount)) return invalid();
   if (amount < 0) {
     missing.push({ measure: 'spend', reason: 'no_figure', note: 'billing period has a net credit' });
-    return { parts: [part] };
+    return { parts: [part], spendDays };
   }
   part.measures.push({ type: 'spend', id: 'spend', label: 'Billed', basis: 'provider-reported', unit: 'USD', amount,
     periodStart: latest.start, periodEnd: latest.end, note: `through ${through} Los Angeles time` });

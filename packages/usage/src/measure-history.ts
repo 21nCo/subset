@@ -12,7 +12,7 @@ export interface CreditSeries {
   unit: 'USD' | 'credits';
   days: Array<{ date: string; at: string; amount: number }>;
 }
-export interface Reading { at: string; date: string; amount: number; periodStart: string | null }
+export interface Reading { at: string; date: string; amount: number | null; periodStart: string | null }
 export interface SpendSeries {
   type: 'spend';
   unit: 'USD';
@@ -33,7 +33,7 @@ const only = (value: object, keys: string[]) => Object.keys(value).every((key) =
 const amount = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const reading = (value: unknown): value is Reading | null => value === null || (record(value)
   && only(value, ['at', 'date', 'amount', 'periodStart'])
-  && isTime(value.at) && isDay(value.date) && amount(value.amount) && (value.periodStart === null || isTime(value.periodStart)));
+  && isTime(value.at) && isDay(value.date) && (value.amount === null || amount(value.amount)) && (value.periodStart === null || isTime(value.periodStart)));
 
 function isSeries(value: unknown): value is MeasureSeries {
   if (!record(value) || !Array.isArray(value.days) || value.days.length > MAX_DAYS) return false;
@@ -87,7 +87,7 @@ function recordSpend(series: SpendSeries, next: Reading, reported: boolean, prov
   if (last && next.date > last.date) series.base = last;
   series.last = next;
   const base = series.base;
-  if (reported || !last || !base) return;
+  if (reported || last?.amount == null || base?.amount == null || next.amount === null) return;
 
   // Only DigitalOcean promises a UTC calendar month without giving a period.
   const startOf = (point: Reading) => point.periodStart ?? (provider === 'digitalocean' ? `${point.date.slice(0, 7)}-01` : null);
@@ -146,13 +146,15 @@ export function recordMeasureHistory(history: MeasureHistory, status: UsageStatu
     const reports = Object.hasOwn(spendDays, account.id) ? spendDays[account.id] : [];
     const reported = reports.filter((day) => isSpendDay(day) && day.basis === 'reported');
     const providerZone = reportedZones.get(account.provider);
-    for (const measure of measuresOf(account)) {
-      if (measure.partOf || (measure.type !== 'credit' && measure.type !== 'spend')) continue;
-      const { id, amount, unit } = measure;
+    const updates = new Map(measuresOf(account).map((measure): [string, typeof measure | undefined] => [measure.id, measure]));
+    for (const { measureId } of reported) if (!updates.has(measureId)) updates.set(measureId, undefined);
+    for (const [id, measure] of updates) {
+      if (measure && (measure.partOf || (measure.type !== 'credit' && measure.type !== 'spend'))) continue;
       const previous = entries[id];
-      const at = measure.asOf ?? account.observedAt;
+      const at = measure?.asOf ?? account.observedAt;
       const ms = at ? Date.parse(at) : NaN;
-      if (measure.type === 'credit') {
+      if (measure?.type === 'credit') {
+        const { amount, unit } = measure;
         if (!at || !Number.isFinite(ms) || ms > now) continue;
         const point = { at, date: dayOf(ms), amount };
         const days = previous?.type === 'credit' && previous.unit === unit ? previous.days : [];
@@ -169,14 +171,15 @@ export function recordMeasureHistory(history: MeasureHistory, status: UsageStatu
       const spend: SpendSeries = prior?.timeZone === zone ? prior
         : { type: 'spend', unit: 'USD', timeZone: zone, base: null, last: null, days: [] };
       const point = at && Number.isFinite(ms) && ms <= now
-        ? { at, date: dayOf(ms, zone), amount, periodStart: measure.periodStart } : null;
+        ? { at, date: dayOf(ms, zone), amount: measure?.amount ?? null, periodStart: measure?.periodStart ?? null } : null;
       const reportsDays = !!providerZone || rows.length > 0 || spend.days[0]?.basis === 'reported';
       if (reportsDays) {
         spend.days = spend.days.filter((day) => day.basis === 'reported');
         for (const row of point && (!spend.last || ms >= Date.parse(spend.last.at)) ? rows : []) {
           if (row.timeZone !== zone || !recent(row)) continue;
           const { date, amount, fromDate } = row;
-          spend.days = replaceDay(spend.days, { date, amount, ...(fromDate ? { fromDate } : {}), basis: 'reported' });
+          spend.days = amount === null ? spend.days.filter((day) => day.date !== date)
+            : replaceDay(spend.days, { date, amount, ...(fromDate ? { fromDate } : {}), basis: 'reported' });
         }
       }
       if (point && recent(point)) recordSpend(spend, point, reportsDays, account.provider);

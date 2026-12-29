@@ -37,7 +37,7 @@ export interface SpendDay {
   measureId: string;
   date: string;
   fromDate?: string;
-  amount: number;
+  amount: number | null;
   currency: 'USD';
   timeZone: 'UTC' | 'America/Los_Angeles';
   basis: 'reported' | 'calculated';
@@ -126,7 +126,8 @@ export function isMissingMeasure(value: unknown): value is MissingMeasure {
 export function isSpendDay(value: unknown): value is SpendDay {
   return record(value) && isMeasureId(value.measureId) && isDay(value.date)
     && (value.fromDate === undefined || (isDay(value.fromDate) && value.fromDate < value.date))
-    && nonnegative(value.amount) && value.currency === 'USD' && (value.timeZone === 'UTC' || value.timeZone === 'America/Los_Angeles')
+    && (nonnegative(value.amount) || (value.amount === null && value.basis === 'reported'))
+    && value.currency === 'USD' && (value.timeZone === 'UTC' || value.timeZone === 'America/Los_Angeles')
     && (value.basis === 'reported' || value.basis === 'calculated');
 }
 

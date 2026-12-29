@@ -64,7 +64,7 @@ function activity(json: unknown, today: string, start: string): { part: ReadPart
     if (!amount(row.usage)) return unknown;
     days.set(row.date, (days.get(row.date) ?? 0) + row.usage);
   }
-  const spendDays: SpendDay[] = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, amount]) =>
+  const spendDays = [...days].sort(([a], [b]) => a.localeCompare(b)).map<SpendDay & { amount: number }>(([date, amount]) =>
     ({ measureId: spendId, date, amount, currency: 'USD', timeZone: 'UTC', basis: 'reported' }));
   const total = spendDays.reduce((sum, day) => sum + day.amount, 0);
   if (!spendDays.length || !finite(total)) return unknown;

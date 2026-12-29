@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createUsageStatus, isUsageStatus } from '../dist/index.js';
-import { emptyMeasureHistory, recordMeasureHistory } from '../dist/measure-history.js';
+import { emptyMeasureHistory, isMeasureHistory, recordMeasureHistory } from '../dist/measure-history.js';
 import { buildAccount } from '../dist/providers/account.js';
 import { registry } from '../dist/providers/registry.js';
 import { prepareRequests } from '../dist/providers/request.js';
@@ -247,9 +247,27 @@ test('a credit day reduces the total and is absent from the nonnegative daily se
   const account = await read(rows(row, { ...row, ChargePeriodStart: '2026-12-03T08:00:00Z', BilledCost: '-0.02' }));
   assert.equal(account.measures[0].amount, 0.08);
   assert.match(account.measures[0].note, /through 2026-12-03/);
-  assert.equal(account.spendDays.length, 1);
-  assert.equal(account.spendDays[0].amount, Number(row.BilledCost));
+  assert.deepEqual(account.spendDays.map(({ date, amount }) => [date, amount]), [['2026-12-02', 0.10], ['2026-12-03', null]]);
   const netCredit = await read(rows({ ...row, BilledCost: '-2' }));
   assert.deepEqual(netCredit.measures, []);
   assert.ok(netCredit.missing.some(({ note }) => note === 'billing period has a net credit'));
+});
+
+test('a reported credit removes only its day and only from the same or an older observation', async () => {
+  const otherDay = { ...row, ChargePeriodStart: '2026-12-03T08:00:00Z', BilledCost: 5 };
+  const observed = await read(rows({ ...row, BilledCost: 10 }, { ...row, ChargePeriodStart: row.BillingPeriodStart, BilledCost: 3 }), { now: now - 60_000 });
+  const record = (history, account) => recordMeasureHistory(history, createUsageStatus([account]), {
+    now, spendDays: { [account.id]: account.spendDays },
+  });
+  const history = record(emptyMeasureHistory(), observed);
+  for (const credit of [-2, -12]) {
+    const answer = rows({ ...row, BilledCost: credit }, otherDay);
+    const older = await read(answer, { now: now - 120_000 });
+    assert.deepEqual(record(history, older), history);
+    const latest = record(history, await read(answer));
+    assert.ok(isMeasureHistory(latest));
+    assert.deepEqual(latest.series[observed.id].spend.days.map(({ date, amount }) => [date, amount]),
+      [['2026-12-01', 3], ['2026-12-03', 5]]);
+    assert.deepEqual(record(latest, observed), latest);
+  }
 });
