@@ -205,7 +205,7 @@ test('permission_denied on the required credit call reports no_permission', asyn
   assert.equal(account.errors[0].kind, 'no_permission');
 });
 
-test('a read-only token leaves credit current and spend and contract optionally missing', async () => {
+test('a token refused for billing leaves credit current and spend and contract optionally missing', async () => {
   const denied = () => reply({ code: 'permission_denied' }, 403);
   const { reader } = host({ spend: denied, contract: denied });
   const account = await reader.read(accountFor());
