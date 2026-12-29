@@ -116,3 +116,23 @@ test('Claude uses the newer usable source and retains a live error beside a newe
   assert.equal(failed.observedAt, snapshot.observedAt);
   assert.equal(failed.windows[0].usedPercent, 20);
 });
+
+test('a retained quota is not written again at the fresh credit observation time', async () => {
+  const { registry } = await import('../dist/providers/registry.js');
+  const { createUsageStatus } = await import('../dist/index.js');
+  const { emptyUsageHistory, recordUsageHistory } = await import('../dist/history.js');
+  const adapter = registry.openrouter;
+  const profile = { id: 'router', label: '', provider: 'openrouter', credentials: { key: 'OPENROUTER_KEY' } };
+  const quota = { limitId: 'free', label: 'Free', kind: 'provider-reported-quota', usedPercent: 25,
+    remainingPercent: 75, remainingKind: 'provider-reported-quota', durationMinutes: 1440, resetsAt: null };
+  const credit = { type: 'credit', id: 'balance', label: 'Balance', amount: 10, basis: 'provider-reported', unit: 'USD', expiresAt: null };
+  const firstAt = Date.parse('2026-12-01T12:00:00Z');
+  const nextAt = firstAt + 300_000;
+  const first = buildAccount(adapter, profile, { parts: [{ callId: 'key', windows: [quota], measures: [] }] }, firstAt);
+  const next = buildAccount(adapter, profile, { parts: [{ callId: 'credits', measures: [credit] },
+    { callId: 'key', measures: [], error: { kind: 'provider_down', message: 'Could not read quota', retryAfterMs: null } }] }, nextAt, first);
+  const history = recordUsageHistory(emptyUsageHistory(), createUsageStatus([first], new Date(firstAt)), firstAt);
+  assert.equal(next.observedAt, new Date(nextAt).toISOString());
+  assert.equal(next.windows[0].asOf, first.observedAt);
+  assert.deepEqual(recordUsageHistory(history, createUsageStatus([next], new Date(nextAt)), nextAt), history);
+});

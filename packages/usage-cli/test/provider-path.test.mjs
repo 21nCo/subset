@@ -49,6 +49,7 @@ globalThis.fetch = async (input, init) => {
   const answer = (data) => Response.json({ data });
   switch (url.pathname) {
     case '/api/v1/credits': return answer({ total_credits: (alpha ? 21 : 31) + Number(changed), total_usage: 10 });
+    case '/api/v1/key': return answer({ is_management_key: true });
     case '/api/v1/activity':
       if (alpha && changed) return Response.json({ error: { message: authorization } }, {
         status: 429, headers: { 'X-RateLimit-Reset': String(${later} + 3_600_000) },

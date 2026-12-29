@@ -86,7 +86,9 @@ export function buildAccount(adapter: KeyAdapter, account: KeyAccount, result: R
     }
     const old = previous?.parts?.find((item) => item.callId === callId);
     if (old && !(secondary && rejected) && error.kind !== 'missing_key' && (old.measures.length || old.windows?.length)) {
-      return { ...old, measures: old.measures.map((m) => ({ ...m, asOf: m.asOf ?? previous!.observedAt })) };
+      const at = previous?.observedAt;
+      return { ...old, measures: old.measures.map((m) => ({ ...m, asOf: m.asOf ?? at ?? null })),
+        windows: at ? old.windows?.map((window) => ({ ...window, asOf: window.asOf ?? at })) : old.windows };
     }
     return { callId, measures: [], missing: missing.map((m) => ({ ...m, reason: 'failed' })) };
   });
@@ -103,7 +105,7 @@ export function buildAccount(adapter: KeyAdapter, account: KeyAccount, result: R
     : errors.length || missingMakesPartial(missing) ? 'partial' : 'ok';
   return {
     id: account.id, label: account.label, provider: info.id, source: info.name + ' API',
-    state, observedAt, windows, resetCredits: null, plan: result.plan ? cleanLabel(result.plan) : fresh ? null : previous?.plan ?? null,
+    state, observedAt, windows, resetCredits: null, plan: result.plan ? cleanLabel(result.plan) : fresh || !observedAt ? null : previous?.plan ?? null,
     measures: visible.map((m) => m.partOf && !visibleIds.has(m.partOf) ? { ...m, partOf: undefined } : m),
     measuresLeftOut: measures.length - visible.length, missing: missing.slice(0, 30),
     errors, parts, failures, rejectedSlots: [...rejectedSlots],

@@ -51,6 +51,7 @@ export interface UsageWindow {
   remainingKind: 'calculated-estimate' | 'provider-reported-quota';
   durationMinutes: number | null;
   resetsAt: string | null;
+  asOf?: string;
 }
 
 export interface UsageAccount {
@@ -198,7 +199,8 @@ function isAccount(account: unknown): account is UsageAccount {
     if (!record(window) || !text(window.limitId) || !text(window.label) || window.kind !== 'provider-reported-quota'
       || !percent(window.usedPercent) || !percent(window.remainingPercent)
       || !(window.usedKind === undefined || metricKind(window.usedKind)) || !metricKind(window.remainingKind)
-      || !amount(window.durationMinutes) || !date(window.resetsAt)) return false;
+      || !amount(window.durationMinutes) || !date(window.resetsAt)
+      || (window.asOf !== undefined && !isTime(window.asOf))) return false;
     const key = JSON.stringify([window.limitId, window.label]);
     if (windows.has(key)) return false;
     windows.add(key);
