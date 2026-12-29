@@ -198,3 +198,11 @@ test('text keeps the observation time but marks amounts kept after a refused key
   assert.match(result, /USD /);
   assert.doesNotMatch(result, /Current/);
 });
+
+test('Cursor’s included usage is visible without increasing paid spend', () => {
+  const cursor = { ...account, provider: 'cursor-local', spend: { used: 3, limit: 50, includedUsed: 12,
+    periodStart: '2026-12-01', periodEnd: '2027-01-01' } };
+  assert.equal(sumSpend([cursor]).total, 3);
+  assert.equal(measuresOf(cursor).find(({ id }) => id === 'included').used, 12);
+  assert.equal(measuresOf(cursor).find(({ id }) => id === 'included').type, 'budget');
+});

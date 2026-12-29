@@ -137,7 +137,7 @@ const balanceIds = new Map([
 ]);
 
 /** Older providers still write spend and balances. */
-export function measuresOf(account: Pick<UsageAccount, 'measures' | 'spend' | 'balances'>): Measure[] {
+export function measuresOf(account: Pick<UsageAccount, 'measures' | 'spend' | 'balances'> & Partial<Pick<UsageAccount, 'provider'>>): Measure[] {
   if (account.measures) return account.measures;
   const measures: Measure[] = [];
   const { spend, balances } = account;
@@ -148,8 +148,12 @@ export function measuresOf(account: Pick<UsageAccount, 'measures' | 'spend' | 'b
     if (used !== null) measures.push({ id: 'spend', label, basis, type: 'spend', unit: 'USD', amount: used, periodStart, periodEnd });
     if (limit !== null) measures.push({ id: 'budget', label, basis, type: 'budget', unit: 'USD', limit, used, remaining: null,
       period: 'unknown', resetsAt: periodEnd, covers: label, atLimit: 'unknown' });
-    if (includedUsed !== null) measures.push({ id: 'included', label: 'Included usage', basis: 'calculated',
-      type: 'spend', unit: 'USD', amount: includedUsed, periodStart, periodEnd });
+    if (includedUsed !== null) {
+      const included = { id: 'included', label: 'Included usage', basis: 'calculated', unit: 'USD' } as const;
+      if (account.provider === 'cursor-local') measures.push({ ...included, type: 'budget', limit: null, used: includedUsed,
+        remaining: null, period: 'billing', resetsAt: periodEnd, covers: included.label, atLimit: 'unknown' });
+      else measures.push({ ...included, type: 'spend', amount: includedUsed, periodStart, periodEnd });
+    }
   }
   for (const [index, balance] of (balances ?? []).entries()) {
     if (balance.note === 'Unlimited') continue;
