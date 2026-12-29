@@ -22,7 +22,14 @@ child.execFile = (file, args, options, done) => {
   setImmediate(done, new Error('No fixture keychain'));
   return {};
 };
-const { open } = files;
+const { open, stat } = files;
+files.stat = async (path, ...rest) => {
+  if (basename(String(path)) === 'chat' && fs.existsSync(CALLS + '.pause-stat')) {
+    log('stat chat');
+    while (fs.existsSync(CALLS + '.pause-stat')) await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return stat(path, ...rest);
+};
 files.open = (path, ...rest) => {
   if (String(path).endsWith('.credentials.json')) log('sign-in ' + basename(dirname(path)));
   return open(path, ...rest);
@@ -183,6 +190,21 @@ test('switching off during a Codex call stops before the next one, for every use
   const { accounts } = await page.status();
   assert.deepEqual(accounts.slice(0, 3).map(({ id, state }) => [id, state]), [['chat', 'ok'], ['apikey', 'unsupported'], ['none', 'unauthorized']]);
   assert.deepEqual((await f.lines()).filter((line) => line.endsWith('/rateLimits/read') && !line.includes('connected')), ['codex chat account/rateLimits/read']);
+});
+
+test('switching off just before a Codex reset starts never starts Codex', { timeout: 40_000 }, async (t) => {
+  const f = await fixture(t, ({ home }) => [{ id: 'chat', label: '', codexHome: join(home, 'chat') }]);
+  const page = await f.serve();
+  await f.pause('stat');
+  const late = page.post('/api/profiles/chat/reset', { idempotencyKey: '00000000-0000-4000-8000-000000000001' });
+  try {
+    await f.started('stat chat');
+    await page.local(false);
+  } finally { await f.resume('stat'); }
+  const answer = await late;
+  assert.equal(answer.status, 400);
+  assert.match((await answer.json()).error, /local sign-ins in Settings/);
+  assert.deepEqual((await f.lines()).filter((line) => line.startsWith('codex ')), []);
 });
 
 test('an account change found while switching off keeps the earlier account\'s snapshot hidden', { timeout: 60_000 }, async (t) => {
