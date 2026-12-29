@@ -176,3 +176,8 @@ test('an echoed key interrupted by a control character is rejected', async () =>
     assert.equal((await prepare().context.request('credits')).kind, 'bad_answer');
   }
 });
+
+test('a partial HTTP response cannot supply JSON figures', async () => {
+  const { prepare } = fixture(registry.openrouter, {}, () => Response.json({ total_credits: 10 }, { status: 206 }));
+  assert.equal((await prepare().context.request('credits')).kind, 'bad_answer');
+});

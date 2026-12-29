@@ -108,7 +108,7 @@ async function receive(response: Response, call: DeclaredCall, now: number, sign
     if (!record(row)) throw new Error();
     return row;
   }, onLine!, (code) => failure('bad_answer', status, retry, code));
-  if (response.redirected || Number(response.headers.get('content-length')) > limit) {
+  if (response.redirected || status === 206 || Number(response.headers.get('content-length')) > limit) {
     void response.body?.cancel().catch(() => {});
     return bad();
   }
