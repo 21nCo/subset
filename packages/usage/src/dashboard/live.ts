@@ -1,5 +1,5 @@
 import { credentialEnvAllowed, readUsageStatus, type UsageAccount, type UsageStatus } from '../index.js';
-import { cleanLabel, measuresOf, missingMakesPartial, type ErrorKind, type Measure, type MissingMeasure } from '../measures.js';
+import { cleanLabel, isDay, measuresOf, missingMakesPartial, type ErrorKind, type Measure, type MissingMeasure } from '../measures.js';
 import type { MeasureHistory } from '../measure-history.js';
 import type { ConnectedProfile } from './client.js';
 import { dayLabel, graphDays } from './graphs.js';
@@ -130,7 +130,8 @@ function figures(account: UsageAccount, measures: Measure[], history: MeasureHis
     if (m.partOf) continue;
     const parts = measures.filter((part) => part.partOf === m.id).map((part) =>
       ({ ...part, label: cleanLabel(part.label), asOf: part.asOf ?? account.observedAt }));
-    const through = m.type === 'spend' ? /^through (\d{4}-\d\d-\d\d)\b/.exec(m.note ?? '')?.[1] : undefined;
+    const date = m.type === 'spend' && m.periodEnd ? /^through (\d{4}-\d\d-\d\d)\b/.exec(m.note ?? '')?.[1] : undefined;
+    const through = isDay(date) ? date : undefined;
     const base = { id: m.id, label: cleanLabel(m.label), basis: m.basis, worked: m.basis === 'calculated',
       asOf: m.asOf ?? account.observedAt, note: through ? undefined : m.note, ...(parts.length ? { parts } : {}) };
     const series = history?.series[account.id]?.[m.id];

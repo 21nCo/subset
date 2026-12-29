@@ -270,3 +270,13 @@ test('an amount from before a key stopped working is not in the total, and the c
   assert.deepEqual([copy.sameAsId, original.sameAsId, original.sameAs], [undefined, 'refused', 'Personal']);
   assert.equal(m.totals([copy, original]).spend, 7.7);
 });
+
+test('an invalid date in a spend note stays plain text and does not interrupt the dashboard', () => {
+  const account = raw('hosting');
+  const note = 'through 2026-13-01';
+  const status = { ...data.status, accounts: [{ ...account, measures: [{ ...account.measures[0], note }] }, raw('ocean')] };
+  assert.ok(isUsageStatus(status));
+  const dashboard = read(status);
+  assert.equal(dashboard.accounts[0].spend.note, note);
+  assert.equal(dashboard.accounts[1].id, 'ocean');
+});
