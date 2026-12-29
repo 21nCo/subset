@@ -8,9 +8,9 @@ const query = (id: string, text: string): DeclaredCall => ({
 });
 
 export const calls: readonly DeclaredCall[] = [
-  query('plan', 'query Plan($workspaceId: String!) { workspace(id: $workspaceId) { plan } }'),
+  query('plan', 'query Plan($workspaceId: String!) { workspace(workspaceId: $workspaceId) { plan } }'),
   query('customer', `query Customer($workspaceId: String!) {
-    workspace(id: $workspaceId) {
+    workspace(workspaceId: $workspaceId) {
       customer {
         creditBalance remainingUsageCreditBalance currentUsage billingPeriod { start end }
         isTrialing trialDaysRemaining usageLimit { softLimit hardLimit isOverLimit }
