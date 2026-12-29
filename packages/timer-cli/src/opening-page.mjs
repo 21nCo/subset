@@ -23,6 +23,9 @@ function removePage(folder) {
   } catch {}
 }
 
+/** How long the system's opener may take before `open` counts the page as not opened. */
+const OPEN_TIMEOUT_MS = 5_000;
+
 /** The opening page of one `serve` run, in the data directory. When it cannot open, the printed link is left. */
 export function openingPage(dataDir) {
   let folder = null;
@@ -30,7 +33,8 @@ export function openingPage(dataDir) {
   const remove = () => {
     if (folder) removePage(folder);
   };
-  function open(url) {
+  /** Opens the page. Resolves true once the system's opener has succeeded, false when it failed or gave no answer in time; never rejects. */
+  const open = (url) => new Promise((resolve) => {
     try {
       ensureDataDir(dataDir);
       for (const name of readdirSync(dataDir)) {
@@ -42,11 +46,17 @@ export function openingPage(dataDir) {
       const page = join(folder, 'open.html');
       writeFileSync(page, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${url}">\n`, { mode: 0o600, flag: 'wx' });
       const child = spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [page], { stdio: 'ignore', detached: true });
-      child.on('error', remove);
+      child.on('error', () => {
+        remove();
+        resolve(false);
+      });
+      child.on('exit', (code) => resolve(code === 0));
+      setTimeout(() => resolve(false), OPEN_TIMEOUT_MS).unref();
       child.unref();
     } catch {
       remove();
+      resolve(false);
     }
-  }
+  });
   return { open, remove };
 }

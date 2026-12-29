@@ -42,9 +42,19 @@ export const serveCommands = {
       }
       // A failure after the host is up still closes it, so the port and the process are let go.
       try {
-        print({ json: { url: host.url, port: host.port }, text: `Timer is at ${host.url}\nPress Ctrl-C to stop.` });
-        if (!values['no-open']) (openUrl ?? page.open)(host.url);
-        await untilStopped();
+        const announce = (address) => print({ json: { url: host.url, port: host.port }, text: `Timer is at ${address}\nPress Ctrl-C to stop.` });
+        // On macOS `open` says whether it worked, so the link with its token is printed only when it did not.
+        // `xdg-open` can fail without a message, and --json always gives the link at once.
+        const waits = process.platform === 'darwin' && !values['no-open'] && !values.json;
+        if (!waits) announce(host.url);
+        const opening = values['no-open'] ? null : (openUrl ?? page.open)(host.url);
+        // Ctrl-C works while the browser is still opening; then nothing more is printed.
+        const stopped = untilStopped();
+        if (waits) {
+          const outcome = await Promise.race([opening, stopped.then(() => 'stopped')]);
+          if (outcome !== 'stopped') announce(outcome === true ? `http://127.0.0.1:${host.port}/` : host.url);
+        }
+        await stopped;
       } finally {
         page.remove();
         await host.close();
