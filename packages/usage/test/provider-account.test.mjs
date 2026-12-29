@@ -136,3 +136,11 @@ test('a retained quota is not written again at the fresh credit observation time
   assert.equal(next.windows[0].asOf, first.observedAt);
   assert.deepEqual(recordUsageHistory(history, createUsageStatus([next], new Date(nextAt)), nextAt), history);
 });
+
+test('Claude live spend is retained when neither source has quota windows', async () => {
+  const { newestUsage } = await import('../dist/providers/claude-code/read.js');
+  const snapshot = { observedAt: null, state: 'unavailable', windows: [], errors: [], plan: null };
+  const spend = { used: 12, limit: null, includedUsed: null, periodStart: null, periodEnd: null };
+  const live = { ...snapshot, observedAt: '2026-12-01T12:00:00Z', state: 'ok', spend };
+  assert.deepEqual(newestUsage(snapshot, live).spend, spend);
+});
