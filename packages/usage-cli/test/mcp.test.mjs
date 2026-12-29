@@ -1204,7 +1204,7 @@ test('MCP lists both sets of providers and leaves hidden accounts out of the tex
   const root = await mkdtemp(join(tmpdir(), 'subset-usage-mcp-marks-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const profiles = join(root, 'profiles.json');
-  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ defaultClaudeDismissed: true }));
+  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ defaultClaudeDismissed: true, localCredentials: true }));
   await writeFile(profiles, JSON.stringify([{ id: 'old', provider: 'claude-code', snapshotFile: join(root, 'missing'), pinned: true }]));
   await writeFile(join(root, 'usage-accounts.json'), JSON.stringify({ schemaVersion: 1, accounts: [
     { id: 'secret_name', label: 'Work account', provider: 'openrouter', credentials: { key: 'OPENROUTER_MISSING' }, hidden: true, pinned: true },

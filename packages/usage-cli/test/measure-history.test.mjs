@@ -70,7 +70,9 @@ test('hidden accounts record quota, credit and reported spend once a day, remova
     assert.deepEqual([first.id, first.hidden, first.pinned, first.measures[0].amount], [id, true, true, amount]);
     const history = await api('measure-history');
     assert.ok(isMeasureHistory(history));
-    assert.deepEqual(history, JSON.parse(await readFile(measures, 'utf8')));
+    const { independent, ...recorded } = JSON.parse(await readFile(measures, 'utf8'));
+    assert.deepEqual(history, recorded);
+    assert.deepEqual(history, independent);
     const { balance, use } = history.series[id];
     assert.deepEqual(balance.days, [{ date: '2026-10-21', at: first.observedAt, amount }]);
     assert.deepEqual(use.days, [{ date: '2026-10-20', amount: amount + 10, basis: 'reported' }]);
