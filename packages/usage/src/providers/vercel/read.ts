@@ -7,6 +7,13 @@ import { info } from './info.js';
 
 const timeZone = 'America/Los_Angeles';
 const pacific = new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+const pacificOffset = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' });
+function utcMidnight(day: string): string {
+  const utc = day + 'T00:00:00Z';
+  // The offset at UTC midnight in Los Angeles still applies at that date's local midnight.
+  const offset = pacificOffset.formatToParts(new Date(utc)).find(({ type }) => type === 'timeZoneName')!.value;
+  return new Date(day + 'T00:00:00' + offset.slice(3)).toISOString();
+}
 const dayOf = (value: string) => isDay(value) ? value : pacific.format(Date.parse(value));
 
 // Align decimal places before adding, including sub-cent amounts written in exponent form.
@@ -86,7 +93,7 @@ const read: KeyAdapter['read'] = async (account, ctx) => {
   }
 
   // A later line or the transport can invalidate every amount already received.
-  const answer = await ctx.request('charges', { query: { from, to }, onLine });
+  const answer = await ctx.request('charges', { query: { from: utcMidnight(from), to: utcMidnight(to) }, onLine });
   if (!answer.ok) return { parts: [failed('charges', answer)] };
   if (broken || answer.json !== null) return invalid();
   const missing: MissingMeasure[] = [

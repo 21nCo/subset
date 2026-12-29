@@ -51,7 +51,7 @@ test('hosting sends only the team token and requests 62 whole Los Angeles days e
     return new Response(line);
   });
   assert.equal((await read()).state, 'ok');
-  assert.deepEqual(sent, [['https://api.vercel.com/v1/billing/charges?teamId=team_A&from=2026-10-03&to=2026-12-04',
+  assert.deepEqual(sent, [['https://api.vercel.com/v1/billing/charges?teamId=team_A&from=2026-10-03T07%3A00%3A00.000Z&to=2026-12-04T08%3A00%3A00.000Z',
     'GET', { Authorization: 'Bearer test-team-token' }]]);
   assert.equal(adapter.minIntervalMs, 6 * 60 * 60_000);
 });
