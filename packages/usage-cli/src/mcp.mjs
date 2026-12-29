@@ -144,7 +144,7 @@ function measuresInRange(history, start, end, accountId) {
     }))]).filter(([, entries]) => Object.keys(entries).length));
 }
 
-function historyText(series, measures, hours, accountId) {
+function historyText(series, measures, hours, accountId, dailyOmitted) {
   const lines = Object.entries(series).flatMap(([id, windows]) => Object.entries(windows).map(([key, points]) => {
     // Window keys are `${limitId}\u0000${label}`; the label is what the dashboard shows.
     const [limitId, label] = key.split('\u0000');
@@ -162,8 +162,10 @@ function historyText(series, measures, hours, accountId) {
   }));
   const scope = `${accountId === undefined ? '' : ` for account ${accountId}`} in the last ${hours} hour${hours === 1 ? '' : 's'}`;
   if (daily.length) return `Usage history${scope} (recorded while the dashboard was open):\n${[...lines, ...daily].join('\n')}`;
+  const omission = dailyOmitted ? '\nDaily figures were left out because the account configuration could not be read.' : '';
+  if (!lines.length && dailyOmitted) return `No quota history${scope}.${omission}`;
   if (!lines.length) return `No usage history${scope}. History is recorded only while the subset-usage dashboard is open; no points means nothing was recorded, not zero usage.`;
-  return `Used percentage history${scope} (recorded while the dashboard was open):\n${lines.join('\n')}`;
+  return `Used percentage history${scope} (recorded while the dashboard was open):\n${lines.join('\n')}${omission}`;
 }
 
 /**
@@ -284,7 +286,7 @@ export function usageTools({ readStatus, readHistory, readMeasures, measureAccou
         if (ids !== undefined) for (const id of Object.keys(measures)) if (!ids?.has(id)) delete measures[id];
         const structuredContent = { schemaVersion: 1, from: iso(start), to: iso(end), series,
           ...(Object.keys(measures).length ? { measures } : {}) };
-        return { content: [{ type: 'text', text: historyText(series, measures, hours, accountId) + (ids === null ? '\nAccount configuration could not be read. Daily measure history is unavailable.' : '') }], structuredContent };
+        return { content: [{ type: 'text', text: historyText(series, measures, hours, accountId, ids === null) }], structuredContent };
       },
     },
   ];

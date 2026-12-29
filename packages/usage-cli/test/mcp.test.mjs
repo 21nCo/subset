@@ -964,6 +964,27 @@ test('usage_history returns net-credit daily spend alongside another account', a
   assert.match(result.content[0].text, /^other spend spend .*2026-10-27 8 \(reported\)$/m);
 });
 
+for (const quotaRecorded of [false, true]) {
+  test(`usage_history explains daily omissions with ${quotaRecorded ? '' : 'no '}quota points`, async (t) => {
+    const credit = { type: 'credit', unit: 'USD', days: [{ date: '2026-10-28', at: '2026-10-28T01:00:00Z', amount: 20 }] };
+    const series = quotaRecorded ? { claude_work: { ['five_hour\u00005-hour']: [[NOW, 25]] } } : {};
+    const { call, mcp } = await session(t, {
+      readHistory: async () => ({ schemaVersion: 1, series }),
+      readMeasures: async () => ({ schemaVersion: 1, series: { personal: { credit } } }),
+      measureAccountIds: async () => { throw new Error('Could not read usage profiles configuration.'); },
+    });
+    await mcp.listTools();
+    const result = await call('usage_history');
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    assert.deepEqual(result.structuredContent.series, series);
+    assert.equal(result.structuredContent.measures, undefined);
+    const { text } = result.content[0];
+    assert.match(text, /Daily figures were left out because the account configuration could not be read\./);
+    assert.match(text, quotaRecorded ? /^claude_work 5-hour: 1 point; used 25%/m : /^No quota history in the last 48 hours\./);
+    assert.doesNotMatch(text, /nothing was recorded|personal credit/i);
+  });
+}
+
 test('MCP lists both sets of providers and leaves hidden accounts out of the text', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'subset-usage-mcp-marks-'));
   t.after(() => rm(root, { recursive: true, force: true }));
