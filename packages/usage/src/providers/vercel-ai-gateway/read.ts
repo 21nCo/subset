@@ -88,7 +88,10 @@ function budgets(json: unknown): ReadPart {
     const covers = typeof row.scopeType === 'string' ? cleanLabel(row.scopeType).trim() : '';
     const period = periodOf(row.refreshPeriod);
     if (!covers || period === 'unknown') incomplete = true;
-    const id = isMeasureId(row.id) && row.id.length <= 140 ? `budget:id:${row.id}` : `budget:row:${index}`;
+    const scoped = `${row.scopeType}:${row.scopeId}`;
+    const entity = typeof row.scopeId === 'string' && isMeasureId(scoped) ? scoped : null;
+    const identity = isMeasureId(row.quotaEntityId) ? row.quotaEntityId : entity;
+    const id = identity && identity.length <= 140 ? `budget:id:${identity}` : `budget:row:${index}`;
     if (ids.has(id)) { incomplete = true; continue; }
     ids.add(id);
     const label = (typeof row.name === 'string' && cleanLabel(row.name).trim()) || 'Budget';

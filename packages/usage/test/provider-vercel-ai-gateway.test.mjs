@@ -14,9 +14,9 @@ const now = Date.parse('2026-12-05T12:00:00Z');
 const pass = { remaining: '4.50', resets_at: '2027-01-01T08:00:00Z',
   window: { used: 12, limit: 48, resets_at: '2026-12-05T13:00:00Z' } };
 const credits = { balance: '-1.25', total_used: '12345', token_pass: pass };
-const team = { id: 'team', active: true, scopeType: 'team', name: 'All\nprojects',
+const team = { quotaEntityId: 'team_A', scopeId: 'team_A', active: true, scopeType: 'team', name: 'All\nprojects',
   refreshPeriod: 'monthly', limitAmount: 80, currentSpend: 50 };
-const project = { ...team, id: 'project', name: 'a'.repeat(100), scopeType: 'project',
+const project = { ...team, quotaEntityId: 'prj_A', scopeId: 'prj_A', name: 'a'.repeat(100), scopeType: 'project',
   refreshPeriod: 'daily', currentSpend: 80 };
 const answer = (json) => ({ ok: true, json });
 
@@ -46,9 +46,9 @@ test('gateway reports signed credit, a five-hour quota, pass renewal and active 
     { id: 'balance', type: 'credit', label: 'Credit balance', amount: -1.25, expiresAt: null, unit: 'USD', basis: 'provider-reported' },
     { id: 'token_pass', type: 'entitlement', label: 'Token pass', included: null, remaining: 4.5,
       renewsAt: pass.resets_at, unit: 'USD', basis: 'provider-reported' },
-    { id: 'budget:id:team', type: 'budget', label: 'Allprojects', limit: 80, used: 50, remaining: null, period: 'month',
+    { id: 'budget:id:team_A', type: 'budget', label: 'Allprojects', limit: 80, used: 50, remaining: null, period: 'month',
       resetsAt: null, covers: 'team', atLimit: 'stops', unit: 'USD', basis: 'provider-reported' },
-    { id: 'budget:id:project', type: 'budget', label: 'a'.repeat(80), limit: 80, used: 80, remaining: null, period: 'day',
+    { id: 'budget:id:prj_A', type: 'budget', label: 'a'.repeat(80), limit: 80, used: 80, remaining: null, period: 'day',
       resetsAt: null, covers: 'project', atLimit: 'stops', unit: 'USD', basis: 'provider-reported' },
   ]);
   assert.deepEqual(account.windows, [{ limitId: 'token_pass', label: 'Token pass', durationMinutes: 300,
@@ -110,7 +110,7 @@ test('only a reached active team budget blocks, preserving all the figures', asy
 });
 
 test('31 active budgets keep the team first and count all three measures beyond 30', async () => {
-  const projects = Array.from({ length: 30 }, (_, i) => ({ ...project, id: String(i) }));
+  const projects = Array.from({ length: 30 }, (_, i) => ({ ...project, quotaEntityId: 'prj_' + i, scopeId: 'prj_' + i }));
   const account = await read([...projects, { ...team, currentSpend: 80 }]);
   assert.equal(account.state, 'blocked');
   assert.equal(account.measures.length, 30);
