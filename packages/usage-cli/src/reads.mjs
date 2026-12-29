@@ -1,4 +1,5 @@
 import { credentialEnvAllowed } from '@subset.dev/usage-core';
+import { measuresOf } from '@subset.dev/usage-core/measures';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
 import { buildAccount } from '@subset.dev/usage-core/providers/account';
 import { prepareRequests } from '@subset.dev/usage-core/providers/request';
@@ -172,7 +173,9 @@ export async function withFallback(owner, read, tool) {
   const other = await read();
   if (!other.windows.length || (owner.windows.length && other.nextReadAt
     && Date.parse(other.observedAt) <= Date.parse(owner.observedAt))) return owner;
-  return { ...owner, windows: other.windows, observedAt: other.observedAt, plan: owner.plan ?? other.plan,
+  const measures = measuresOf(owner).map((measure) => ({ ...measure, asOf: measure.asOf ?? owner.observedAt }));
+  return { ...owner, ...(measures.length ? { measures } : {}),
+    windows: other.windows, observedAt: other.observedAt, plan: owner.plan ?? other.plan,
     state: owner.state === 'unauthorized' && owner.nextReadAt ? 'unauthorized' : other.state,
     source: owner.source + ', read through ' + tool, errors: owner.errors };
 }

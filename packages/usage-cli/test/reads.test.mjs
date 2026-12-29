@@ -76,3 +76,14 @@ test('a read past its deadline gives the late answer, and its result is still ke
   assert.equal(await withDeadline(Promise.resolve('read'), 10_000, () => 'late'), 'read');
   await assert.rejects(withDeadline(Promise.reject(new Error('failed')), 10_000, () => 'late'), /failed/);
 });
+
+test('fallback quota does not move the timestamp on the primary account’s spend', async () => {
+  const { withFallback } = await import('../src/reads.mjs');
+  const owner = { ...good(20), windows: [], spend: { used: 10, limit: null, includedUsed: null,
+    periodStart: '2026-10-01', periodEnd: '2026-11-01' }, source: 'Primary' };
+  const other = { ...good(30), observedAt: '2026-10-02T00:00:00.000Z', windows: [{ usedPercent: 30 }] };
+  const result = await withFallback(owner, async () => other, 'another CLI');
+  assert.equal(result.observedAt, other.observedAt);
+  assert.equal(result.measures[0].asOf, owner.observedAt);
+  assert.equal(result.measures[0].amount, owner.spend.used);
+});
