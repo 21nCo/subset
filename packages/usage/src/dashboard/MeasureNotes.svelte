@@ -6,7 +6,7 @@
   const details = (item: typeof figure | Measure, spend = false) => [
     (full || item.basis === 'calculated') && !(spend && item.basis === 'calculated') && basisText(item),
     !spend && item.note && upper(item.note),
-    !spend && item.asOf && item.asOf !== account.observedAt && `As of ${stamp(Date.parse(item.asOf))}`,
+    item.asOf && item.asOf !== account.observedAt && `As of ${stamp(Date.parse(item.asOf))}`,
   ].filter(Boolean).join(' · ');
   const note = $derived(details(figure, 'periodStart' in figure));
   function value(part: Measure) {

@@ -340,3 +340,15 @@ test('quota values retain fractional room and use actual thresholds', () => {
   assert.equal(m.percentText(0.4), '<1%');
   assert.equal(m.percentText(100), '100%');
 });
+
+test('a retained spend cannot forecast current credit exhaustion', () => {
+  const account = raw('router');
+  const [credit, , spend] = account.measures;
+  const observation = new Date(now - 2 * m.DAY).toISOString();
+  const item = change('router', { observedAt: new Date(now).toISOString(),
+    measures: [credit, { ...spend, asOf: observation }] });
+  assert.equal(item.spend.asOf, observation);
+  assert.ok(item.spend.fullDays > 0);
+  assert.equal(m.lasts(item), null);
+  assert.ok(!m.eventsFor([item]).some((event) => event.estimate));
+});

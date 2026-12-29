@@ -271,6 +271,7 @@ export const dollars = (account: Account): number | null => account.credits?.len
 export const daily = (account: Account): number | null => {
   const { spend } = account;
   if (!provider(account.provider).estimates || account.gaps?.spend || outdated(account) || account.spends?.length !== 1) return null;
+  if (spend?.asOf && account.observedAt && Date.parse(spend.asOf) < Date.parse(account.observedAt)) return null;
   return spend?.fullDays && spend.amount > 0 ? spend.amount / spend.fullDays : null;
 };
 /** Days a balance lasts at that average. An estimate from one read, never a trend. */
