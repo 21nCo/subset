@@ -4,7 +4,7 @@ import { createUsageStatus, isUsageStatus, usageText } from '../dist/index.js';
 import { buildAccount } from '../dist/providers/account.js';
 import { registry } from '../dist/providers/registry.js';
 import { prepareRequests } from '../dist/providers/request.js';
-import { readProvider } from './provider-reader.mjs';
+import { expectHttpFailures, expectMissingVariable, readProvider } from './provider-reader.mjs';
 
 const adapter = registry.instabox;
 const now = Date.parse('2026-12-05T12:00:00Z');
@@ -146,22 +146,8 @@ test('Instabox accounts with different variables return separate credits and use
 });
 
 test('Instabox preserves missing-key, refusal, permission, server and wrong-shape error kinds', async () => {
-  let sent = 0;
-  const unset = prepare(async () => { sent++; return Response.json({ cost: fullCost }); }, { env: {} });
-  assert.equal(unset.invalid, 'missing_key');
-  const unauthorized = await unset.read();
-  assert.equal(unauthorized.state, 'unauthorized');
-  assert.equal(unauthorized.errors[0].kind, 'missing_key');
-  assert.equal(sent, 0);
-
-  for (const [status, kind, state] of [
-    [401, 'key_rejected', 'unauthorized'], [403, 'no_permission', 'unauthorized'], [502, 'provider_down', 'unavailable'],
-    [200, 'bad_answer', 'unavailable'],
-  ]) {
-    const account = await prepare(async () => Response.json([], { status })).read();
-    assert.equal(account.state, state);
-    assert.equal(account.errors[0].kind, kind);
-  }
+  await expectMissingVariable(prepare, () => Response.json({ cost: fullCost }));
+  await expectHttpFailures(prepare, 1);
 });
 
 test('Instabox forwards 429 with and without a Retry-After and reports the request timeout', async (t) => {

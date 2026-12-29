@@ -5,7 +5,7 @@ import { emptyMeasureHistory, recordMeasureHistory } from '../dist/measure-histo
 import { buildAccount } from '../dist/providers/account.js';
 import { registry } from '../dist/providers/registry.js';
 import { prepareRequests } from '../dist/providers/request.js';
-import { readProvider } from './provider-reader.mjs';
+import { readProvider, testCreditTransport } from './provider-reader.mjs';
 
 const adapter = registry.manus;
 const now = Date.parse('2026-12-05T12:00:00Z');
@@ -127,44 +127,7 @@ test('Manus setup passes only its declared GET and required variable through the
   ]);
 });
 
-test('Manus reports a missing variable without sending the request', async () => {
-  const request = transport(() => Response.json(full), {});
-  const account = await request.read();
-  assert.equal(request.sent.length, 0);
-  assert.equal(account.state, 'unauthorized');
-  assert.equal(account.errors[0].kind, 'missing_key');
-});
-
-for (const [name, status, headers, kind, state, retryAfterMs] of [
-  ['refused key', 401, {}, 'key_rejected', 'unauthorized', null],
-  ['missing permission', 403, {}, 'no_permission', 'unauthorized', null],
-  ['429 with Retry-After', 429, { 'Retry-After': '42' }, 'rate_limited', 'unavailable', 42_000],
-  ['429 without Retry-After', 429, {}, 'rate_limited', 'unavailable', null],
-  ['provider failure', 503, {}, 'provider_down', 'unavailable', null],
-  ['payment error', 402, {}, 'bad_answer', 'unavailable', null],
-]) {
-  test(`Manus forwards ${name} through the shared account reader`, async () => {
-    const account = await transport(() => Response.json({ message: 'Private provider sentence' }, { status, headers })).read();
-    assert.equal(account.state, state);
-    assert.equal(account.errors[0].kind, kind);
-    assert.equal(account.failures[0].retryAfterMs, retryAfterMs);
-    assert.deepEqual(account.measures, []);
-    assert.doesNotMatch(JSON.stringify(account), /Private provider sentence/);
-    if (status === 401) assert.match(account.errors[0].message, /and restart Subset/);
-  });
-}
-
-test('Manus distinguishes a timeout and a wrong response shape', async (t) => {
-  assert.equal((await read(null)).errors[0].kind, 'bad_answer');
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const request = transport(() => new Promise(() => {}));
-  const pending = request.read();
-  await Promise.resolve();
-  t.mock.timers.tick(15_000);
-  const account = await pending;
-  assert.equal(account.errors[0].kind, 'timeout');
-  assert.equal(account.state, 'unavailable');
-});
+testCreditTransport('Manus', transport, null, read, full);
 
 test('Manus excludes the key from accounts, errors and logs even if the provider echoes it', async (t) => {
   const logs = [];

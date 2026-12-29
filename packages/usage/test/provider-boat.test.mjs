@@ -5,7 +5,7 @@ import { emptyMeasureHistory, recordMeasureHistory } from '../dist/measure-histo
 import { buildAccount } from '../dist/providers/account.js';
 import { registry } from '../dist/providers/registry.js';
 import { prepareRequests } from '../dist/providers/request.js';
-import { readProvider } from './provider-reader.mjs';
+import { expectHttpFailures, expectMissingVariable, readProvider } from './provider-reader.mjs';
 
 const adapter = registry.boat;
 const now = Date.parse('2026-12-05T12:00:00Z');
@@ -154,22 +154,8 @@ test('boat accounts with different variables return separate wallets and use sep
 });
 
 test('boat preserves missing-key, refusal, permission, server, timeout and wrong-shape error kinds', async () => {
-  let sent = 0;
-  const unset = prepare(async () => { sent++; return Response.json(limits); }, { env: {} });
-  assert.equal(unset.invalid, 'missing_key');
-  const unauthorized = await unset.read();
-  assert.equal(unauthorized.state, 'unauthorized');
-  assert.equal(unauthorized.errors[0].kind, 'missing_key');
-  assert.equal(sent, 0);
-
-  for (const [status, kind, state] of [
-    [401, 'key_rejected', 'unauthorized'], [403, 'no_permission', 'unauthorized'], [502, 'provider_down', 'unavailable'],
-    [200, 'bad_answer', 'unavailable'],
-  ]) {
-    const account = await prepare(async () => Response.json([], { status })).read();
-    assert.equal(account.state, state);
-    assert.deepEqual(account.errors.map((error) => error.kind), [kind, kind]);
-  }
+  await expectMissingVariable(prepare, () => Response.json(limits));
+  await expectHttpFailures(prepare, 2);
   const timedOut = await read({ limits: refused('timeout'), spend: refused('timeout') });
   assert.equal(timedOut.state, 'unavailable');
   assert.equal(timedOut.errors[0].kind, 'timeout');
