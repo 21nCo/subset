@@ -1,4 +1,5 @@
 import { credentialEnvAllowed } from '@subset.dev/usage-core';
+import { withConsent } from '@subset.dev/usage-core/local-auth';
 import { measuresOf } from '@subset.dev/usage-core/measures';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
 import { buildAccount } from '@subset.dev/usage-core/providers/account';
@@ -127,16 +128,17 @@ export function createReader({ now = Date.now, env = process.env, fetch, lookup 
       errors: [{ code: 'newer_version', kind: 'newer_version', message: 'Needs a newer Subset' }], nextReadAt: null };
     const { minIntervalMs } = adapter;
     const late = () => unavailable(profile, 'timeout');
+    // Once the switch was off, this read never uses the sign-in again.
+    let off = false;
+    const switchedOff = async () => off ||= !!context.localCredentials && !!context.canReadLocal && !await context.canReadLocal(profile);
+    const requireLocal = async () => { if (await switchedOff()) throw new Error('Local sign-ins are off.'); };
     const result = await schedule(async (hold) => {
       const cached = (own, interval, run, options) => {
         const key = JSON.stringify([provider, id, own]);
         if (current.get(id) !== key) { forget(id); current.set(id, key); }
         return throttled(key, interval, async (...args) => {
-          try {
-            const account = await run(...args);
-            if (adapter.kind === 'present' && context.localCredentials && context.canReadLocal && !await context.canReadLocal()) throttled.forget(key);
-            return account;
-          } catch { return unavailable(profile, 'bad_answer'); }
+          try { return await withConsent(requireLocal, () => run(...args)); } catch { return unavailable(profile, 'bad_answer'); }
+          finally { if (await switchedOff()) throttled.forget(key); }
         }, { deadlineMs, late, hold, ...options });
       };
       if (adapter.kind === 'key') {
@@ -154,7 +156,7 @@ export function createReader({ now = Date.now, env = process.env, fetch, lookup 
       const ctx = { ...context, localCredentials, now, throttled: cached, forgetLive: () => forget(id) };
       const own = adapter.cacheKey(profile, ctx);
       if (own === null) {
-        const pending = adapter.read(profile, ctx).catch(() => unavailable(profile, 'bad_answer'));
+        const pending = withConsent(requireLocal, () => adapter.read(profile, ctx)).catch(() => unavailable(profile, 'bad_answer'));
         hold(pending);
         return withDeadline(pending, deadlineMs, late);
       }

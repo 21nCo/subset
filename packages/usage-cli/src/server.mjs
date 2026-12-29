@@ -10,6 +10,7 @@ import { createUsageStatus, credentialEnvAllowed, HARNESS_PROVIDERS } from '@sub
 import { catalog } from '@subset.dev/usage-core/providers/catalog';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
 import { claudeBuiltInConfigDir, readClaudeAuthStatus } from '@subset.dev/usage-core/claude';
+import { withConsent } from '@subset.dev/usage-core/local-auth';
 import { listStoredLogins, memoizedStoredLogins, storedLoginAccount } from '@subset.dev/usage-core/stored-logins';
 import { emptyUsageHistory, isUsageHistory, recordUsageHistory, removeHistoryAccount } from '@subset.dev/usage-core/history';
 import { emptyMeasureHistory, isMeasureHistory, recordMeasureHistory, removeMeasureAccount } from '@subset.dev/usage-core/measure-history';
@@ -34,15 +35,11 @@ const dataDirectory = process.env.SUBSET_USAGE_DATA_DIR ? resolve(process.env.SU
 // `claude auth status` can take seconds; reuse each directory's answer briefly. The live Claude
 // read is throttled to five minutes anyway, so a token refresh by the CLI is never far behind.
 const authCache = new Map();
-/** The directory's sign-in answer, with `at`, when its query started. */
+/** The directory's sign-in answer, with `at`, when its query started. Null is a missing answer; it rejects once local sign-ins are off. */
 function claudeAuthEntry(configDir) {
   const entry = authCache.get(configDir);
   if (entry && Date.now() - entry.at < 60_000) return entry;
-  const value = readClaudeAuthStatus(configDir).then(async (answer) => {
-    if (await canReadLocal()) return answer;
-    if (authCache.get(configDir)?.value === value) authCache.delete(configDir);
-    return null;
-  });
+  const value = readClaudeAuthStatus(configDir).then(async (answer) => { await requireLocal(); return answer; });
   const fresh = { at: Date.now(), value };
   authCache.set(configDir, fresh);
   value.catch(() => authCache.delete(configDir));
@@ -54,7 +51,7 @@ const accounts = createAccounts({ profilesFile, readClaudeAuth: claudeAuth, ...(
   snapshotRoot: resolve(dataDirectory, 'usage-snapshots'),
 } : {}) });
 
-const { canReadLocal } = accounts;
+const { canReadLocal, requireLocal } = accounts;
 const dataRoot = dataDirectory ?? resolve(homedir(), '.local/share/subset');
 const logFailure = (what, error) => process.stderr.write(`subset-usage: ${what} failed (${error?.code ?? error?.cause?.code ?? error?.cause?.name ?? error?.name ?? 'unknown'})\n`);
 
@@ -183,9 +180,9 @@ async function claudeIdentityRecord() {
  * A long-lived reader that does not persist (`mcp`) passes `identitySession`, which keeps the
  * identity periods it observed across reads and decides, when each account is bound, which
  * snapshots show (see `claudeIdentityPeriod` in mcp.mjs).
- * @param {{ persist?: boolean, localCredentials?: boolean, independentIds?: Set<string>, spendDays?: Record<string, import('@subset.dev/usage-core').SpendDay[]>, identitySession?: ReturnType<typeof import('./mcp.mjs').identitySession> }} [options]
+ * @param {{ persist?: boolean, localCredentials?: boolean, independentIds?: Set<string>, cutoffs?: Record<string, { since?: number }>, spendDays?: Record<string, import('@subset.dev/usage-core').SpendDay[]>, identitySession?: ReturnType<typeof import('./mcp.mjs').identitySession> }} [options]
  */
-async function status({ persist = true, identitySession, spendDays, independentIds, localCredentials = undefined } = {}) {
+async function status({ persist = true, identitySession, spendDays, independentIds, localCredentials = undefined, cutoffs = {} } = {}) {
   localCredentials ??= await canReadLocal();
   // A missing or failed Claude CLI must not hide the other accounts.
   let configured;
@@ -218,7 +215,7 @@ async function status({ persist = true, identitySession, spendDays, independentI
     if (!email) {
       const record = await claudeIdentityRecord();
       const saved = record && (Object.hasOwn(record, profile.id) ? record[profile.id]?.since : 0);
-      since = Math.max(Number.isFinite(saved) ? saved : Date.now(), identitySession?.since(profile.id) ?? 0);
+      since = Math.max(Number.isFinite(saved) ? saved : Date.now(), identitySession?.since(profile.id) ?? 0, cutoffs[profile.id]?.since ?? 0);
     } else if (identitySession) {
       // The file is read now, not at the start of the read, so a period the dashboard recorded
       // meanwhile applies; the session applies it and this answer in one synchronous step. A file
@@ -307,12 +304,15 @@ async function status({ persist = true, identitySession, spendDays, independentI
     // Atomic and serialized: a torn file would reset identities and re-attribute old snapshots.
     identityQueue = identityQueue.then(async () => {
       const current = await valueToReplace(identitiesFile) ?? {};
-      const updates = Object.fromEntries([...changedIdentities].map((id) => [id, identities[id]]));
-      if (await canReadLocal()) await writeStateFile(identitiesFile, JSON.stringify({ ...current, ...updates }));
+      // Switched off meanwhile: keep when the account changed, but not who it is now.
+      const enabled = await canReadLocal();
+      const updates = Object.fromEntries([...changedIdentities].filter((id) => enabled || identities[id].since)
+        .map((id) => [id, enabled ? identities[id] : { email: current[id]?.email ?? '', since: identities[id].since }]));
+      if (Object.keys(updates).length) await writeStateFile(identitiesFile, JSON.stringify({ ...current, ...updates }));
     }).catch((error) => logFailure('saving the Claude sign-in record', error));
     await identityQueue;
   }
-  if (localCredentials && !await canReadLocal()) return status({ persist, identitySession, spendDays, independentIds, localCredentials: false });
+  if (localCredentials && !await canReadLocal()) return status({ persist, identitySession, spendDays, independentIds, localCredentials: false, cutoffs: identities });
   const ownersOnly = configured.filter((profile) => !merged.has(profile.id));
   const readings = publicAccounts(ownersOnly.map((profile) => results.get(profile.id)), spendDays);
   const current = createUsageStatus(readings.map((account, index) => {
@@ -669,9 +669,9 @@ if (flag('--help') || flag('-h')) {
           if (typeof body?.idempotencyKey !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.idempotencyKey)) throw new Error('Invalid reset request.');
           const profile = (await accounts.profiles()).find((item) => item.id === resetMatch[1] && adapterFor(item.provider)?.reset);
           if (!profile) throw new Error('Account was not found.');
-          if (!await canReadLocal(profile)) throw new Error(localSignInsOff);
-          try { json(response, 200, { outcome: await adapterFor(profile.provider).reset(profile, { idempotencyKey: body.idempotencyKey }) }); }
-          catch { throw new Error('Codex could not use a reset.'); }
+          await requireLocal(profile);
+          try { json(response, 200, { outcome: await withConsent(() => requireLocal(profile), () => adapterFor(profile.provider).reset(profile, { idempotencyKey: body.idempotencyKey })) }); }
+          catch { await requireLocal(profile); throw new Error('Codex could not use a reset.'); }
           // The windows changed, also when the answer to the reset was lost.
           finally { reader.forget(profile.id); }
           return;

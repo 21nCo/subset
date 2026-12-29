@@ -222,14 +222,15 @@ test('reads personal Cursor usage with the app sign-in and reports credits and o
 
 test('stops reading the Cursor sign-in once local sign-ins are off', async () => {
   const { readCursorLocalProfile } = await import('../dist/cursor-local.js');
+  const { withConsent } = await import('../dist/local-auth.js');
   const used = [];
   let on = true;
-  const account = await readCursorLocalProfile({ id: 'cursor_a', label: '', provider: 'cursor-local' }, {
+  const allowed = async () => { if (!on) throw new Error('Off'); };
+  const account = await withConsent(allowed, () => readCursorLocalProfile({ id: 'cursor_a', label: '', provider: 'cursor-local' }, {
     readSecret: async () => null,
     readState: async (key) => { used.push(key); return key === 'cursorAuth/accessToken' ? 'test-api-token' : null; },
     fetch: async (url) => { used.push(String(url).split('/').at(-1)); on = false; return Response.json({ planUsage: { totalPercentUsed: 10 } }); },
-    requireLocal: async () => { if (!on) throw new Error('Off'); },
-  });
+  }));
   assert.deepEqual(account.windows, []);
   assert.deepEqual(used, ['cursorAuth/accessToken', 'GetCurrentPeriodUsage']);
 });

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { accountLabel, isEmail, type UsageAccount } from './index.js';
-import { fetchJson, jwtClaims, readKeychainSecret, type SecretReader } from './local-auth.js';
+import { askConsent, fetchJson, jwtClaims, readKeychainSecret, type SecretReader } from './local-auth.js';
 
 /**
  * Personal Cursor usage with the desktop app's own sign-in (opt-in local sign-ins). The access
@@ -85,7 +85,7 @@ export async function readCursorLocalProfile(profile: CursorLocalProfile, option
   });
   // The keychain is macOS-only and the state database is read with the system sqlite3, which Windows lacks.
   if (process.platform === 'win32' && !options.readState) return fail('cursor_unsupported_platform', 'Reading the Cursor app sign-in is not supported on Windows.', 'unsupported');
-  const readState = options.readState ?? ((key: string) => readStateValue(key));
+  const readState = async (key: string) => { await askConsent(); return (options.readState ?? readStateValue)(key); };
   const optionalState = (key: string) => readState(key).catch(() => null);
   let token = await (options.readSecret ?? readKeychainSecret)('cursor-access-token');
   if (!token) {
