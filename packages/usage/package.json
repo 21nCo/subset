@@ -69,7 +69,27 @@
       "types": "./dist/local-auth.d.ts",
       "default": "./dist/local-auth.js"
     },
-    "./view": "./src/UsageDashboard.svelte"
+    "./view": "./src/UsageDashboard.svelte",
+    "./providers/catalog": {
+      "types": "./dist/providers/catalog.d.ts",
+      "default": "./dist/providers/catalog.js"
+    },
+    "./providers/registry": {
+      "types": "./dist/providers/registry.d.ts",
+      "default": "./dist/providers/registry.js"
+    },
+    "./providers/types": {
+      "types": "./dist/providers/types.d.ts",
+      "default": "./dist/providers/types.js"
+    },
+    "./providers/request": {
+      "types": "./dist/providers/request.d.ts",
+      "default": "./dist/providers/request.js"
+    },
+    "./providers/account": {
+      "types": "./dist/providers/account.d.ts",
+      "default": "./dist/providers/account.js"
+    }
   },
   "scripts": {
     "check": "tsc -p tsconfig.json --noEmit",

@@ -54,13 +54,15 @@ export function jwtClaims(token: string): Record<string, unknown> | null {
   } catch { return null; }
 }
 
-/** Retry-After as delay-seconds or an HTTP date, capped at one hour. */
+/** Retry-After as delay-seconds or an HTTP date, capped at 24 hours. */
 export function retryAfterOf(value: string | null, now = Date.now()): number | null {
   if (!value) return null;
   const trimmed = value.trim();
-  if (/^\d{1,6}$/.test(trimmed)) return Math.min(Number(trimmed) * 1000, 3_600_000);
+  if (/^\d+$/.test(trimmed)) return Math.min(Number(trimmed) * 1000, 86_400_000);
+  // Date.parse also accepts fractional seconds as a month and year.
+  if (!/^[A-Za-z]{3,9}[, ]/.test(trimmed)) return null;
   const date = Date.parse(trimmed);
-  return Number.isFinite(date) ? Math.max(0, Math.min(date - now, 3_600_000)) : null;
+  return Number.isFinite(date) ? Math.max(0, Math.min(date - now, 86_400_000)) : null;
 }
 
 /** Fetches JSON from a fixed HTTPS origin with a timeout, no redirects, and a response size bound. */

@@ -131,3 +131,7 @@ The SET-104 MCP server (`subset usage mcp`) reviewed `mcpfn`: `@mcpfn/core@0.0.5
 The plain local address (SET-337) uses `@devfn/proxy@0.3.0` (published), whose `./attach` provides the name, the one-time setup, the fallback address and the proxy. It is a pinned runtime dependency of `@subset.dev/usage`, not bundled, because it starts helper programs from its own files. Gap: it installs `typescript` (about 24 MB) through `@devfn/config`, which `serve` does not need.
 
 This package stays private; `@subset.dev/usage` bundles it. Publishing that CLI is a separate, verified release step.
+
+## Environment-key provider registry
+
+The latest published `@plugfn/core@0.3.2` needs a database adapter (peer `@superfunctions/db@0.3.4`), an auth provider and an encryption key. The latest `@plugfn/providers@0.0.5` covers none of the eleven providers in [the provider table](docs/providers.md). Usage uses neither package. Its local readers reference environment variables and can make only declared read requests.

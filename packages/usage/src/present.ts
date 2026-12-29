@@ -1,3 +1,4 @@
+import { catalog } from './providers/catalog.js';
 import { usageFreshness, type UsageAccount, type UsageProvider, type UsageStatus, type UsageWindow } from './index.js';
 import { historyWindowKey, type UsageHistory } from './history.js';
 
@@ -5,18 +6,7 @@ import { historyWindowKey, type UsageHistory } from './history.js';
 export type Tone = 'good' | 'warn' | 'bad' | 'muted';
 
 export const providerMeta: Record<UsageProvider, { name: string; mark: string }> = {
-  'codex-chatgpt': { name: 'ChatGPT', mark: 'Cx' },
-  'claude-code': { name: 'Claude', mark: 'Cl' },
-  antigravity: { name: 'Antigravity', mark: 'Ag' },
-  cursor: { name: 'Cursor team', mark: 'Cu' },
-  'cursor-local': { name: 'Cursor', mark: 'Cu' },
-  'factory-droid': { name: 'Factory Droid', mark: 'Fd' },
-  amp: { name: 'Amp', mark: 'Am' },
-  devin: { name: 'Devin', mark: 'Dv' },
-  pi: { name: 'Pi', mark: 'Pi' },
-  opencode: { name: 'OpenCode', mark: 'Oc' },
-  omp: { name: 'omp', mark: 'om' },
-  hermes: { name: 'Hermes', mark: 'He' },
+  ...catalog,
   unknown: { name: 'Needs a newer Subset', mark: '?' },
 };
 

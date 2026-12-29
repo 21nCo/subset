@@ -5,36 +5,25 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { credentialEnvAllowed } from '@subset.dev/usage-core';
+import { adapterFor } from '@subset.dev/usage-core/providers/registry';
 import { readCodexProfile } from '@subset.dev/usage-core/codex';
 import { readClaudeAuthStatus } from '@subset.dev/usage-core/claude';
 import { sanitizeSnapshot, normalizeSnapshot } from '@subset.dev/usage-core/snapshots';
 import { valueToReplace, writeStateFile } from './state-files.mjs';
 
 const validId = /^[a-zA-Z0-9_-]{1,64}$/;
-const validEnv = /^[a-zA-Z_][a-zA-Z0-9_]{0,127}$/;
-// The variable's value is sent to the provider, so an account can only name that provider's own. A saved
-// account with another name stays listed, and its reader refuses the variable.
-const requireOwnVariable = (provider, name) => {
-  if (!credentialEnvAllowed(provider, name)) throw new Error('Use a variable name that includes the provider\'s name, such as CURSOR_TEAM_KEY.');
-};
-const snapshotProviders = new Set(['claude-code', 'antigravity']);
+const sourceKey = (profile) => adapterFor(profile.provider).sourceKey(profile);
 const maxProfiles = 20;
 // Names are optional: '' means "show the account's email". null marks an invalid name.
 const labelOf = (value) => value === undefined || value === null ? '' : typeof value === 'string' && value.trim().length <= 80 && !/[\x00-\x1f\x7f]/.test(value) ? value.trim() : null;
 // Earlier versions named default accounts; those names now come from the Default tag and email.
 const legacyDefaultLabels = new Set(['Current Codex account', 'Claude Code (default)']);
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : null;
-// Providers read with the tool's own sign-in, optionally another account's key (Amp, Devin only).
-const keyedProviders = new Set(['amp', 'devin', 'cursor-local']);
-const keyOptionProviders = new Set(['amp', 'devin']);
-const storedLoginKinds = { pi: ['chatgpt', 'claude'], opencode: ['chatgpt', 'claude', 'opencode-go'], omp: ['chatgpt', 'claude'], hermes: ['chatgpt', 'claude'] };
-const validEntryId = (value) => value === undefined || (typeof value === 'string' && /^\d{1,12}$/.test(value));
 /** The account a Subset collector command collects for, or null for any other status line. */
 export const collectorAccountId = (command) => {
   const match = /(?: collect|subset-usage-collect(?:-[0-9a-f]{10})?'?) --account '?([a-zA-Z0-9_-]{1,64})'?\s*$/.exec(command);
   return match ? match[1] : null;
 };
-const validCursorUserId = (value) => typeof value === 'string' && /^user_[a-zA-Z0-9_-]{1,251}$/.test(value);
 // A Claude Code config directory (CLAUDE_CONFIG_DIR) is the documented boundary for side-by-side accounts.
 const configDirOf = (value) => {
   if (typeof value !== 'string' || !value.trim() || value.length > 1024 || /[\x00-\x1f\x7f]/.test(value)) return null;
@@ -113,63 +102,24 @@ export function createAccounts({
     if (!Array.isArray(value) || value.length > maxProfiles) throw new Error('Usage profiles configuration must contain at most 20 profiles.');
     const ids = new Set();
     const sources = new Set();
-    const cursorAccounts = new Set();
     const claudeConfigDirs = new Set();
-    const connectionKeys = new Set();
     return value.map((item) => {
-      if (!object(item) || typeof item.id !== 'string' || !validId.test(item.id) || labelOf(item.label) === null) throw new Error('Invalid usage profile configuration.');
+      const invalid = 'Invalid usage profile configuration.';
+      if (!object(item)) throw new Error(invalid);
       const provider = item.provider === undefined ? 'codex-chatgpt' : item.provider;
-      const profile = { id: item.id, label: legacyDefaultLabels.has(labelOf(item.label)) && (item.id === 'current' || item.id.startsWith('claude_default')) ? '' : labelOf(item.label), provider, managed: item.managed === true };
-      let source;
-      let cursorAccount;
-      if (provider === 'codex-chatgpt') {
-        if (typeof item.codexHome !== 'string' || !isAbsolute(item.codexHome)) throw new Error('Invalid usage profile configuration.');
-        profile.codexHome = source = resolve(item.codexHome);
-      } else if (snapshotProviders.has(provider)) {
-        if (typeof item.snapshotFile !== 'string' || !isAbsolute(item.snapshotFile)) throw new Error('Invalid usage profile configuration.');
-        profile.snapshotFile = source = resolve(item.snapshotFile);
-        if (item.claudeConfigDir !== undefined) {
-          const configDir = provider === 'claude-code' && typeof item.claudeConfigDir === 'string' && isAbsolute(item.claudeConfigDir) ? resolve(item.claudeConfigDir) : null;
-          if (!configDir) throw new Error('Invalid usage profile configuration.');
-          if (claudeConfigDirs.has(configDir)) throw new Error('Duplicate usage profile configuration.');
-          claudeConfigDirs.add(configDir);
-          profile.claudeConfigDir = configDir;
-        }
-      } else if (keyedProviders.has(provider)) {
-        if (item.credentialEnv !== undefined && (typeof item.credentialEnv !== 'string' || !validEnv.test(item.credentialEnv))) throw new Error('Invalid usage profile configuration.');
-        if (item.credentialEnv) profile.credentialEnv = item.credentialEnv;
-        profile.managed = false;
-        const key = JSON.stringify([provider, item.credentialEnv ?? null]);
-        if (connectionKeys.has(key)) throw new Error('Duplicate usage profile configuration.');
-        connectionKeys.add(key);
-      } else if (Object.hasOwn(storedLoginKinds, provider)) {
-        if (!storedLoginKinds[provider].includes(item.login) || !validEntryId(item.entryId) || (item.dataDir !== undefined && (typeof item.dataDir !== 'string' || !isAbsolute(item.dataDir)))) throw new Error('Invalid usage profile configuration.');
-        profile.login = item.login;
-        if (item.entryId) profile.entryId = item.entryId;
-        if (item.dataDir) profile.dataDir = resolve(item.dataDir);
-        profile.managed = false;
-        const key = JSON.stringify([provider, item.login, profile.dataDir ?? null, item.entryId ?? null]);
-        if (connectionKeys.has(key)) throw new Error('Duplicate usage profile configuration.');
-        connectionKeys.add(key);
-      } else if (provider === 'factory-droid') {
-        if (typeof item.factoryHome !== 'string' || !isAbsolute(item.factoryHome) || (item.credentialEnv !== undefined && (typeof item.credentialEnv !== 'string' || !validEnv.test(item.credentialEnv)))) throw new Error('Invalid usage profile configuration.');
-        profile.factoryHome = resolve(item.factoryHome);
-        if (item.credentialEnv) profile.credentialEnv = item.credentialEnv;
-        profile.managed = false;
-        const key = JSON.stringify([profile.factoryHome, item.credentialEnv ?? null]);
-        if (connectionKeys.has(key)) throw new Error('Duplicate usage profile configuration.');
-        connectionKeys.add(key);
-      } else if (provider === 'cursor') {
-        if (typeof item.credentialEnv !== 'string' || !validEnv.test(item.credentialEnv) || !validCursorUserId(item.cursorUserId)) throw new Error('Invalid usage profile configuration.');
-        profile.credentialEnv = item.credentialEnv;
-        profile.cursorUserId = item.cursorUserId;
-        profile.managed = false;
-        cursorAccount = JSON.stringify([item.credentialEnv, item.cursorUserId]);
-      } else throw new Error('Invalid usage profile configuration.');
-      if (ids.has(item.id) || (source && sources.has(source)) || (cursorAccount && cursorAccounts.has(cursorAccount))) throw new Error('Duplicate usage profile configuration.');
-      ids.add(item.id);
-      if (source) sources.add(source);
-      if (cursorAccount) cursorAccounts.add(cursorAccount);
+      const adapter = adapterFor(provider);
+      const label = labelOf(item.label);
+      if (adapter?.kind !== 'present' || label === null) throw new Error(invalid);
+      const profile = adapter.parseAccount({ ...item, provider, label });
+      if (!profile) throw new Error(invalid);
+      if (legacyDefaultLabels.has(label) && (profile.id === 'current' || profile.id.startsWith('claude_default'))) profile.label = '';
+      const source = sourceKey(profile);
+      if (ids.has(profile.id) || sources.has(source) || claudeConfigDirs.has(profile.claudeConfigDir)) {
+        throw new Error('Duplicate usage profile configuration.');
+      }
+      ids.add(profile.id);
+      sources.add(source);
+      if (profile.claudeConfigDir) claudeConfigDirs.add(profile.claudeConfigDir);
       return profile;
     });
   }
@@ -196,10 +146,10 @@ export function createAccounts({
   }
 
   async function list() {
-    return (await profiles()).map((profile) => ({ id: profile.id, label: profile.label, provider: profile.provider, managed: profile.managed, current: profile.provider === 'codex-chatgpt' && profile.codexHome === currentHome,
+    return (await profiles()).map((profile) => ({ id: profile.id, label: profile.label, provider: profile.provider, managed: profile.managed, current: profile.codexHome === currentHome,
       ...(profile.claudeConfigDir ? { claudeConfigDir: profile.claudeConfigDir, defaultClaude: profile.claudeConfigDir === defaultClaudeConfigDir } : {}),
-      ...(profile.provider === 'factory-droid' ? { factoryHome: profile.factoryHome, apiKeyConfigured: !!profile.credentialEnv } : {}),
-      ...(keyedProviders.has(profile.provider) ? { apiKeyConfigured: !!profile.credentialEnv } : {}),
+      ...(profile.factoryHome ? { factoryHome: profile.factoryHome, apiKeyConfigured: !!profile.credentialEnv } : {}),
+      ...(adapterFor(profile.provider).setup === 'tool' ? { apiKeyConfigured: !!profile.credentialEnv } : {}),
       ...(profile.login ? { login: profile.login } : {}), ...(profile.entryId ? { entryId: profile.entryId } : {}) }));
   }
 
@@ -241,9 +191,9 @@ export function createAccounts({
       await rm(runFile(id), { force: true }).catch(() => {});
       await save(existing.filter((item) => item.id !== id));
       if (profile.claudeConfigDir === defaultClaudeConfigDir) await setDefaultClaudeDismissed(true);
-      if (profile.managed && profile.provider === 'codex-chatgpt' && profile.codexHome === join(managedRoot, profile.id)) {
+      if (profile.managed && profile.codexHome === join(managedRoot, profile.id)) {
         await rm(profile.codexHome, { recursive: true, force: true });
-      } else if (profile.managed && snapshotProviders.has(profile.provider) && profile.snapshotFile === join(snapshotRoot, `${profile.id}.json`)) {
+      } else if (profile.managed && adapterFor(profile.provider).collector && profile.snapshotFile === join(snapshotRoot, `${profile.id}.json`)) {
         await rm(profile.snapshotFile, { force: true });
       }
       return { result: { id } };
@@ -252,27 +202,48 @@ export function createAccounts({
 
   async function addProvider(input) {
     if (!object(input) || Object.keys(input).some((key) => !['provider', 'label', 'credentialEnv', 'cursorUserId', 'claudeConfigDir', 'factoryHome', 'login', 'entryId'].includes(key))) throw new Error('Invalid usage account configuration.');
-    if (input.provider === 'factory-droid') return addFactory(input);
-    if (keyedProviders.has(input.provider) || Object.hasOwn(storedLoginKinds, input.provider)) return addLocalTool(input);
-    const { provider, credentialEnv, cursorUserId } = input;
-    const claudeConfigDir = input.claudeConfigDir === undefined || input.claudeConfigDir === '' ? undefined : configDirOf(input.claudeConfigDir);
-    if (claudeConfigDir === null || (claudeConfigDir !== undefined && provider !== 'claude-code')) throw new Error('Enter the Claude Code config directory as an absolute or ~/ path.');
+    const { provider, login, entryId, cursorUserId } = input;
+    const adapter = adapterFor(provider);
+    if (adapter?.kind !== 'present' || adapter.setup === 'home') throw new Error('Unsupported usage provider.');
     const label = labelOf(input.label);
     if (label === null) throw new Error('Enter an account name of at most 80 characters.');
-    if (!snapshotProviders.has(provider) && provider !== 'cursor') throw new Error('Unsupported usage provider.');
-    if (provider === 'cursor') {
-      if (typeof credentialEnv !== 'string' || !validEnv.test(credentialEnv) || !validCursorUserId(cursorUserId)) throw new Error('Invalid usage account configuration.');
-      requireOwnVariable(provider, credentialEnv);
-    } else if (credentialEnv !== undefined || cursorUserId !== undefined) throw new Error('Invalid usage account configuration.');
+    const invalid = 'Invalid usage account configuration.';
+    const chooseLogin = 'Choose which stored login to read.';
+    const id = provider + '_' + randomUUID();
+    const candidate = { id, label, provider, managed: !!adapter.collector };
+    if (adapter.collector) candidate.snapshotFile = join(snapshotRoot, id + '.json');
+    if (input.claudeConfigDir !== undefined && input.claudeConfigDir !== '') {
+      const dir = configDirOf(input.claudeConfigDir);
+      if (adapter.collector !== 'config' || !dir) throw new Error('Enter the Claude Code config directory as an absolute or ~/ path.');
+      candidate.claudeConfigDir = dir;
+    }
+    if (adapter.setup === 'optional-home') {
+      candidate.factoryHome = input.factoryHome === undefined || input.factoryHome === '' ? homedir() : configDirOf(input.factoryHome);
+      if (!candidate.factoryHome) throw new Error('Enter the Factory home as an absolute or ~/ path.');
+    } else if (input.factoryHome !== undefined) throw new Error(invalid);
+    if (cursorUserId !== undefined) {
+      if (adapter.setup !== 'member') throw new Error(invalid);
+      candidate.cursorUserId = cursorUserId;
+    }
+    if (input.credentialEnv !== undefined && (input.credentialEnv !== '' || adapter.collector)) {
+      if (!adapter.info.credentials.length) throw new Error(invalid);
+      candidate.credentialEnv = input.credentialEnv;
+    }
+    if (adapter.loginKinds) Object.assign(candidate, { login, entryId });
+    else if (login !== undefined || entryId !== undefined) throw new Error(chooseLogin);
+    const added = adapter.parseAccount(candidate);
+    if (!added) throw new Error(adapter.loginKinds ? chooseLogin : invalid);
+    // Older files may name a different provider's variable. Keep listing those accounts,
+    // but reject that name at setup and again before a reader can send the value.
+    if (added.credentialEnv && !credentialEnvAllowed(provider, added.credentialEnv)) {
+      throw new Error("Use a variable name that includes the provider's name, such as CURSOR_TEAM_KEY.");
+    }
     return mutate((existing) => {
       if (existing.length >= maxProfiles) throw new Error('The dashboard already has 20 accounts.');
-      if (provider === 'cursor' && existing.some((profile) => profile.provider === provider && profile.credentialEnv === credentialEnv && profile.cursorUserId === cursorUserId)) throw new Error('Duplicate usage profile configuration.');
-      if (claudeConfigDir && existing.some((profile) => profile.claudeConfigDir === claudeConfigDir)) throw new Error('Another Claude Code account already uses this config directory.');
-      const id = `${provider}_${randomUUID()}`;
-      const added = provider === 'cursor'
-        ? { id, label, provider, managed: false, credentialEnv, cursorUserId }
-        : { id, label, provider, managed: true, snapshotFile: join(snapshotRoot, `${id}.json`), ...(claudeConfigDir ? { claudeConfigDir } : {}) };
-      if (existing.some((profile) => profile.id === id || (added.snapshotFile && (profile.snapshotFile === added.snapshotFile || profile.codexHome === added.snapshotFile)))) throw new Error('Duplicate usage profile configuration.');
+      if (added.claudeConfigDir && existing.some((p) => p.claudeConfigDir === added.claudeConfigDir)) {
+        throw new Error('Another Claude Code account already uses this config directory.');
+      }
+      if (existing.some((p) => p.id === id || sourceKey(p) === sourceKey(added))) throw new Error('Duplicate usage profile configuration.');
       return { next: [...existing, added], result: { id, label, provider } };
     });
   }
@@ -329,45 +300,6 @@ export function createAccounts({
     return result;
   }
 
-  async function addLocalTool(input) {
-    const { provider } = input;
-    const label = labelOf(input.label);
-    if (label === null) throw new Error('Enter an account name of at most 80 characters.');
-    if (input.cursorUserId !== undefined || input.claudeConfigDir !== undefined || input.factoryHome !== undefined) throw new Error('Invalid usage account configuration.');
-    const credentialEnv = input.credentialEnv === undefined || input.credentialEnv === '' ? undefined : input.credentialEnv;
-    if (credentialEnv !== undefined && (!keyOptionProviders.has(provider) || typeof credentialEnv !== 'string' || !validEnv.test(credentialEnv))) throw new Error('Invalid usage account configuration.');
-    if (credentialEnv !== undefined) requireOwnVariable(provider, credentialEnv);
-    const login = storedLoginKinds[provider] ? input.login : undefined;
-    if (storedLoginKinds[provider] ? !storedLoginKinds[provider].includes(login) : input.login !== undefined) throw new Error('Choose which stored login to read.');
-    const entryId = storedLoginKinds[provider] && input.entryId ? input.entryId : undefined;
-    if (!validEntryId(input.entryId) || (input.entryId !== undefined && !storedLoginKinds[provider])) throw new Error('Choose which stored login to read.');
-    return mutate((existing) => {
-      if (existing.length >= maxProfiles) throw new Error('The dashboard already has 20 accounts.');
-      if (existing.some((profile) => profile.provider === provider && (profile.credentialEnv ?? null) === (credentialEnv ?? null) && (profile.login ?? null) === (login ?? null) && (profile.entryId ?? null) === (entryId ?? null))) throw new Error('Duplicate usage profile configuration.');
-      const id = `${provider}_${randomUUID()}`;
-      const added = { id, label, provider, managed: false, ...(credentialEnv ? { credentialEnv } : {}), ...(login ? { login } : {}), ...(entryId ? { entryId } : {}) };
-      return { next: [...existing, added], result: { id, label, provider } };
-    });
-  }
-
-  async function addFactory(input) {
-    const label = labelOf(input.label);
-    if (label === null) throw new Error('Enter an account name of at most 80 characters.');
-    if (input.cursorUserId !== undefined || input.claudeConfigDir !== undefined) throw new Error('Invalid usage account configuration.');
-    const factoryHome = input.factoryHome === undefined || input.factoryHome === '' ? homedir() : configDirOf(input.factoryHome);
-    if (!factoryHome) throw new Error('Enter the Factory home as an absolute or ~/ path.');
-    const credentialEnv = input.credentialEnv === undefined || input.credentialEnv === '' ? undefined : input.credentialEnv;
-    if (credentialEnv !== undefined && (typeof credentialEnv !== 'string' || !validEnv.test(credentialEnv))) throw new Error('Invalid usage account configuration.');
-    if (credentialEnv !== undefined) requireOwnVariable('factory-droid', credentialEnv);
-    return mutate((existing) => {
-      if (existing.length >= maxProfiles) throw new Error('The dashboard already has 20 accounts.');
-      if (existing.some((profile) => profile.provider === 'factory-droid' && profile.factoryHome === factoryHome && (profile.credentialEnv ?? null) === (credentialEnv ?? null))) throw new Error('Duplicate usage profile configuration.');
-      const id = `factory-droid_${randomUUID()}`;
-      const added = { id, label, provider: 'factory-droid', managed: false, factoryHome, ...(credentialEnv ? { credentialEnv } : {}) };
-      return { next: [...existing, added], result: { id, label, provider: 'factory-droid' } };
-    });
-  }
-
   /**
    * Server-side settings. Local sign-ins stay off until the user answers the first-run question,
    * which the dashboard shows while `localCredentialsChosen` is false.
@@ -388,7 +320,7 @@ export function createAccounts({
     return mutate(async (existing) => {
       const profile = existing.find((item) => item.id === id);
       if (!profile) throw new Error('Account was not found.');
-      if (!snapshotProviders.has(profile.provider)) throw new Error('This account does not support quota snapshots.');
+      if (!adapterFor(profile.provider).collector) throw new Error('This account does not support quota snapshots.');
       if (profile.claudeConfigDir) {
         // The transcript path survives Claude Code's subprocess env scrub; CLAUDE_CONFIG_DIR may not.
         const envDir = typeof env?.CLAUDE_CONFIG_DIR === 'string' && env.CLAUDE_CONFIG_DIR ? configDirOf(env.CLAUDE_CONFIG_DIR) : null;
@@ -432,8 +364,9 @@ export function createAccounts({
   const maxSettingsBytes = 1024 * 1024;
 
   function settingsFileFor(profile) {
-    if (profile.provider === 'claude-code') return profile.claudeConfigDir ? join(profile.claudeConfigDir, 'settings.json') : null;
-    if (profile.provider === 'antigravity') return antigravitySettingsFile;
+    const collector = adapterFor(profile.provider)?.collector;
+    if (collector === 'config') return profile.claudeConfigDir ? join(profile.claudeConfigDir, 'settings.json') : null;
+    if (collector === 'shared') return antigravitySettingsFile;
     return null;
   }
 

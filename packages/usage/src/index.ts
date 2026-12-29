@@ -1,3 +1,4 @@
+import { catalog } from './providers/catalog.js';
 import { cleanLabel, hasNewMeasure, isErrorKind, isMeasures, isMissingMeasure, isTime, measuresOf,
   type ErrorKind, type Measure, type MissingMeasure } from './measures.js';
 export type { ErrorKind, MissingReason, Measure, MissingMeasure, SpendDay } from './measures.js';
@@ -5,7 +6,8 @@ export type { ErrorKind, MissingReason, Measure, MissingMeasure, SpendDay } from
 export const USAGE_SCHEMA_VERSION = 1 as const;
 export const USAGE_VIEW_ID = 'subset.usage.dashboard@1' as const;
 
-export const USAGE_PROVIDERS = ['codex-chatgpt', 'claude-code', 'antigravity', 'cursor', 'cursor-local', 'factory-droid', 'amp', 'devin', 'pi', 'opencode', 'omp', 'hermes'] as const;
+export const USAGE_PROVIDERS = ['codex-chatgpt', 'claude-code', 'antigravity', 'cursor', 'cursor-local', 'factory-droid', 'amp', 'devin', 'pi', 'opencode', 'omp', 'hermes',
+  'openrouter', 'vercel-ai-gateway', 'vercel', 'xai', 'depot', 'boat', 'instabox', 'digitalocean', 'railway', 'gamma', 'manus'] as const;
 export type KnownUsageProvider = (typeof USAGE_PROVIDERS)[number];
 /** Only for display when a stored account or an incoming status needs a newer version. */
 export type UsageProvider = KnownUsageProvider | 'unknown';
@@ -19,15 +21,15 @@ export const accountLabel = (value: string): string => {
 /** Agent harnesses that read another service's subscription through a login they store. */
 export const HARNESS_PROVIDERS: readonly UsageProvider[] = ['pi', 'opencode', 'omp', 'hermes'];
 
-/** Providers whose key can come from a named environment variable, with the words such a name uses. */
-const CREDENTIAL_ENV_WORDS: Partial<Record<UsageProvider, string>> = { cursor: 'CURSOR', 'factory-droid': 'FACTORY|DROID', amp: 'AMP', devin: 'DEVIN|WINDSURF' };
 /**
  * Whether a provider may read its key from this variable. The value is sent to the provider, so the
  * name must include the provider's own name as a word (`CURSOR_TEAM_KEY`, `WORK_AMP_KEY`); any other
  * variable, such as `GITHUB_TOKEN`, holds a secret for somebody else.
  */
-export function credentialEnvAllowed(provider: UsageProvider, name: unknown): boolean {
-  const words = Object.hasOwn(CREDENTIAL_ENV_WORDS, provider) ? CREDENTIAL_ENV_WORDS[provider] : undefined;
+export function credentialEnvAllowed(provider: UsageProvider, name: unknown, slot?: string): boolean {
+  if (provider === 'unknown' || !Object.hasOwn(catalog, provider)) return false;
+  const fields = catalog[provider].credentials;
+  const words = (slot === undefined ? fields[0] : fields.find((field) => field.slot === slot))?.envWords;
   return !!words && typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) && new RegExp(`(^|_)(${words})(_|$)`, 'i').test(name);
 }
 

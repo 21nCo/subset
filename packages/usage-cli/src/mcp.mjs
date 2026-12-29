@@ -6,7 +6,7 @@ import diagnostics from 'node:diagnostics_channel';
 import { basename } from 'node:path';
 import { defineMcpFnServer } from '@mcpfn/core';
 import { USAGE_PROVIDERS, agentUsageResult } from '@subset.dev/usage-core';
-import { providerMeta } from '@subset.dev/usage-core/present';
+import { catalog } from '@subset.dev/usage-core/providers/catalog';
 import { dashboardResource, dashboardToolMetadata } from './mcp-app.mjs';
 
 export { dashboardHtmlFile } from './mcp-app.mjs';
@@ -31,7 +31,7 @@ const INSTRUCTIONS = 'Subset usage reports AI subscription usage (quota left, re
 /** `ChatGPT (codex-chatgpt), Claude (claude-code)` for the providers the configuration names, once each. */
 function providersText(providers) {
   if (providers === null) return 'The usage configuration could not be read when this server started; usage_status reports why.';
-  const names = [...new Set(providers)].map((provider) => `${providerMeta[provider]?.name ?? provider} (${provider})`);
+  const names = [...new Set(providers)].map((provider) => `${catalog[provider]?.name ?? provider} (${provider})`);
   // `status` also shows the signed-in default Claude Code account without it being configured.
   const claude = providers.includes('claude-code') ? '' : ' Claude Code\'s default sign-in on this computer appears too, if there is one.';
   return `${names.length ? `Providers configured when this server started: ${names.join(', ')}.` : 'No accounts were configured when this server started.'}${claude} Call usage_status for the current accounts.`;

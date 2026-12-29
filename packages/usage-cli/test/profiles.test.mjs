@@ -651,3 +651,27 @@ test('writes to the destination of a dangling settings symlink', async (t) => {
   assert.equal((await lstat(join(configDir, 'settings.json'))).isSymbolicLink(), true);
   assert.equal(JSON.parse(await readFile(join(dotfiles, 'settings.json'), 'utf8')).statusLine.command, `collect --account ${added.id}`);
 });
+
+test('all twelve present profiles keep their public list and serialized field order', async (t) => {
+  const { root, options, accounts, configure } = await fixture(t);
+  const fields = [
+    ['codex-chatgpt', { codexHome: options.currentHome }, { current: true }],
+    ['claude-code', { snapshotFile: join(root, 'a.json'), claudeConfigDir: root }, { claudeConfigDir: root, defaultClaude: false }],
+    ['antigravity', { snapshotFile: join(root, 'b.json') }, {}],
+    ['cursor', { credentialEnv: 'CURSOR_KEY', cursorUserId: 'user_test' }, {}],
+    ['cursor-local', {}, { apiKeyConfigured: false }],
+    ['factory-droid', { factoryHome: root, credentialEnv: 'FACTORY_KEY' }, { factoryHome: root, apiKeyConfigured: true }],
+    ['amp', { credentialEnv: 'AMP_KEY' }, { apiKeyConfigured: true }],
+    ['devin', {}, { apiKeyConfigured: false }],
+    ['pi', { login: 'chatgpt' }, { login: 'chatgpt' }],
+    ['opencode', { login: 'opencode-go' }, { login: 'opencode-go' }],
+    ['omp', { login: 'claude', entryId: '2', dataDir: root }, { login: 'claude', entryId: '2' }],
+    ['hermes', { login: 'claude' }, { login: 'claude' }],
+  ];
+  const base = (provider) => ({ id: provider, label: 'Test', provider, managed: false });
+  const profiles = fields.map(([provider, stored]) => ({ ...base(provider), ...stored }));
+  await configure(profiles);
+  assert.deepEqual(await accounts.list(), fields.map(([provider, , listed]) => ({ ...base(provider), current: false, ...listed })));
+  await accounts.renameProfile('amp', 'Test');
+  assert.equal(await readFile(options.profilesFile, 'utf8'), JSON.stringify(profiles, null, 2) + '\n');
+});
