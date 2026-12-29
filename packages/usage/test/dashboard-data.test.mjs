@@ -301,3 +301,10 @@ test('a retained expiring credit never claims that the provider reports no end d
   assert.ok(!m.headlines({ provider: m.provider(ocean.provider), accounts: [ocean] })
     .some((entry) => entry.value === 'No end date'));
 });
+
+test('hidden duplicates show the original account name and never affect the visible total', () => {
+  const dashboard = read({ ...data.status, accounts: [raw('router'), { ...raw('copy'), hidden: true }] });
+  assert.equal(dashboard.accounts[1].sameAs, dashboard.accounts[0].name);
+  assert.deepEqual(dashboard.visible.map((account) => account.id), ['router']);
+  assert.equal(m.totals(dashboard.visible).spend, 88.1);
+});

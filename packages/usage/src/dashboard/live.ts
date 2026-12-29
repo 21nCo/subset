@@ -221,7 +221,7 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
     bankedList: banked?.credits?.map((credit, index) => ({ name: cleanLabel(credit.title || `Reset ${index + 1}`),
       granted: credit.grantedAt ? day(credit.grantedAt) : undefined, expires: credit.expiresAt ? day(credit.expiresAt) : undefined,
       at: credit.expiresAt ? Date.parse(credit.expiresAt) : Infinity })).sort((a, b) => a.at - b.at).map(({ at: _, ...credit }) => credit),
-    hidden: account.hidden, pinned: account.pinned, sameAsId: account.sameAs, sameAs: account.sameAs,
+    hidden: account.hidden, pinned: account.pinned, sameAsId: account.sameAs,
     quota: quota.length ? quota : undefined, gaps: missing.length ? gaps : undefined, missing,
     measuresLeftOut: newer ? 0 : account.measuresLeftOut ?? 0, unknown: unknownQuota ? reasons[0] : undefined,
     ...figures(account, readings, measures, now),
@@ -239,6 +239,8 @@ export function liveAccounts(status: UsageStatus, history?: UsageHistory, now = 
     return [entry];
   });
   const visible = accounts.filter((item) => !item.hidden);
+  const all = new Map(accounts.map((item) => [item.id, item.name]));
+  for (const item of accounts) if (item.hidden && item.sameAsId) item.sameAs = all.get(item.sameAsId);
   const first = new Map(visible.map((item) => [item.id, item]));
   for (const item of visible) {
     if (!item.sameAsId) continue;
