@@ -11,14 +11,13 @@ final class DictationAppController: ObservableObject {
     /// Whether the current fn press started a session. Only that press's release inserts,
     /// so a press during finalization or during a window-started session does nothing.
     private var pressStartedSession = false
-    /// Runs only while Accessibility is missing, to notice when it is granted in System Settings.
-    private var accessibilityTimer: Timer?
 
     init(manager: DictationManager = DictationManager()) {
         self.manager = manager
         startHotkeyMonitoring()
         observeRecordingState()
         observeAccessibility()
+        watchPermissions()
     }
 
     deinit {
@@ -63,18 +62,18 @@ final class DictationAppController: ObservableObject {
         manager.$isAccessibilityTrusted
             .removeDuplicates()
             .sink { [weak self] isTrusted in
-                guard let self else { return }
-                accessibilityTimer?.invalidate()
-                accessibilityTimer = nil
-                if isTrusted {
-                    hotkeyMonitor.reinstallMonitors()
-                } else {
-                    accessibilityTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.manager.refreshAccessibilityStatus() }
-                    }
-                }
+                if isTrusted { self?.hotkeyMonitor.reinstallMonitors() }
             }
             .store(in: &cancellables)
+    }
+
+    /// Permissions are given and removed in System Settings without telling the app, also while the window is
+    /// closed, so they are re-read for as long as the app runs. Only a change is published.
+    private func watchPermissions() {
+        let timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.manager.refreshPermissionStatus() }
+        }
+        timer.tolerance = 0.5
     }
 
     private func observeRecordingState() {
