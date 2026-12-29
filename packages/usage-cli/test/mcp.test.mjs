@@ -68,7 +68,8 @@ test('tools/list returns the two read-only tools with their schemas, annotations
     assert.match(tool.description, /The data is local/, tool.name);
     // Each description lists the configured providers once each, and says how to read stale and unavailable values.
     assert.match(tool.description, /Providers configured when this server started: ChatGPT \(codex-chatgpt\), Claude \(claude-code\), Hermes \(hermes\), Amp \(amp\)\./, tool.name);
-    assert.match(tool.description, /more than 5 minutes|older than 5 minutes/, tool.name);
+    assert.match(tool.description, /stale when its age exceeds the account's staleAfterMs in usage_status/, tool.name);
+    assert.doesNotMatch(tool.description, /5 minutes|five minutes/, tool.name);
     assert.match(tool.description, /unavailable[^.]*not zero/, tool.name);
     assert.ok(tool.title, tool.name);
   }
@@ -77,7 +78,7 @@ test('tools/list returns the two read-only tools with their schemas, annotations
   const { hours, accountId } = byName.usage_history.inputSchema.properties;
   assert.deepEqual([hours.type, hours.minimum, hours.maximum], ['integer', 1, 168]);
   assert.equal(accountId.pattern, '^[a-zA-Z0-9_-]{1,64}$');
-  assert.match(byName.usage_status.description, /older than 5 minutes is stale/);
+  assert.match(byName.usage_status.description, /stale when its age exceeds the account's staleAfterMs/);
   // The filter applies to the result; it does not make the call faster.
   assert.match(byName.usage_status.description, /only that provider's accounts; every account is still read/);
   assert.match(byName.usage_status.description, /null percentage or reset time is unavailable, not zero/);
@@ -918,4 +919,117 @@ test('subset-usage mcp takes no arguments and is listed in --help', () => {
   assert.equal(extra.stdout, '');
   const help = spawnSync(process.execPath, ['src/server.mjs', '--help'], { cwd: hostDirectory, encoding: 'utf8', timeout: 10_000 });
   assert.match(help.stdout, /^ {2}mcp {2,}Run a read-only MCP server on stdin and stdout/m);
+});
+
+test('usage_history filters daily series by account and calendar day and omits empty measures', async (t) => {
+  const credit = (date, amount) => ({ date, amount, at: date + 'T01:00:00.000Z' });
+  const spend = (date, amount) => ({ date, amount, basis: 'reported' });
+  const old = { date: '2026-10-20', at: '2026-10-20T08:00:00Z', amount: 50, periodStart: null };
+  const balance = { type: 'credit', unit: 'credits', days: [credit('2026-10-20', 7), credit('2026-10-27', 3), credit('2026-10-30', 2)] };
+  const activity = { type: 'spend', unit: 'USD', timeZone: 'UTC', base: old,
+    last: { date: '2026-10-28', at: '2026-10-28T09:00:00Z', amount: 54, periodStart: null },
+    days: [spend('2026-10-26', 1), spend('2026-10-27', 2), spend('2026-10-28', 3), spend('2026-10-29', 4)] };
+  const history = { schemaVersion: 1, series: { one: { balance, activity }, two: { balance } } };
+  const { call, mcp } = await session(t, { readMeasures: async () => history });
+  const tools = await mcp.listTools();
+  assert.deepEqual(validateMcpFnSchemaPortability(tools.find((tool) => tool.name === 'usage_history').outputSchema, 'history'), []);
+  const result = await call('usage_history', { accountId: 'one', hours: 30 });
+  assert.equal(result.isError, undefined, JSON.stringify(result));
+  assert.deepEqual(result.structuredContent.measures, { one: {
+    balance: { ...balance, days: [balance.days[1]] },
+    activity: { ...activity, base: null, days: activity.days.slice(1, 3) },
+  } });
+  assert.deepEqual(result.structuredContent.series, {});
+  assert.match(result.content[0].text, /^one balance credit .*2026-10-27.* 3$/m);
+  assert.match(result.content[0].text, /^one activity spend .*2026-10-27 2 .*2026-10-28 3 /m);
+  assert.doesNotMatch(result.content[0].text, /2026-10-26|2026-10-29|No usage history/);
+  assert.equal('measures' in (await call('usage_history', { accountId: 'missing' })).structuredContent, false);
+  assert.equal(history.series.one.activity.days.length, 4);
+});
+
+test('usage_history returns net-credit daily spend alongside another account', async (t) => {
+  const total = { at: '2026-10-28T09:00:00Z', date: '2026-10-28', amount: null, periodStart: null };
+  const corrected = { type: 'spend', unit: 'USD', timeZone: 'America/Los_Angeles',
+    base: { ...total, at: '2026-10-27T09:00:00Z', date: '2026-10-27' }, last: total,
+    days: [{ date: '2026-10-27', basis: 'reported', amount: 3 }] };
+  const normal = { ...corrected, base: null, last: { ...total, amount: 8 },
+    days: [{ date: '2026-10-27', basis: 'reported', amount: 8 }] };
+  const series = { vercel: { spend: corrected }, other: { spend: normal } };
+  const { call, mcp } = await session(t, { readMeasures: async () => ({ schemaVersion: 1, series }) });
+  await mcp.listTools();
+  const result = await call('usage_history');
+  assert.equal(result.isError, undefined, JSON.stringify(result));
+  assert.deepEqual(result.structuredContent.measures, series);
+  assert.match(result.content[0].text, /^vercel spend spend .*2026-10-27 3 \(reported\) No spend figure is available for this period\.$/m);
+  assert.match(result.content[0].text, /^other spend spend .*2026-10-27 8 \(reported\)$/m);
+});
+
+for (const quotaRecorded of [false, true]) {
+  test(`usage_history explains daily omissions with ${quotaRecorded ? '' : 'no '}quota points`, async (t) => {
+    const credit = { type: 'credit', unit: 'USD', days: [{ date: '2026-10-28', at: '2026-10-28T01:00:00Z', amount: 20 }] };
+    const series = quotaRecorded ? { claude_work: { ['five_hour\u00005-hour']: [[NOW, 25]] } } : {};
+    const { call, mcp } = await session(t, {
+      readHistory: async () => ({ schemaVersion: 1, series }),
+      readMeasures: async () => ({ schemaVersion: 1, series: { personal: { credit } } }),
+      measureAccountIds: async () => { throw new Error('Could not read usage profiles configuration.'); },
+    });
+    await mcp.listTools();
+    const result = await call('usage_history');
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    assert.deepEqual(result.structuredContent.series, series);
+    assert.equal(result.structuredContent.measures, undefined);
+    const { text } = result.content[0];
+    assert.match(text, /Daily figures were left out because the account configuration could not be read\./);
+    assert.match(text, quotaRecorded ? /^claude_work 5-hour: 1 point; used 25%/m : /^No quota history in the last 48 hours\./);
+    assert.doesNotMatch(text, /nothing was recorded|personal credit/i);
+  });
+}
+
+test('MCP lists both sets of providers and leaves hidden accounts out of the text', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-usage-mcp-marks-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const profiles = join(root, 'profiles.json');
+  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ defaultClaudeDismissed: true }));
+  await writeFile(profiles, JSON.stringify([{ id: 'old', provider: 'claude-code', snapshotFile: join(root, 'missing'), pinned: true }]));
+  await writeFile(join(root, 'usage-accounts.json'), JSON.stringify({ schemaVersion: 1, accounts: [
+    { id: 'secret_name', label: 'Work account', provider: 'openrouter', credentials: { key: 'OPENROUTER_MISSING' }, hidden: true, pinned: true },
+  ] }));
+  const at = new Date().toISOString();
+  const day = { at, date: at.slice(0, 10), amount: 4 };
+  const balance = { type: 'credit', unit: 'USD', days: [day] };
+  await writeFile(join(root, 'usage-measures.json'), JSON.stringify({ schemaVersion: 1, series: { old: { balance } } }));
+  const before = await tree(root);
+  const mcp = startMcp({ HOME: root, TZ: 'UTC', SUBSET_USAGE_PROFILES_FILE: profiles, SUBSET_USAGE_DATA_DIR: root, OPENROUTER_OTHER: 'test-api-token' });
+  t.after(() => mcp.child.kill());
+  await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  mcp.send({ method: 'notifications/initialized' });
+  for (const tool of (await mcp.request('tools/list', {})).result.tools) {
+    assert.match(tool.description, /Claude \(claude-code\), OpenRouter \(openrouter\)/);
+    assert.match(tool.description, /staleAfterMs/);
+    assert.doesNotMatch(tool.description, /(?:5|five) minutes/i);
+    assert.match(tool.description, /configured keys/);
+  }
+  const status = (await mcp.request('tools/call', { name: 'usage_status', arguments: {} })).result;
+  assert.ok(isUsageStatus(status.structuredContent));
+  assert.deepEqual(status.structuredContent.accounts.map(({ hidden, pinned }) => [hidden, pinned]), [[undefined, true], [true, true]]);
+  assert.match(status.content[0].text, /1 account hidden/);
+  assert.doesNotMatch(status.content[0].text, /secret_name|Work account/);
+  const history = (await mcp.request('tools/call', { name: 'usage_history', arguments: {} })).result;
+  assert.deepEqual(history.structuredContent.measures, { old: { balance } });
+  mcp.child.stdin.end();
+  assert.equal((await mcp.exited)[0], 0);
+  assert.doesNotMatch(JSON.stringify(mcp.frames) + mcp.stderr(), /test-api-token|OPENROUTER_OTHER/);
+  assert.deepEqual(await tree(root), before);
+});
+
+test('MCP measure history lists only accounts from the selected configuration', async (t) => {
+  const credit = { type: 'credit', unit: 'USD', days: [{ date: '2026-10-28', at: '2026-10-28T01:00:00Z', amount: 20 }] };
+  const { call } = await session(t, {
+    measureAccountIds: async () => ['personal'],
+    readMeasures: async () => ({ schemaVersion: 1, series: { personal: { credit }, work: { credit } } }),
+  });
+  const all = await call('usage_history', { hours: 168 });
+  assert.deepEqual(Object.keys(all.structuredContent.measures), ['personal']);
+  const other = await call('usage_history', { accountId: 'work', hours: 168 });
+  assert.equal(other.structuredContent.measures, undefined);
 });

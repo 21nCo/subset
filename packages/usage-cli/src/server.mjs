@@ -6,23 +6,18 @@ import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createUsageStatus } from '@subset.dev/usage-core';
-import { readCodexProfile } from '@subset.dev/usage-core/codex';
-import { readSnapshotProfile } from '@subset.dev/usage-core/snapshots';
-import { readCursorProfile } from '@subset.dev/usage-core/cursor';
-import { claudeBuiltInConfigDir, readClaudeAuthStatus, withClaudeAuth } from '@subset.dev/usage-core/claude';
-import { readClaudeOAuthUsage } from '@subset.dev/usage-core/claude-oauth';
-import { readAntigravityEmail } from '@subset.dev/usage-core/local-auth';
-import { readFactoryProfile } from '@subset.dev/usage-core/factory';
-import { readAmpProfile } from '@subset.dev/usage-core/amp';
-import { readCursorLocalProfile } from '@subset.dev/usage-core/cursor-local';
-import { readDevinProfile } from '@subset.dev/usage-core/devin';
-import { listStoredLogins, memoizedStoredLogins, readStoredLoginProfile, storedLoginAccount } from '@subset.dev/usage-core/stored-logins';
-import { consumeCodexResetCredit } from '@subset.dev/usage-core/codex';
+import { createUsageStatus, credentialEnvAllowed, HARNESS_PROVIDERS } from '@subset.dev/usage-core';
+import { catalog } from '@subset.dev/usage-core/providers/catalog';
+import { adapterFor } from '@subset.dev/usage-core/providers/registry';
+import { claudeBuiltInConfigDir, readClaudeAuthStatus } from '@subset.dev/usage-core/claude';
+import { listStoredLogins, memoizedStoredLogins, storedLoginAccount } from '@subset.dev/usage-core/stored-logins';
 import { emptyUsageHistory, isUsageHistory, recordUsageHistory, removeHistoryAccount } from '@subset.dev/usage-core/history';
-import { createAccounts } from './accounts.mjs';
+import { emptyMeasureHistory, isMeasureHistory, recordMeasureHistory, removeMeasureAccount } from '@subset.dev/usage-core/measure-history';
+import { measuresOf } from '@subset.dev/usage-core/measures';
+import { busy, full, marksOf, maxAccounts } from './key-accounts.mjs';
+import { collectorOffAfterFailedRemoval, createAccounts } from './accounts.mjs';
 import { claimServe } from './instance.mjs';
-import { createThrottle, withDeadline } from './reads.mjs';
+import { createReader, publicAccounts, withFallback } from './reads.mjs';
 import { removeOpeningPages, writeOpeningPage } from './opening-page.mjs';
 import { ownFolder, ownSignIns, removeForeignCollectors, safeAbove } from './own-folder.mjs';
 import { createSession } from './session.mjs';
@@ -55,52 +50,100 @@ const accounts = createAccounts({ profilesFile, readClaudeAuth: claudeAuth, ...(
   snapshotRoot: resolve(dataDirectory, 'usage-snapshots'),
 } : {}) });
 
+const canReadLocal = async () => (await accounts.usagePreferences()).localCredentials;
 const dataRoot = dataDirectory ?? resolve(homedir(), '.local/share/subset');
-// Usage history holds only observation times and percentages for trend charts.
-const historyFile = resolve(dataRoot, 'usage-history.json');
-let historyQueue = Promise.resolve();
 const logFailure = (what, error) => process.stderr.write(`subset-usage: ${what} failed (${error?.code ?? error?.cause?.code ?? error?.cause?.name ?? error?.name ?? 'unknown'})\n`);
-/** The stored history; no file is an empty history, and an unreadable or invalid file is an error. */
-async function readStoredHistory() {
-  const read = await readStateFile(historyFile, isUsageHistory);
-  if (read.state === 'ok') return read.value;
-  if (read.state === 'missing') return emptyUsageHistory();
-  throw read.error;
+
+// The page tolerates an unreadable history. MCP distinguishes it from an empty one.
+// Keep each file's queue independent so a failed write never prevents the other.
+function historyStore(name, valid, empty, record, remove) {
+  const file = resolve(dataRoot, name);
+  let queue = Promise.resolve();
+  async function read() {
+    const result = await readStateFile(file, valid);
+    if (result.state === 'ok') return result.value;
+    if (result.state === 'missing') return empty();
+    throw result.error;
+  }
+  function update(change) {
+    const writing = queue.then(async () => {
+      const history = await valueToReplace(file, valid) ?? empty();
+      await writeStateFile(file, JSON.stringify(change(history)));
+    });
+    queue = writing.catch((error) => logFailure('saving ' + name, error));
+    return writing;
+  }
+  function clear() {
+    const clearing = queue.then(async () => {
+      const names = await readdir(dataRoot);
+      for (const entry of names) if (entry.startsWith(basename(setAsidePrefix(file)))) await rm(resolve(dataRoot, entry), { force: true });
+      await rm(file, { force: true });
+    });
+    queue = clearing.catch(() => {});
+    return clearing;
+  }
+  return {
+    read, load: () => read().catch(empty), clear,
+    // A history error must not hide current usage. Explicit deletion reports it.
+    record: (current, days) => update((history) => record(history, current, days)).catch(() => {}),
+    remove: (id) => update((history) => remove(history, id)),
+  };
 }
-// The dashboard shows an empty history when the file cannot be read; the next write keeps that file aside.
-const loadHistory = () => readStoredHistory().catch(() => emptyUsageHistory());
-function recordHistory(current) { return updateHistory((history) => recordUsageHistory(history, current)); }
-function updateHistory(change) {
-  historyQueue = historyQueue.then(async () => {
-    const history = await valueToReplace(historyFile, isUsageHistory) ?? emptyUsageHistory();
-    await writeStateFile(historyFile, JSON.stringify(change(history)));
-  }).catch((error) => logFailure('saving the usage history', error));
-  return historyQueue;
-}
-/** Deletes the history, with any unreadable copies kept aside. */
-function clearHistory() {
-  const clearing = historyQueue.then(async () => {
-    const names = await readdir(dirname(historyFile)).catch(() => []);
-    for (const name of names) if (name.startsWith(basename(setAsidePrefix(historyFile)))) await rm(resolve(dirname(historyFile), name), { force: true });
-    await rm(historyFile, { force: true });
-  });
-  historyQueue = clearing.catch(() => {});
-  return clearing;
+const quotaHistory = historyStore('usage-history.json', isUsageHistory, emptyUsageHistory,
+  (history, current) => recordUsageHistory(history, current), removeHistoryAccount);
+const measureHistory = historyStore('usage-measures.json', isMeasureHistory, emptyMeasureHistory,
+  (history, current, spendDays) => recordMeasureHistory(history, current, { spendDays }), removeMeasureAccount);
+const histories = [quotaHistory, measureHistory];
+// A slow status read that began before deletion must not restore deleted points.
+const recording = new Set();
+async function recordedStatus() {
+  const removed = new Set();
+  recording.add(removed);
+  try {
+    const spendDays = Object.create(null);
+    const current = await status({ spendDays });
+    if (recording.has(removed)) {
+      const kept = { ...current, accounts: current.accounts.filter(({ id }) => !removed.has(id)) };
+      await Promise.all(histories.map((history) => history.record(kept, spendDays)));
+    }
+    return current;
+  } finally { recording.delete(removed); }
 }
 
-const throttled = createThrottle();
-const codexKey = (profile) => `codex:${profile.id}:${profile.codexHome}`;
-// No account may hold up the others for longer. A Claude read stops waiting for its live part (which
-// can show several keychain prompts) earlier, so its collected snapshot still shows.
-const ACCOUNT_DEADLINE_MS = 90_000;
-const CLAUDE_LIVE_DEADLINE_MS = 75_000;
-const timedOut = { code: 'read_timed_out', message: 'Reading this account took too long. The next refresh shows it if the read has finished.' };
-// Readers attach retryAfterMs for the throttle and workspaceId for login matching; neither is sent.
-const publicAccount = ({ retryAfterMs: _retry, workspaceId: _workspace, ...account }) => account;
-const needsLocalSignIns = (profile, tool) => ({
-  id: profile.id, label: profile.label, provider: profile.provider, source: `${tool} sign-in`, plan: null, observedAt: null, state: 'unauthorized', windows: [], resetCredits: null,
-  errors: [{ code: 'local_sign_ins_off', message: `Turn on local sign-ins in Settings to read ${tool}'s stored login.` }],
-});
+const reader = createReader();
+const checks = new Map();
+
+function variables() {
+  const names = Object.keys(process.env).sort();
+  return Object.fromEntries(Object.values(catalog).filter((info) => info.credentials.length).map(({ id, credentials }) =>
+    [id, Object.fromEntries(credentials.map(({ slot }) =>
+      [slot, names.filter((name) => credentialEnvAllowed(id, name, slot) && process.env[name]?.trim()).slice(0, 20)]))]));
+}
+
+// Use the same validation and read pool as a saved account. A probe has its own
+// temporary ID so it cannot inherit old values, or change a saved account's wait.
+function checkProfile(input) {
+  const profile = accounts.candidateFor(input);
+  if (!profile.credentials && !profile.credentialEnv) throw new Error('Invalid usage account configuration.');
+  const adapter = adapterFor(profile.provider);
+  const key = adapter.kind === 'key' ? adapter.sourceKey(profile)
+    : JSON.stringify([profile.provider, profile.credentialEnv, profile.cursorUserId]);
+  const now = Date.now();
+  for (const [source, entry] of checks) if (entry.until <= now) checks.delete(source);
+  if (checks.has(key)) return checks.get(key).answer;
+  const entry = { until: Infinity };
+  entry.answer = reader.read(profile, { localCredentials: false }).then((result) => {
+    const [account] = publicAccounts([result]);
+    const gives = new Set(account.windows.length ? ['quota'] : []);
+    for (const measure of measuresOf(account)) gives.add(measure.type);
+    return { state: account.state, errors: account.errors, gives: [...gives] };
+  }).finally(() => {
+    reader.forget(profile.id);
+    entry.until = Date.now() + 60_000;
+  });
+  checks.set(key, entry);
+  return entry.answer;
+}
 
 // Claude status-line snapshots carry no identity. The host remembers which email each Claude
 // account was signed in as; a snapshot observed before a sign-in change belongs to the previous
@@ -119,9 +162,9 @@ async function claudeIdentityRecord() {
  * A long-lived reader that does not persist (`mcp`) passes `identitySession`, which keeps the
  * identity periods it observed across reads and decides, when each account is bound, which
  * snapshots show (see `claudeIdentityPeriod` in mcp.mjs).
- * @param {{ persist?: boolean, identitySession?: ReturnType<typeof import('./mcp.mjs').identitySession> }} [options]
+ * @param {{ persist?: boolean, spendDays?: Record<string, import('@subset.dev/usage-core').SpendDay[]>, identitySession?: ReturnType<typeof import('./mcp.mjs').identitySession> }} [options]
  */
-async function status({ persist = true, identitySession } = {}) {
+async function status({ persist = true, identitySession, spendDays } = {}) {
   // A missing or failed Claude CLI must not hide the other accounts.
   let configured;
   if (persist) {
@@ -129,8 +172,10 @@ async function status({ persist = true, identitySession } = {}) {
     configured = await accounts.profiles();
   } else {
     const candidate = await accounts.defaultClaudeCandidate().catch(() => null);
-    configured = [...await accounts.profiles(), ...(candidate ? [candidate] : [])];
+    configured = await accounts.profiles();
+    if (candidate && configured.length < maxAccounts && !configured.some((p) => p.id === candidate.id || p.claudeConfigDir === candidate.claudeConfigDir)) configured.push(candidate);
   }
+  configured = configured.slice(0, maxAccounts);
   // A session reads the file as it binds each account, below.
   const recorded = identitySession ? null : await readStateFile(identitiesFile);
   const identities = recorded?.state === 'ok' ? recorded.value : {};
@@ -176,69 +221,20 @@ async function status({ persist = true, identitySession } = {}) {
   const { localCredentials } = await accounts.usagePreferences();
   // Each tool's login store is read once per status read.
   const entries = memoizedStoredLogins();
-  const harnessNames = { pi: 'Pi', opencode: 'OpenCode', omp: 'omp', hermes: 'Hermes' };
-  const isStoredLogin = (profile) => Object.hasOwn(harnessNames, profile.provider);
+  const isStoredLogin = (profile) => HARNESS_PROVIDERS.includes(profile.provider);
   const isHarnessLogin = (profile) => isStoredLogin(profile) && (profile.login === 'chatgpt' || profile.login === 'claude');
   // Cached live results are keyed by the stored login's identity hash (account, workspace, and
   // token), so replacing or signing out a login never shows the previous login's usage.
   const logins = new Map(await Promise.all(configured.filter(isStoredLogin).map(async (profile) =>
-    [profile.id, localCredentials ? await storedLoginAccount(profile, entries).catch(() => null) : null])));
+    [profile.id, localCredentials ? await reader.schedule(async () => await canReadLocal() ? storedLoginAccount(profile, entries) : null).catch(() => null) : null])));
 
-  const readOne = async (profile) => {
-    if (profile.provider === 'cursor') return { ...publicAccount(await throttled(`cursor:${profile.id}:${profile.credentialEnv}:${profile.cursorUserId}`, 60_000, () => readCursorProfile(profile))), label: profile.label };
-    if (profile.provider === 'factory-droid') return publicAccount(await throttled(`factory:${profile.id}:${localCredentials}`, 60_000, () => readFactoryProfile(profile, { localCredentials })));
-    if (profile.provider === 'cursor-local') {
-      if (!localCredentials) return needsLocalSignIns(profile, 'Cursor');
-      return publicAccount(await throttled(`cursor-local:${profile.id}`, 120_000, () => readCursorLocalProfile(profile)));
-    }
-    if (profile.provider === 'amp') return publicAccount(await throttled(`amp:${profile.id}`, 60_000, () => readAmpProfile(profile)));
-    if (profile.provider === 'devin') return publicAccount(await throttled(`devin:${profile.id}:${localCredentials}`, 60_000, () => readDevinProfile(profile, { localCredentials })));
-    if (isStoredLogin(profile)) {
-      if (!localCredentials) return needsLocalSignIns(profile, harnessNames[profile.provider]);
-      return publicAccount(await throttled(`${profile.provider}:${profile.id}:${logins.get(profile.id)?.identity ?? 'none'}`, 120_000, () => readStoredLoginProfile(profile, { entries })));
-    }
-    if (profile.provider === 'claude-code' && profile.claudeConfigDir) {
-      // `claude auth status` runs first so Claude Code can refresh its own token before a live read.
-      const { value, at } = claudeAuthEntry(profile.claudeConfigDir);
-      const auth = await value;
-      const snapshot = await boundToIdentity(profile, await readSnapshotProfile(profile), auth, at);
-      // The sign-in wrapper rewrites a missing snapshot's message; keep the identity-change reason.
-      const identityError = snapshot.errors.find((error) => error.code === 'claude_identity_changed');
-      const authed = withClaudeAuth(snapshot, auth);
-      const fallback = identityError && auth?.loggedIn ? { ...authed, errors: [identityError] } : authed;
-      if (!localCredentials || auth?.loggedIn === false) return fallback;
-      const live = await withDeadline(throttled(`claude:${profile.id}:${auth?.email ?? ''}`, 300_000, async () => {
-        const result = await readClaudeOAuthUsage(profile, { isDefault: profile.claudeConfigDir === claudeBuiltInConfigDir() });
-        if (result.kind === 'ok') return result.account;
-        if (result.kind === 'no-credential') return { noCredential: true, errors: [] };
-        return { liveError: result, errors: [{ code: result.code, message: result.message }], retryAfterMs: result.retryAfterMs };
-      }), CLAUDE_LIVE_DEADLINE_MS, () => ({ liveError: { ...timedOut, state: 'unavailable' } }));
-      // A live read without windows does not replace collected snapshot windows.
-      if (live.observedAt && (live.windows.length || !snapshot.windows.length)) return withClaudeAuth({ ...live, plan: live.plan ?? snapshot.plan }, auth);
-      if (live.observedAt || live.noCredential) return fallback;
-      const failure = live.liveError;
-      // Keep any collected snapshot, and say why the live read failed.
-      return { ...fallback, state: fallback.windows.length ? fallback.state : failure.state,
-        errors: [{ code: failure.code, message: failure.message }, ...fallback.errors.filter((error) => error.code !== 'claude_awaiting_snapshot')] };
-    }
-    if (profile.provider === 'antigravity') {
-      // The status line carries no identity; with local sign-ins on, show the CLI's signed-in email.
-      const account = await readSnapshotProfile(profile);
-      const email = localCredentials ? await readAntigravityEmail() : null;
-      return email ? { ...account, email } : account;
-    }
-    if (profile.provider === 'claude-code') return readSnapshotProfile(profile);
-    // Each read starts a codex app-server. The workspace ID stays for login matching, below.
-    return { ...await throttled(codexKey(profile), 30_000, () => readCodexProfile(profile)), label: profile.label };
+  const context = {
+    localCredentials, canReadLocal, entries, login: (id) => logins.get(id) ?? null,
+    claudeAuth: claudeAuthEntry, bindClaudeIdentity: boundToIdentity,
   };
-  const readInTime = (profile) => withDeadline(readOne(profile), ACCOUNT_DEADLINE_MS, () => ({
-    id: profile.id, label: profile.label, provider: profile.provider, source: 'Not read', plan: null, observedAt: null, state: 'unavailable', windows: [], resetCredits: null, errors: [timedOut],
-  }));
+  const readInTime = ({ hidden, pinned, ...profile }) => reader.read(profile, context);
 
-  // One account signed in to several harnesses gets one card when its identity is proven: the
-  // direct ChatGPT or Claude account (or the first harness) is read, and the others are listed in `alsoIn`. Another
-  // harness is read only as a fallback when the main read has no usage, and never over an
-  // explicit access denial.
+  // Join one login used in several tools. A retained observation must not hide a better source.
   const results = new Map();
   await Promise.all(configured.filter((profile) => !isHarnessLogin(profile)).map(async (profile) => { results.set(profile.id, await readInTime(profile)); }));
   // A login joins another's card only with a proven identity: for ChatGPT the email and the
@@ -262,7 +258,6 @@ async function status({ persist = true, identitySession } = {}) {
     groups.get(key).members.push(profile);
   }
   const merged = new Set();
-  const usable = (account) => account.windows.length > 0 && ['ok', 'partial'].includes(account.state);
   await Promise.all([...groups.values()].map(async (group) => {
     const { members } = group;
     let ownerId = owners.get(group.key);
@@ -272,17 +267,13 @@ async function status({ persist = true, identitySession } = {}) {
       rest = members.slice(1);
       results.set(ownerId, await readInTime(members[0]));
     }
+    let recovered = false;
     for (const profile of rest) {
       merged.add(profile.id);
       const owner = results.get(ownerId);
-      if (!usable(owner) && owner.state !== 'blocked') {
-        const fallback = await readInTime(profile);
-        if (fallback.windows.length) {
-          // The main read's errors stay visible next to the fallback values.
-          results.set(ownerId, { ...owner, windows: fallback.windows, state: fallback.state, observedAt: fallback.observedAt, plan: owner.plan ?? fallback.plan,
-            source: `${owner.source}, read through ${harnessNames[profile.provider]}`, errors: owner.errors });
-        }
-      }
+      const chosen = recovered ? owner : await withFallback(owner, () => readInTime(profile), catalog[profile.provider].name);
+      if (chosen !== owner) recovered = true;
+      results.set(ownerId, chosen);
       const current = results.get(ownerId);
       if (profile.provider !== current.provider) results.set(ownerId, { ...current, alsoIn: [...new Set([...(current.alsoIn ?? []), profile.provider])] });
     }
@@ -297,7 +288,20 @@ async function status({ persist = true, identitySession } = {}) {
     }).catch((error) => logFailure('saving the Claude sign-in record', error));
     await identityQueue;
   }
-  return createUsageStatus(configured.filter((profile) => !merged.has(profile.id)).map((profile) => publicAccount(results.get(profile.id))));
+  const ownersOnly = configured.filter((profile) => !merged.has(profile.id));
+  const readings = publicAccounts(ownersOnly.map((profile) => results.get(profile.id)), spendDays);
+  return createUsageStatus(readings.map((account, index) => {
+    const profile = ownersOnly[index];
+    // Present readers predate the request helper's echo check. Their only
+    // provider-supplied free text with a configured key is the plan and email.
+    const name = profile.credentialEnv;
+    if (name && credentialEnvAllowed(profile.provider, name, 'key') && Object.hasOwn(process.env, name)) {
+      const key = process.env[name]?.trim();
+      if (key && account.plan?.includes(key)) account.plan = null;
+      if (key && account.email?.includes(key)) account.email = null;
+    }
+    return { ...account, ...marksOf(profile) };
+  }));
 }
 
 function runStatusLine(command, input) {
@@ -394,6 +398,7 @@ async function attachPlainName(port, signal) {
 }
 
 const publicErrors = new Set([
+  full, busy, collectorOffAfterFailedRemoval, 'The account was removed, but its history could not be cleared.',
   'Expected a JSON request.', 'Request is too large.', 'Invalid JSON request.',
   'The current Codex home is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
   'Enter an account name of at most 80 characters.', 'Finish or cancel the current sign-in first.',
@@ -456,11 +461,12 @@ if (flag('--help') || flag('-h')) {
   // Loaded only here, so the other commands (collect runs on every status-line update) skip the MCP code.
   const { dashboardHtmlFile, identitySession, serveStdio } = await import('./mcp.mjs');
   // Reads as `status` does, so it writes nothing, but keeps Claude sign-in changes for the session:
-  // snapshots from before a change stay hidden, and those collected after it show. History is the
-  // stored file as `/api/history` returns it, except that an unreadable file is an error, not empty.
+  // snapshots from before a change stay hidden, and those collected after it show.
+  // An unreadable history file is an error here.
   const providers = await accounts.profiles().then((profiles) => profiles.map((profile) => profile.provider), () => null);
   const session = identitySession();
-  await serveStdio({ version: await packageVersion(), readStatus: () => status({ persist: false, identitySession: session }), readHistory: readStoredHistory, providers, dashboardHtml: dashboardHtmlFile(packageRoot) });
+  await serveStdio({ version: await packageVersion(), readStatus: () => status({ persist: false, identitySession: session }), readHistory: quotaHistory.read, readMeasures: measureHistory.read,
+    measureAccountIds: async () => (await accounts.profiles()).map(({ id }) => id), providers, dashboardHtml: dashboardHtmlFile(packageRoot) });
   // serveStdio ended every provider subprocess; a read still waiting on anything else would keep the
   // process alive after the host closed stdin or signalled, and nothing here waits to be written, so exit once stdout has drained.
   await new Promise((resolveDrain) => process.stdout.write('', resolveDrain));
@@ -585,29 +591,29 @@ if (flag('--help') || flag('-h')) {
       }
       if (path.startsWith('/api/') && !session.accepts(request.headers.cookie, request.headers['x-subset-session'])) { json(response, 401, { error: 'The dashboard has no session.' }); return; }
       if (path === '/api/status' && request.method === 'GET') {
-        const current = await status();
-        await recordHistory(current);
-        json(response, 200, current); return;
+        json(response, 200, await recordedStatus()); return;
       }
       if (path === '/api/stored-logins' && request.method === 'GET') {
         // Names of the logins the tools hold, never their values, and nothing while local sign-ins are off.
         const { localCredentials } = await accounts.usagePreferences();
-        const [pi, opencode, omp, hermes] = localCredentials
-          ? await Promise.all(['pi', 'opencode', 'omp', 'hermes'].map((tool) => listStoredLogins(tool)))
-          : [[], [], [], []];
-        json(response, 200, { pi, opencode, omp, hermes }); return;
+        const pairs = await Promise.all(HARNESS_PROVIDERS.map(async (tool) =>
+          [tool, localCredentials ? await reader.schedule(async () => await canReadLocal() ? listStoredLogins(tool) : []) : []]));
+        json(response, 200, Object.fromEntries(pairs)); return;
       }
       if (path === '/api/preferences' && request.method === 'GET') { json(response, 200, await accounts.usagePreferences()); return; }
-      if (path === '/api/history' && request.method === 'GET') { json(response, 200, await loadHistory()); return; }
+      if (path === '/api/history' && request.method === 'GET') { json(response, 200, await quotaHistory.load()); return; }
+      if (path === '/api/measure-history' && request.method === 'GET') { json(response, 200, await measureHistory.load()); return; }
+      if (path === '/api/variables' && request.method === 'GET') { json(response, 200, variables()); return; }
       if (path === '/api/profiles' && request.method === 'GET') {
         await accounts.ensureDefaultClaude().catch(() => null);
-        const profiles = await Promise.all((await accounts.list()).map(async (profile) => {
-          if (profile.provider === 'factory-droid') {
+        const profiles = await Promise.all((await accounts.list({ setup: true })).map(async (profile) => {
+          if (profile.factoryHome) {
             return { ...profile, factoryLaunchCommand: profile.factoryHome === homedir() ? 'droid' : `FACTORY_HOME_OVERRIDE=${shellQuote(profile.factoryHome)} droid` };
           }
-          if (profile.provider !== 'claude-code' && profile.provider !== 'antigravity') return profile;
+          const collector = adapterFor(profile.provider)?.collector;
+          if (!collector) return profile;
           const command = collectCommand(profile.id);
-          return { ...profile, ...(profile.provider === 'claude-code' ? claudeSetup(profile) : { collectCommand: command }),
+          return { ...profile, ...(collector === 'config' ? claudeSetup(profile) : { collectCommand: command }),
             collector: await accounts.collectorStatus(profile, command) };
         }));
         json(response, 200, { profiles }); return;
@@ -618,23 +624,27 @@ if (flag('--help') || flag('-h')) {
           const body = await readJson(request);
           json(response, 201, await accounts.addProvider(body)); return;
         }
+        if (path === '/api/profiles/check' && request.method === 'POST') {
+          json(response, 200, await checkProfile(await readJson(request))); return;
+        }
         if (path === '/api/profiles/current' && request.method === 'POST') { json(response, 201, await accounts.addCurrent()); return; }
         if (path === '/api/profiles/claude-default' && request.method === 'POST') { json(response, 201, await accounts.ensureDefaultClaude({ force: true })); return; }
         if (path === '/api/preferences' && request.method === 'PUT') { json(response, 200, await accounts.setUsagePreferences(await readJson(request))); return; }
         if (path === '/api/history' && request.method === 'DELETE') {
-          await clearHistory();
+          recording.clear();
+          await Promise.all(histories.map((history) => history.clear()));
           json(response, 200, { cleared: true }); return;
         }
         const resetMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/reset$/);
         if (resetMatch && request.method === 'POST') {
           const body = await readJson(request);
           if (typeof body?.idempotencyKey !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.idempotencyKey)) throw new Error('Invalid reset request.');
-          const profile = (await accounts.profiles()).find((item) => item.id === resetMatch[1] && item.provider === 'codex-chatgpt');
+          const profile = (await accounts.profiles()).find((item) => item.id === resetMatch[1] && adapterFor(item.provider)?.reset);
           if (!profile) throw new Error('Account was not found.');
-          try { json(response, 200, { outcome: await consumeCodexResetCredit(profile, { idempotencyKey: body.idempotencyKey }) }); }
+          try { json(response, 200, { outcome: await adapterFor(profile.provider).reset(profile, { idempotencyKey: body.idempotencyKey }) }); }
           catch { throw new Error('Codex could not use a reset.'); }
           // The windows changed, also when the answer to the reset was lost.
-          finally { throttled.forget(codexKey(profile)); }
+          finally { reader.forget(profile.id); }
           return;
         }
         const collectorMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/collector$/);
@@ -642,15 +652,16 @@ if (flag('--help') || flag('-h')) {
         if (collectorMatch && request.method === 'DELETE') { json(response, 200, await accounts.uninstallCollector(collectorMatch[1])); return; }
         const profileMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})$/);
         if (profileMatch && request.method === 'PATCH') {
-          const body = await readJson(request);
-          if (!body || typeof body !== 'object' || Object.keys(body).some((key) => key !== 'label')) throw new Error('Invalid usage account configuration.');
-          json(response, 200, await accounts.renameProfile(profileMatch[1], body.label ?? '')); return;
+          json(response, 200, await accounts.patchProfile(profileMatch[1], await readJson(request))); return;
         }
         if (profileMatch && request.method === 'DELETE') {
           const body = await readJson(request);
           if (body?.confirmation !== profileMatch[1]) throw new Error('Invalid account ID.');
           const removed = await accounts.removeProfile(profileMatch[1]);
-          await updateHistory((history) => removeHistoryAccount(history, profileMatch[1]));
+          reader.forget(profileMatch[1]);
+          for (const removedIds of recording) removedIds.add(removed.id);
+          try { await Promise.all(histories.map((history) => history.remove(removed.id))); }
+          catch (cause) { throw new Error('The account was removed, but its history could not be cleared.', { cause }); }
           json(response, 200, removed); return;
         }
         if (path === '/api/connections' && request.method === 'POST') {

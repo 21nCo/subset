@@ -1,53 +1,200 @@
-// Shared, rate-limited account reads. Live reads of usage endpoints are rate-limited by their
-// providers, start a subprocess, or can show a keychain prompt, so a result is reused for a while.
+import { credentialEnvAllowed } from '@subset.dev/usage-core';
+import { measuresOf } from '@subset.dev/usage-core/measures';
+import { adapterFor } from '@subset.dev/usage-core/providers/registry';
+import { buildAccount } from '@subset.dev/usage-core/providers/account';
+import { prepareRequests } from '@subset.dev/usage-core/providers/request';
 
-// How long a failed read is reused, so a denied keychain prompt is not shown again on the next read.
-const FAILURE_MS = 60_000;
-// After a 429 without Retry-After.
-const COOLDOWN_MS = 5 * 60_000;
+const minute = 60_000;
+const kindOf = (error) => error.kind ?? (/rate_limited$/.test(error.code) ? 'rate_limited' : undefined);
 
-/**
- * Returns `throttled(key, minIntervalMs, read)`. A good result is reused for `minIntervalMs` and a
- * failure for at most a minute. After a 429 the last good values (with their original observation time)
- * stay until the provider's Retry-After, or five minutes, has passed.
- */
-export function createThrottle({ now: clock = Date.now } = {}) {
-  const cache = new Map();
-  // Reads already in flight are shared, so concurrent refreshes call each provider once.
-  const inFlight = new Map();
-  async function throttled(key, minIntervalMs, read) {
-    const now = clock();
-    const entry = cache.get(key);
-    if (entry?.account && now - entry.at < minIntervalMs) return entry.account;
-    if (entry?.cooldownUntil > now) return entry.account ?? entry.error;
-    // The shared promise includes the cache and rate-limit handling, so every concurrent caller gets the same answer.
-    if (inFlight.has(key)) return inFlight.get(key);
-    const pending = (async () => {
-      const result = await read();
-      // A read that `forget` dropped answers its own callers only.
-      const store = (value) => { if (inFlight.get(key) === pending) cache.set(key, value); };
-      if (result.errors?.some((error) => /rate_limited$/.test(error.code))) {
-        store({ ...entry, error: result, cooldownUntil: clock() + (result.retryAfterMs ?? COOLDOWN_MS) });
-        return entry?.account ?? result;
-      }
-      if (result.observedAt && ['ok', 'partial', 'blocked'].includes(result.state)) store({ account: result, at: now });
-      else store({ error: result, cooldownUntil: clock() + Math.min(FAILURE_MS, minIntervalMs) });
-      return result;
-    })().finally(() => { if (inFlight.get(key) === pending) inFlight.delete(key); });
-    inFlight.set(key, pending);
-    return pending;
+function delay(error, interval, shortRefusal) {
+  if (error.kind === 'missing_key' || error.kind === 'newer_version') return 0;
+  if (Number.isFinite(error.retryAfterMs)) return Math.min(86_400_000, Math.max(0, error.retryAfterMs));
+  if (error.kind === 'rate_limited') return 5 * minute;
+  if (error.kind === 'key_rejected') return shortRefusal ? minute : 10 * minute;
+  return Math.min(interval, minute);
+}
+
+// Key adapters already combined good and failed parts. Older readers give one answer.
+function afterRead(result, previous, interval, options, now) {
+  if (result.provider === 'codex-chatgpt' && result.errors.some(({ code }) => code === 'unauthorized')) {
+    return { account: { ...result, observedAt: null, nextReadAt: null }, wait: 0, failed: true };
   }
-  /** Drops a key, and any read of it still running, after something changed what it reads. */
+  const errors = result.errors.map((error) => {
+    const kind = kindOf(error);
+    if (!kind) return error;
+    const restart = options.variable && kind === 'key_rejected' && !error.message?.includes('and restart Subset');
+    return { ...error, kind, ...(restart ? { message: error.message + ' Check the key and restart Subset.' } : {}) };
+  });
+  const failures = result.failures ?? errors.filter((error) => error.kind || !result.observedAt)
+    .map((error) => ({ ...error, retryAfterMs: result.retryAfterMs }));
+  const wait = Math.max(0, ...failures.map((error) => delay(error, interval, options.shortRefusal)));
+  const nextReadAt = wait ? new Date(now + wait).toISOString() : null;
+  let account = result;
+  if (!result.failures && failures.length && previous?.observedAt
+    && !failures.some((error) => ['missing_key', 'newer_version', 'plan_required'].includes(error.kind))
+    && (!result.email || result.email === previous.email)
+    && (!result.workspaceId || result.workspaceId === previous.workspaceId)
+    && !result.windows?.length && !result.spend && !result.balances?.length && result.state !== 'blocked') {
+    const refused = failures.some((error) => error.kind === 'key_rejected');
+    account = { ...previous, state: refused ? 'unauthorized' : previous.state === 'blocked' ? 'blocked' : 'partial' };
+  }
+  return { account: { ...account, errors, nextReadAt }, wait, failed: failures.length > 0 };
+}
+
+/** One cache, including in-flight reads. forget also fences off a late answer after a reset. */
+export function createThrottle({ now = Date.now } = {}) {
+  const cache = new Map();
+  const inFlight = new Map();
+  async function throttled(key, interval, read, options = {}) {
+    const at = now();
+    const entry = cache.get(key);
+    if (entry?.until > at) return entry.account;
+    if (inFlight.has(key)) return inFlight.get(key);
+    const pauses = new Map(entry?.pauses);
+    for (const [slot, until] of pauses) if (until <= at) pauses.delete(slot);
+    let missedDeadline = false;
+    const store = (result) => {
+      const time = now();
+      const { account, failed, wait } = afterRead(result, entry?.account, interval, options, time);
+      // A suppressed second call reports the same error without extending the original pause.
+      for (const slot of result.rejectedSlots ?? []) if (!pauses.has(slot)) pauses.set(slot, time + 10 * minute);
+      const normal = (missedDeadline ? time : at) + interval;
+      const until = failed ? time + wait : account.observedAt ? normal : time + (options.unobservedMs ?? 0);
+      if (inFlight.get(key) === shared) cache.set(key, { account, until, pauses });
+      return account;
+    };
+    const pending = Promise.resolve().then(() => read(entry?.account, pauses)).then(store);
+    const shared = options.deadlineMs
+      ? withDeadline(pending, options.deadlineMs, () => { missedDeadline = true; return store(options.late()); })
+      : pending;
+    inFlight.set(key, shared);
+    const finished = () => { if (inFlight.get(key) === shared) inFlight.delete(key); };
+    pending.then(finished, finished);
+    options.hold?.(pending);
+    return shared;
+  }
   throttled.forget = (key) => { cache.delete(key); inFlight.delete(key); };
   return throttled;
 }
 
-/**
- * The read's result, or `late()` once `ms` has passed. The read itself goes on, and a throttled one is
- * still shared and kept, so the next refresh shows what it found.
- */
+/** A deadline answers the caller. A read still running keeps its place until it actually finishes. */
+export function createReadPool() {
+  const queue = [];
+  let active = 0;
+  function start() {
+    if (active >= 4 || !queue.length) return;
+    active++;
+    const { run, resolve, reject } = queue.shift();
+    const pending = [];
+    Promise.resolve().then(() => run((read) => pending.push(read))).then(resolve, reject)
+      .then(() => Promise.allSettled(pending)).then(() => { active--; start(); });
+  }
+  return (run) => new Promise((resolve, reject) => { queue.push({ run, resolve, reject }); start(); });
+}
+
+function unavailable(profile, kind) {
+  const timeout = kind === 'timeout';
+  return {
+    id: profile.id, label: profile.label, provider: profile.provider, source: 'Not read', plan: null,
+    observedAt: null, state: 'unavailable', windows: [], resetCredits: null,
+    errors: [{ kind, code: timeout ? 'read_timed_out' : kind, message: timeout
+      ? 'Reading this account took too long. The next refresh shows it if the read has finished.'
+      : 'Could not read this account.' }],
+  };
+}
+
+const invalidMessage = {
+  wrong_scope: 'Check the team, organization or workspace ID.',
+  missing_key: 'The required variable is not set.',
+  key_rejected: 'Check the key and restart Subset.',
+};
+
+/** Shared by status calls for the life of this host. Each key reader serializes its declared calls. */
+export function createReader({ now = Date.now, env = process.env, fetch, lookup = adapterFor, deadlineMs = 90_000 } = {}) {
+  const throttled = createThrottle({ now });
+  const schedule = createReadPool();
+  const current = new Map();
+  function forget(id) {
+    if (current.has(id)) throttled.forget(current.get(id));
+    current.delete(id);
+  }
+
+  async function read(profile, context = {}) {
+    const { id, label, provider } = profile;
+    const adapter = lookup(provider);
+    if (!adapter) return { ...unavailable(profile, 'newer_version'), provider: 'unknown', state: 'unsupported',
+      errors: [{ code: 'newer_version', kind: 'newer_version', message: 'Needs a newer Subset' }], nextReadAt: null };
+    const { minIntervalMs } = adapter;
+    const late = () => unavailable(profile, 'timeout');
+    const result = await schedule(async (hold) => {
+      const cached = (own, interval, run, options) => {
+        const key = JSON.stringify([provider, id, own]);
+        if (current.get(id) !== key) { forget(id); current.set(id, key); }
+        return throttled(key, interval, async (...args) => {
+          try { return await run(...args); } catch { return unavailable(profile, 'bad_answer'); }
+        }, { deadlineMs, late, hold, ...options });
+      };
+      if (adapter.kind === 'key') {
+        const paused = new Set();
+        const prepared = prepareRequests(adapter, profile, { now, env, fetch, paused });
+        return cached([prepared.fingerprint, adapter.cacheKey?.(profile)], minIntervalMs, async (previous, pauses) => {
+          for (const slot of pauses.keys()) paused.add(slot);
+          const kind = prepared.invalid;
+          const result = kind ? { parts: [{ callId: '', measures: [], error: { kind, message: invalidMessage[kind], retryAfterMs: null } }] }
+            : await adapter.read(profile, prepared.context);
+          return buildAccount(adapter, profile, result, now(), previous);
+        });
+      }
+      const localCredentials = context.localCredentials && (!context.canReadLocal || await context.canReadLocal());
+      const ctx = { ...context, localCredentials, now, throttled: cached, forgetLive: () => forget(id) };
+      const own = adapter.cacheKey(profile, ctx);
+      if (own === null) {
+        const pending = adapter.read(profile, ctx).catch(() => unavailable(profile, 'bad_answer'));
+        hold(pending);
+        return withDeadline(pending, deadlineMs, late);
+      }
+      const variable = profile.credentialEnv;
+      const set = credentialEnvAllowed(provider, variable) && Object.hasOwn(env, variable) && !!env[variable];
+      return cached([own, variable, set], minIntervalMs, () => adapter.read(profile, ctx),
+        { variable, shortRefusal: adapter.shortRefusal?.(profile) });
+    });
+    return { nextReadAt: null, ...result, id, label, staleAfterMs: Math.max(5 * minute, 2 * minIntervalMs) };
+  }
+  return { read, forget, schedule };
+}
+
 export function withDeadline(read, ms, late) {
   let timer;
   const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve(late()), ms); });
   return Promise.race([read, deadline]).finally(() => clearTimeout(timer));
+}
+
+/** Try another tool after a failed read even when the throttle retained earlier windows. */
+export async function withFallback(owner, read, tool) {
+  if (owner.state === 'blocked' || owner.errors.some((error) => kindOf(error) === 'rate_limited')
+    || (owner.windows.length && !owner.nextReadAt && ['ok', 'partial'].includes(owner.state))) return owner;
+  const other = await read();
+  if (!other.windows.length || (owner.windows.length && other.nextReadAt
+    && Date.parse(other.observedAt) <= Date.parse(owner.observedAt))) return owner;
+  const measures = measuresOf(owner).map((measure) => ({ ...measure, asOf: measure.asOf ?? owner.observedAt }));
+  return { ...owner, ...(measures.length ? { measures } : {}),
+    windows: other.windows, observedAt: other.observedAt, plan: owner.plan ?? other.plan,
+    state: owner.state === 'unauthorized' && owner.nextReadAt ? 'unauthorized' : other.state,
+    source: owner.source + ', read through ' + tool, errors: owner.errors };
+}
+
+/** Match only within the provider. No private fields or per-call hints cross the status boundary. */
+export function publicAccounts(accounts, spendDays) {
+  const seen = new Map();
+  return accounts.map(({ identity, spendDays: days, workspaceId, retryAfterMs, parts, failures, rejectedSlots, sameAs, ...account }) => {
+    if (days && spendDays) Object.defineProperty(spendDays, account.id, { value: days, enumerable: true, configurable: true });
+    if (identity) {
+      const key = JSON.stringify([account.provider, identity]);
+      if (seen.has(key)) account.sameAs = seen.get(key);
+      else seen.set(key, account.id);
+    }
+    account.errors = account.errors.map(({ code, message, kind }) => ({ code, message, ...(kind ? { kind } : {}) }));
+    return account;
+  });
 }

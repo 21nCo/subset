@@ -7,8 +7,9 @@
 // have a deadline, so a reply the host never sends cannot leave the view loading or Refresh busy, but a
 // reply that comes later is still taken. It
 // touches no DOM beyond the events it is given, so it runs under `node --test` with a fake host.
-import { isUsageStatus, type UsageStatus } from '@subset.dev/usage-core';
+import { readUsageStatus, type UsageStatus } from '@subset.dev/usage-core';
 import { isUsageHistory, type UsageHistory } from '@subset.dev/usage-core/history';
+import { isMeasureHistory, type MeasureHistory } from '@subset.dev/usage-core/measure-history';
 
 export const PROTOCOL_VERSION = '2026-01-26';
 /**
@@ -41,8 +42,11 @@ export type Theme = 'light' | 'dark';
 export interface BridgeState {
   /** The dashboard's `status`: the tool result's `structuredContent`, then each Refresh. */
   status: UsageStatus | null;
+  leftOut: number;
   /** The dashboard's `history`, from usage_history; undefined until a read succeeds. */
   history: UsageHistory | undefined;
+  /** Daily balances and spend, omitted by older servers and when the range is empty. */
+  measures?: MeasureHistory;
   /** The tool result the host passed was an error, or the call was cancelled before any status. */
   toolError: string | null;
   /** The latest Refresh failed or has not replied by its deadline; the dashboard keeps the last status. */
@@ -125,9 +129,9 @@ function failure(result: CallToolResult): string {
 }
 
 /** The status a usage_status result carries, or the message to show in its place. */
-function statusOf(result: CallToolResult): { status: UsageStatus } | { error: string } {
+function statusOf(result: CallToolResult): { status: UsageStatus; leftOut: number } | { error: string } {
   if (result.isError) return { error: failure(result) };
-  return isUsageStatus(result.structuredContent) ? { status: result.structuredContent } : { error: UNREADABLE };
+  return readUsageStatus(result.structuredContent) ?? { error: UNREADABLE };
 }
 
 /** Connects the view to its host. Call `connect()` once the view listens to `subscribe`. */
@@ -138,7 +142,7 @@ export function createBridge({
   setTimeout: after = globalThis.setTimeout,
   clearTimeout: cancel = globalThis.clearTimeout as (handle: unknown) => void
 }: BridgeOptions): Bridge {
-  let current: BridgeState = { status: null, history: undefined, toolError: null, refreshError: null, connectError: null, busy: false, theme: null, closed: false };
+  let current: BridgeState = { status: null, leftOut: 0, history: undefined, toolError: null, refreshError: null, connectError: null, busy: false, theme: null, closed: false };
   const listeners = new Set<(state: BridgeState) => void>();
   const update = (change: Partial<BridgeState>) => {
     current = { ...current, ...change };
@@ -204,7 +208,9 @@ export function createBridge({
           if (read < historyShown || current.closed || result.isError || !isUsageHistory(result.structuredContent)) return;
           historyShown = read;
           const { schemaVersion, series } = result.structuredContent;
-          update({ history: { schemaVersion, series } });
+          // Both series maps share the tool result's version.
+          const measures = { schemaVersion, series: result.structuredContent.measures };
+          update({ history: { schemaVersion, series }, measures: isMeasureHistory(measures) ? measures : undefined });
         })
         .catch(() => {
           // No history leaves the trends empty, as in the standalone dashboard.
@@ -214,14 +220,14 @@ export function createBridge({
   }
 
   /** A Refresh's reply: shown unless something newer was; returns whether a status was taken (only then is history read again). */
-  function takeRefresh(order: number, result: { status: UsageStatus } | { error: string }): boolean {
+  function takeRefresh(order: number, result: ReturnType<typeof statusOf>): boolean {
     if (current.closed) return false;
     const latest = order === latestRefresh;
     if (latest && current.busy) update({ busy: false });
     if (order < statusShown) return false;
     if ('status' in result) {
       statusShown = order;
-      update({ status: result.status, toolError: null, refreshError: null });
+      update({ ...result, toolError: null, refreshError: null });
       return true;
     }
     // An earlier Refresh's failure says nothing about the one now running or shown.
@@ -291,8 +297,8 @@ export function createBridge({
     if (!isObject(params)) return;
     statusShown = ++statusOrder;
     const result = statusOf(params as CallToolResult);
-    if ('status' in result) update({ status: result.status, toolError: null, refreshError: null });
-    else update({ status: null, toolError: result.error, refreshError: null });
+    if ('status' in result) update({ ...result, toolError: null, refreshError: null });
+    else update({ status: null, leftOut: 0, toolError: result.error, refreshError: null });
   }
 
   function takeToolInput(params: unknown) {

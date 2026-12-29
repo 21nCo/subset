@@ -1,0 +1,276 @@
+{
+  "schemaVersion": 1,
+  "viewId": "subset.usage.dashboard@1",
+  "generatedAt": "2026-12-29T12:00:00Z",
+  "accounts": [
+    {
+      "id": "credit_expiring", "label": "Credit expiring", "provider": "factory-droid", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "pinned": true
+    },
+    {
+      "id": "credit_owed", "label": "Credit owed", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "calculated", "unit": "USD", "amount": -3.2, "expiresAt": null}
+      ]
+    },
+    {
+      "id": "provider_credits", "label": "Provider credits", "provider": "devin", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "credits", "amount": 500, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "all"},
+        {"id": "grant", "label": "Grant", "type": "credit", "basis": "provider-reported", "unit": "credits", "amount": 120, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest", "partOf": "balance"}
+      ]
+    },
+    {
+      "id": "spend_estimate", "label": "Spend estimate", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "bill", "label": "This month", "type": "spend", "basis": "provider-reported", "unit": "USD", "amount": 10, "periodStart": "2026-12-01T00:00:00Z", "periodEnd": "2027-01-01T00:00:00Z", "note": "estimate", "asOf": "2026-12-29T12:00:00Z"},
+        {"id": "due", "label": "Due after credit", "type": "spend", "basis": "provider-reported", "unit": "USD", "amount": 4, "periodStart": "2026-12-01T00:00:00Z", "periodEnd": "2027-01-01T00:00:00Z", "partOf": "bill"}
+      ],
+      "staleAfterMs": 43200000,
+      "nextReadAt": null
+    },
+    {
+      "id": "spend_no_period", "label": "Spend no period", "provider": "cursor-local", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "bill", "label": "This month", "type": "spend", "basis": "provider-reported", "unit": "USD", "amount": 10, "periodStart": null, "periodEnd": null}
+      ]
+    },
+    {
+      "id": "budget_month", "label": "Budget month", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "bill", "label": "This month", "type": "spend", "basis": "provider-reported", "unit": "USD", "amount": 10, "periodStart": "2026-12-01T00:00:00Z", "periodEnd": "2027-01-01T00:00:00Z"},
+        {"id": "cap", "label": "Team budget", "type": "budget", "basis": "provider-reported", "unit": "USD", "limit": 50, "used": 10, "remaining": null, "covers": "Team", "atLimit": "stops", "period": "month", "resetsAt": "2027-01-01T00:00:00Z"}
+      ],
+      "measuresLeftOut": 2
+    },
+    {
+      "id": "budget_remaining", "label": "Budget remaining", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "cap", "label": "Team budget", "type": "budget", "basis": "provider-reported", "unit": "USD", "limit": null, "used": null, "remaining": 25, "covers": "Team", "atLimit": "stops", "period": "unknown", "resetsAt": null}
+      ]
+    },
+    {
+      "id": "entitlement_hours", "label": "Entitlement hours", "provider": "amp", "source": "Example account",
+      "plan": "Team", "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "hours", "label": "Machine time", "type": "entitlement", "basis": "provider-reported", "unit": "hours", "included": 60, "remaining": 15, "renewsAt": "2027-01-01T00:00:00Z"}
+      ]
+    },
+    {
+      "id": "entitlement_contract", "label": "Entitlement contract", "provider": "factory-droid", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "contract", "label": "Annual contract", "type": "entitlement", "basis": "provider-reported", "unit": "USD", "included": 60, "remaining": -1, "renewsAt": null, "endsOn": "2026-12-31"}
+      ]
+    },
+    {
+      "id": "blocked", "label": "Blocked", "provider": "codex-chatgpt", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "blocked",
+      "windows": [
+        {"limitId": "codex", "label": "Five hours", "kind": "provider-reported-quota", "usedPercent": 100, "remainingPercent": 0, "remainingKind": "calculated-estimate", "durationMinutes": 300, "resetsAt": "2026-12-29T13:00:00Z"}
+      ],
+      "resetCredits": null,
+      "errors": [],
+      "ordinaryUsageAllowed": false
+    },
+    {
+      "id": "hidden_pinned", "label": "Hidden pinned", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "bill", "label": "This month", "type": "spend", "basis": "provider-reported", "unit": "USD", "amount": 10, "periodStart": "2026-12-01T00:00:00Z", "periodEnd": "2027-01-01T00:00:00Z"}
+      ],
+      "hidden": true,
+      "pinned": true,
+      "sameAs": "budget_month"
+    },
+    {
+      "id": "missing_not_offered", "label": "Missing not offered", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "missing": [{"measure": "budget", "reason": "not_offered"}]
+    },
+    {
+      "id": "missing_none_set", "label": "Missing none set", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "missing": [{"measure": "budget", "reason": "none_set"}]
+    },
+    {
+      "id": "missing_plan_required", "label": "Missing plan required", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "missing": [{"measure": "budget", "reason": "plan_required"}]
+    },
+    {
+      "id": "missing_needs_second_key", "label": "Missing needs second key", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "missing": [{"measure": "budget", "reason": "needs_second_key"}]
+    },
+    {
+      "id": "missing_needs_scope", "label": "Missing needs scope", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "missing": [{"measure": "budget", "reason": "needs_scope"}]
+    },
+    {
+      "id": "missing_no_permission", "label": "Missing no permission", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "partial", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "missing": [{"measure": "budget", "reason": "no_permission"}]
+    },
+    {
+      "id": "missing_failed", "label": "Missing failed", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "partial", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "missing": [{"measure": "budget", "reason": "failed"}]
+    },
+    {
+      "id": "missing_other_currency", "label": "Missing other currency", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "partial", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [],
+      "missing": [{"measure": "credit", "reason": "other_currency"}]
+    },
+    {
+      "id": "missing_unknown", "label": "Missing unknown", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "partial", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "missing": [{"measure": "budget", "reason": "unknown"}]
+    },
+    {
+      "id": "optional_no_permission", "label": "Optional no permission", "provider": "amp", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "measures": [
+        {"id": "balance", "label": "Balance", "type": "credit", "basis": "provider-reported", "unit": "USD", "amount": 32.5, "expiresAt": "2027-01-01T00:00:00Z", "expiryCovers": "earliest"}
+      ],
+      "missing": [{"measure": "spend", "reason": "no_permission", "optional": true}]
+    },
+    {
+      "id": "no_figure_first_day", "label": "No figure first day", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "missing": [{"measure": "spend", "reason": "no_figure", "note": "no completed day yet"}]
+    },
+    {
+      "id": "no_figure_charges", "label": "No figure charges", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "missing": [{"measure": "spend", "reason": "no_figure", "note": "no charges yet"}]
+    },
+    {
+      "id": "no_figure_open_bill", "label": "No figure open bill", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "missing": [{"measure": "spend", "reason": "no_figure", "note": "no open bill yet"}]
+    },
+    {
+      "id": "no_figure_wallet", "label": "No figure wallet", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "missing": [{"measure": "credit", "reason": "no_figure", "note": "unlimited account, no wallet"}]
+    },
+    {
+      "id": "no_figure_limit", "label": "No figure limit", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": "2026-12-29T12:00:00Z", "state": "ok", "windows": [], "resetCredits": null,
+      "errors": [],
+      "missing": [{"measure": "budget", "reason": "no_figure", "note": "no limit set"}]
+    },
+    {
+      "id": "error_missing_key", "label": "Error missing key", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unauthorized", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_missing_key", "kind": "missing_key", "message": "Set the key and restart Subset."}]
+    },
+    {
+      "id": "error_key_rejected", "label": "Error key rejected", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unauthorized", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_key_rejected", "kind": "key_rejected", "message": "Check the key and restart Subset."}]
+    },
+    {
+      "id": "error_no_permission", "label": "Error no permission", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unauthorized", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_no_permission", "kind": "no_permission", "message": "Permission denied."}]
+    },
+    {
+      "id": "error_plan_required", "label": "Error plan required", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unsupported", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_plan_required", "kind": "plan_required", "message": "This plan does not include usage."}]
+    },
+    {
+      "id": "error_wrong_scope", "label": "Error wrong scope", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unavailable", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_wrong_scope", "kind": "wrong_scope", "message": "Check the team ID."}]
+    },
+    {
+      "id": "error_rate_limited", "label": "Error rate limited", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unavailable", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_rate_limited", "kind": "rate_limited", "message": "Try again later."}],
+      "nextReadAt": "2026-12-29T12:05:00Z"
+    },
+    {
+      "id": "error_provider_down", "label": "Error provider down", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unavailable", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_provider_down", "kind": "provider_down", "message": "The service is unavailable."}]
+    },
+    {
+      "id": "error_timeout", "label": "Error timeout", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unavailable", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_timeout", "kind": "timeout", "message": "The request timed out."}]
+    },
+    {
+      "id": "error_bad_answer", "label": "Error bad answer", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unavailable", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_bad_answer", "kind": "bad_answer", "message": "Could not read this account."}]
+    },
+    {
+      "id": "error_newer_version", "label": "Error newer version", "provider": "cursor", "source": "Example account",
+      "plan": null, "observedAt": null, "state": "unsupported", "windows": [], "resetCredits": null,
+      "errors": [{"code": "example_newer_version", "kind": "newer_version", "message": "Needs a newer Subset"}]
+    }
+  ]
+}

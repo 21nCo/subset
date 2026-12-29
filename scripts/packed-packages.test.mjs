@@ -6,10 +6,14 @@
 //   node --test scripts/packed-packages.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { builtinModules, createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'rolldown';
@@ -21,6 +25,7 @@ const tsc = require.resolve('typescript/bin/tsc');
 
 // Each published library and the paths its tarball must not ship.
 const packages = [
+  { name: '@subset.dev/usage', path: 'packages/usage-cli', forbidden: /^(?:src|test|scripts|node_modules)\// },
   { name: '@subset.dev/links', path: 'packages/links', forbidden: /^(?:src|test|node_modules)\// },
   { name: '@subset.dev/link-capture', path: 'packages/link-capture', forbidden: /^(?:test|extension|dist-extension|scripts|node_modules)\// }
 ];
@@ -225,4 +230,65 @@ export const used = [details, capture, sameRecord, target, isLinkDetailsV1(detai
     files: ['types.ts']
   }));
   run(process.execPath, [tsc, '-p', 'tsconfig.json'], consumer);
+});
+
+test('@subset.dev/usage ships its setup and MCP views and starts with every registered provider', { timeout: 20_000 }, async () => {
+  const { catalog } = await import('../packages/usage/dist/providers/catalog.js');
+  const installed = join(consumer, 'node_modules/@subset.dev/usage');
+  const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
+  assert.deepEqual(manifest.dependencies, { '@devfn/proxy': '0.3.0' });
+  assert.deepEqual(manifest.optionalDependencies ?? {}, {});
+  assert.deepEqual(manifest.peerDependencies ?? {}, {});
+  assert.ok(existsSync(join(consumer, 'node_modules/@devfn/proxy/package.json')));
+  assert.ok(!existsSync(join(consumer, 'node_modules/@subset.dev/usage-core')));
+
+  for (const file of ['dist/THIRD_PARTY_NOTICES.md', 'web/index.html', 'mcp-app/dashboard.html']) {
+    assert.ok(existsSync(join(installed, file)), `${file} is missing from the Usage tarball`);
+  }
+  const web = join(installed, 'web');
+  const scripts = readdirSync(web, { recursive: true }).filter((file) => file.endsWith('.js'));
+  const dashboard = scripts.map((file) => readFileSync(join(web, file), 'utf8')).join('\n');
+  assert.ok(dashboard.includes('Find a provider'));
+  for (const { name, credentials, signIn } of Object.values(catalog)) {
+    if (signIn !== 'env-key') continue;
+    for (const { suggestedEnv } of credentials) {
+      assert.ok(dashboard.includes(suggestedEnv), `the packed setup is missing ${name}'s ${suggestedEnv} field`);
+    }
+  }
+
+  const settings = mkdtempSync(join(directory, 'usage-settings-'));
+  const child = spawn(process.execPath, [join(installed, manifest.bin['subset-usage']), 'mcp'], {
+    cwd: consumer, stdio: ['pipe', 'pipe', 'pipe'], timeout: 10_000,
+    env: { SUBSET_USAGE_PROFILES_FILE: join(settings, 'codex-profiles.json'), SUBSET_USAGE_DATA_DIR: settings },
+  });
+  const closed = once(child, 'close');
+  const output = createInterface({ input: child.stdout });
+  const lines = output[Symbol.asyncIterator]();
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+  const send = (frame) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...frame }) + '\n');
+  const reply = async (id) => {
+    const line = await lines.next();
+    assert.equal(line.done, false, stderr);
+    const response = JSON.parse(line.value);
+    assert.equal(response.id, id);
+    assert.equal(response.error, undefined);
+    return response.result;
+  };
+  try {
+    send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'packed-check', version: '1' } } });
+    assert.equal((await reply(1)).serverInfo.version, manifest.version);
+    send({ method: 'notifications/initialized' });
+    send({ id: 2, method: 'tools/list', params: {} });
+    const { tools } = await reply(2);
+    const status = tools.find((tool) => tool.name === 'usage_status');
+    assert.deepEqual(status.inputSchema.properties.provider.enum, Object.keys(catalog));
+    send({ id: 3, method: 'resources/read', params: { uri: 'ui://subset-usage/dashboard@1' } });
+    const { contents } = await reply(3);
+    assert.equal(contents[0].text, readFileSync(join(installed, 'mcp-app/dashboard.html'), 'utf8'));
+  } finally {
+    child.stdin.end();
+    output.close();
+    assert.deepEqual(await closed, [0, null], stderr);
+  }
 });

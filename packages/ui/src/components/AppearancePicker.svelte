@@ -20,7 +20,7 @@
     <legend>Colour scheme</legend>
     <div class="families">
       {#each SCHEME_FAMILIES as family (family.id)}
-        <label class="family" class:checked={appearance.family === family.id}>
+        <label class={['family', { checked: appearance.family === family.id }]}>
           <input type="radio" {name} value={family.id} checked={appearance.family === family.id} onchange={() => update({ family: family.id })} />
           <span class="swatch" aria-hidden="true">
             <span style:background={family.light.colors['surface-canvas']}><i style:background={family.light.colors['accent-solid']}></i></span>

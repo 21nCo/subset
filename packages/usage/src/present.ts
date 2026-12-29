@@ -1,3 +1,4 @@
+import { catalog } from './providers/catalog.js';
 import { usageFreshness, type UsageAccount, type UsageProvider, type UsageStatus, type UsageWindow } from './index.js';
 import { historyWindowKey, type UsageHistory } from './history.js';
 
@@ -5,18 +6,8 @@ import { historyWindowKey, type UsageHistory } from './history.js';
 export type Tone = 'good' | 'warn' | 'bad' | 'muted';
 
 export const providerMeta: Record<UsageProvider, { name: string; mark: string }> = {
-  'codex-chatgpt': { name: 'ChatGPT', mark: 'Cx' },
-  'claude-code': { name: 'Claude', mark: 'Cl' },
-  antigravity: { name: 'Antigravity', mark: 'Ag' },
-  cursor: { name: 'Cursor team', mark: 'Cu' },
-  'cursor-local': { name: 'Cursor', mark: 'Cu' },
-  'factory-droid': { name: 'Factory Droid', mark: 'Fd' },
-  amp: { name: 'Amp', mark: 'Am' },
-  devin: { name: 'Devin', mark: 'Dv' },
-  pi: { name: 'Pi', mark: 'Pi' },
-  opencode: { name: 'OpenCode', mark: 'Oc' },
-  omp: { name: 'omp', mark: 'om' },
-  hermes: { name: 'Hermes', mark: 'He' },
+  ...catalog,
+  unknown: { name: 'Needs a newer Subset', mark: '?' },
 };
 
 /** The service an account's quota belongs to: harness accounts count under their login's service. */
@@ -111,7 +102,7 @@ export function windowPace(window: UsageWindow, now: number): Pace | null {
 }
 
 export function accountBadge(account: UsageAccount, now: number): { label: string; tone: Tone } {
-  const stale = usageFreshness(account.observedAt, now) === 'Stale';
+  const stale = usageFreshness(account.observedAt, now, account.staleAfterMs) === 'Stale';
   switch (account.state) {
     case 'blocked': return { label: 'Limited', tone: 'bad' };
     case 'unauthorized': return { label: 'Signed out', tone: 'bad' };

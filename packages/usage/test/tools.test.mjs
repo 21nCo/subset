@@ -124,6 +124,64 @@ test('reads Pi and OpenCode stored logins by name, without exposing tokens', asy
   assert.equal(normalizeChatgptUsage({}, Date.now()).windows.length, 0);
 });
 
+const opencodeGoProfile = { id: 'oc', label: '', provider: 'opencode', login: 'opencode-go' };
+const opencodeGoEntries = async () => [{ kind: 'opencode-go', token: 'test-api-token', accountId: null, expires: null, reloginRequired: false }];
+
+test('reads OpenCode Go only at its documented usage address and preserves window IDs and labels', async () => {
+  const calls = [];
+  const account = await readStoredLoginProfile(opencodeGoProfile, {
+    entries: opencodeGoEntries,
+    fetch: async (url, init) => {
+      calls.push([url, init.method ?? 'GET', init.redirect, init.headers.Authorization]);
+      return Response.json({ usage: {
+        rolling: { status: 'rate-limited', percent: 74, resetsAt: '2026-10-08T15:00:00Z' },
+        weekly: { status: 'ok', percent: 25, resetsAt: '2026-10-12T00:00:00Z' },
+        monthly: { status: 'ok', percent: 10, resetsAt: '2026-11-01T00:00:00Z' },
+      } });
+    },
+  });
+  assert.deepEqual(calls, [['https://opencode.ai/inference/go/v1/usage', 'GET', 'error', 'Bearer test-api-token']]);
+  assert.equal(account.state, 'ok');
+  assert.deepEqual(account.windows.map(({ limitId, label, durationMinutes, usedPercent, remainingPercent, resetsAt }) =>
+    [limitId, label, durationMinutes, usedPercent, remainingPercent, resetsAt]), [
+    ['rolling', 'five-hour quota', 300, 100, 0, '2026-10-08T15:00:00.000Z'],
+    ['weekly', 'weekly quota', 10080, 25, 75, '2026-10-12T00:00:00.000Z'],
+    ['monthly', 'monthly quota', 43200, 10, 90, '2026-11-01T00:00:00.000Z'],
+  ]);
+  assert.doesNotMatch(JSON.stringify(account), /test-api-token/);
+  valid(account);
+});
+
+test('keeps an exhausted OpenCode Go window even when it reports no percentage or reset', () => {
+  const [window] = normalizeOpencodeGoUsage({ usage: { rolling: { status: 'rate-limited' } } });
+  assert.deepEqual([window.limitId, window.usedPercent, window.remainingPercent, window.resetsAt], ['rolling', 100, 0, null]);
+});
+
+test('distinguishes a refused OpenCode Go key, a missing Go subscription, and a throttled read', async () => {
+  const read = (status, type, retryAfter) => readStoredLoginProfile(opencodeGoProfile, {
+    entries: opencodeGoEntries,
+    fetch: async () => Response.json({ error: { type, message: 'upstream detail' } }, {
+      status, headers: retryAfter ? { 'Retry-After': retryAfter } : {},
+    }),
+  });
+  const rejected = await read(401, 'EntitlementError');
+  assert.equal(rejected.state, 'unauthorized');
+  assert.deepEqual(rejected.errors, [{ code: 'opencode_unauthorized', kind: 'key_rejected', message: 'OpenCode rejected the Go key.' }]);
+  const noGo = await read(403, 'EntitlementError');
+  assert.equal(noGo.state, 'unsupported');
+  assert.deepEqual(noGo.errors, [{ code: 'opencode_unauthorized', kind: 'plan_required', message: 'This key has no OpenCode Go subscription.' }]);
+  const forbidden = await read(403, 'ForbiddenError');
+  assert.equal(forbidden.state, 'unauthorized');
+  assert.deepEqual(forbidden.errors, [{ code: 'opencode_unauthorized', kind: 'no_permission', message: 'OpenCode rejected the Go key.' }]);
+  const limited = await read(429, 'RateLimitError', '120');
+  assert.equal(limited.state, 'unavailable');
+  assert.deepEqual(limited.errors, [{ code: 'opencode_request_failed', kind: 'rate_limited', message: 'OpenCode is rate-limiting usage checks. Try again later.' }]);
+  assert.equal(limited.retryAfterMs, 120_000);
+  assert.equal((await read(429, 'RateLimitError')).retryAfterMs, null);
+  assert.equal((await read(503, 'UnavailableError', '90')).retryAfterMs, 90_000);
+  for (const account of [rejected, noGo, forbidden, limited]) valid(account);
+});
+
 test('names plans and tiers and labels windows that have not started', () => {
   assert.equal(planName('prolite'), 'Pro Lite');
   assert.equal(planName('promax'), 'Pro Max');

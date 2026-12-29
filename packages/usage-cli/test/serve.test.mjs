@@ -78,11 +78,14 @@ test('every API route needs the session cookie, which only the one-time link giv
 });
 
 test('every request of the dashboard page sends its session key', async () => {
-  const source = await readFile(join(hostDirectory, '../../apps/usage/src/App.svelte'), 'utf8');
-  const requests = [...source.matchAll(/\bfetch\([^;]*;/g)].map(([call]) => call);
-  assert.ok(requests.length > 0);
-  for (const call of requests) assert.match(call, /requestHeaders\(\)/);
-  assert.match(source, /const requestHeaders = \(\) => \(\{ 'X-Subset-Request': '1', 'X-Subset-Session': sessionKey\(\) \}\);/);
+  const read = (path) => readFile(join(hostDirectory, '../..', path), 'utf8');
+  const source = await read('packages/usage/src/dashboard/client.ts');
+  // One function sends every request, and nothing else on the page sends any.
+  assert.equal([...source.matchAll(/\bsend\(/g)].length, 1);
+  assert.match(source, /await send\('\/api\/' \+ path, \{[^;]*'X-Subset-Request': '1', 'X-Subset-Session': key\(\)/);
+  const pages = await Promise.all((await readdir(join(hostDirectory, '../../packages/usage/src/dashboard')))
+    .filter((name) => name !== 'client.ts').map((name) => read('packages/usage/src/dashboard/' + name)));
+  for (const page of [...pages, await read('apps/usage/src/App.svelte')]) assert.doesNotMatch(page, /\bfetch\(|XMLHttpRequest|sendBeacon/);
 });
 
 test('only the embedded page may be framed by another local page', async (t) => {
@@ -524,4 +527,133 @@ test('a failure of the server is a 500 with its code in the log; a refused reque
   // The log line can arrive after the response.
   for (let tries = 0; !server.stderr() && tries < 100; tries += 1) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.match(server.stderr(), /^subset-usage: GET \/api\/profiles failed \(EISDIR\)$/m);
+});
+
+test('setup needs a session, lists only matching variable names and checks without saving', async (t) => {
+  const { root, config, env, data, start } = await sandbox(t);
+  const mock = join(root, 'setup.mjs');
+  const calls = join(root, 'calls');
+  const clock = join(root, 'clock');
+  const now = Date.now();
+  await writeFile(clock, String(now));
+  await writeFile(mock, `import { appendFile } from 'node:fs/promises';
+    import { readFileSync } from 'node:fs';
+    import { registry } from '${import.meta.resolve('@subset.dev/usage-core/providers/registry')}';
+    Date.now = () => Number(readFileSync(process.env.TEST_CLOCK, 'utf8'));
+    registry.openrouter.read = async (profile, ctx) => {
+      const answer = await ctx.request('credits');
+      return { parts: [{ callId: 'credits', measures: answer.ok
+        ? [{ id: 'credit', label: 'Balance', type: 'credit', unit: 'USD', amount: 23, basis: 'provider-reported', expiresAt: null }]
+        : [], ...(answer.ok ? {} : { error: { kind: answer.kind, message: 'Read failed.', retryAfterMs: null } }) }] };
+    };
+    globalThis.fetch = async (url, options) => {
+      await appendFile(process.env.TEST_CALLS, 'read\\n');
+      if (options.headers.Authorization === 'Bearer ' + process.env.DEVIN_KEY) return Response.json({
+        email: process.env.DEVIN_KEY + '@example.com', planStatus: { dailyQuotaRemainingPercent: 2, planInfo: { planName: process.env.DEVIN_KEY } },
+      });
+      if (options.method === 'POST') return Response.json({ totalPages: 1, teamMemberSpend: [{ userId: 'user_test', spendCents: 15 }] });
+      if (options.headers.Authorization === 'Bearer ' + process.env.OPENROUTER_REFUSED) throw new Error(process.env.OPENROUTER_REFUSED);
+      return Response.json({});
+    };`);
+  for (const name of Object.keys(env)) if (!['HOME', 'PATH', 'CLAUDE_CONFIG_DIR', 'SUBSET_USAGE_PROFILES_FILE',
+    'SUBSET_USAGE_DATA_DIR', 'SUBSET_USAGE_WEB_DIR'].includes(name)) delete env[name];
+  Object.assign(env, {
+    NODE_OPTIONS: noDevFn + ' --import=' + pathToFileURL(mock).href, TEST_CALLS: calls, TEST_CLOCK: clock,
+    AI_GATEWAY_API_KEY: 'test-api-token', VERCEL_TOKEN: 'test-api-token', GITHUB_TOKEN: 'test-api-token',
+    OPENROUTER_KEY: 'test-api-token', OPENROUTER_REFUSED: 'test-api-token-bad', CURSOR_KEY: 'test-api-token',
+    UNUSED_OPENROUTER: '', NOTOPENROUTER_KEY: 'test-api-token', DEVIN_KEY: 'test-api-token-devin',
+  });
+  for (let index = 0; index < 24; index++) env['GAMMA_' + index] = 'test-api-token';
+  const server = await start();
+  const { request } = server;
+  const check = '/api/profiles/check';
+  const body = { provider: 'openrouter', credentials: { key: 'OPENROUTER_KEY' } };
+  for (const path of ['/api/variables', '/api/measure-history', check]) {
+    const response = await (path === check ? request(path, 'POST', body) : request(path));
+    assert.equal(response.status, 401);
+    assert.doesNotMatch(await response.text(), /test-api-token/);
+  }
+  await server.signIn();
+  assert.equal((await request(check, 'POST', body, '')).status, 403);
+  const api = async (path, method, input, expected = 200) => {
+    const response = await request(path, method, input);
+    const raw = await response.text();
+    assert.doesNotMatch(raw, /test-api-token/);
+    assert.equal(response.status, expected, raw);
+    return JSON.parse(raw);
+  };
+  const variables = await api('/api/variables');
+  assert.deepEqual(variables['vercel-ai-gateway'], { gateway: ['AI_GATEWAY_API_KEY'], team: ['VERCEL_TOKEN'] });
+  assert.deepEqual(variables.openrouter.key, ['OPENROUTER_KEY', 'OPENROUTER_REFUSED']);
+  assert.deepEqual(variables.cursor.key, ['CURSOR_KEY']);
+  assert.equal(variables.gamma.key.length, 20);
+  assert.doesNotMatch(JSON.stringify(variables), /GITHUB_TOKEN/);
+  const probe = (input) => api(check, 'POST', input);
+  const ok = { state: 'ok', errors: [], gives: ['credit'] };
+  assert.deepEqual(await Promise.all([probe(body), probe({ ...body, label: 'Other' })]), [ok, ok]);
+  assert.deepEqual(await probe(body), ok);
+  assert.equal(await readFile(calls, 'utf8'), 'read\n');
+  assert.deepEqual(await probe({ ...body, scope: 'work' }), ok);
+  const refused = await probe({ ...body, credentials: { key: 'OPENROUTER_REFUSED' } });
+  assert.equal(refused.errors[0].kind, 'provider_down');
+  assert.deepEqual(refused.gives, []);
+  const cursor = { provider: 'cursor', credentials: { key: 'CURSOR_KEY' }, scope: 'user_test' };
+  assert.deepEqual(await probe(cursor), { state: 'ok', errors: [], gives: ['spend'] });
+  assert.deepEqual(await probe({ provider: 'cursor', credentialEnv: 'CURSOR_KEY', cursorUserId: 'user_test' }),
+    { state: 'ok', errors: [], gives: ['spend'] });
+  await api(check, 'POST', { provider: 'amp' }, 400);
+  await api(check, 'POST', { ...body, credentials: { key: 'GITHUB_TOKEN' } }, 400);
+  await api(check, 'POST', { ...cursor, scope: '..' }, 400);
+  assert.equal(await readFile(calls, 'utf8'), 'read\n'.repeat(4));
+  await writeFile(clock, String(now + 59_999));
+  assert.deepEqual(await probe(body), ok);
+  assert.equal(await readFile(calls, 'utf8'), 'read\n'.repeat(4));
+  await writeFile(clock, String(now + 60_000));
+  assert.deepEqual(await probe(body), ok);
+  assert.equal(await readFile(calls, 'utf8'), 'read\n'.repeat(5));
+  assert.equal(await readFile(env.SUBSET_USAGE_PROFILES_FILE, 'utf8'), '[]');
+  for (const file of [join(config, 'usage-accounts.json'), join(data, 'usage-measures.json'), join(data, 'usage-history.json')]) {
+    await assert.rejects(stat(file), { code: 'ENOENT' });
+  }
+  const { id } = await api('/api/profiles', 'POST', cursor, 201);
+  const profile = (await api('/api/profiles')).profiles[0];
+  assert.deepEqual(profile.credentials, cursor.credentials);
+  assert.equal(profile.scope, cursor.scope);
+  const path = '/api/profiles/' + id;
+  await api(path, 'PATCH', { hidden: 'yes' }, 400);
+  await api(path, 'PATCH', { default: true }, 400);
+  await api(path, 'PATCH', { label: 'Test', hidden: true, pinned: true });
+  assert.deepEqual(await api(path, 'PATCH', {}), { id, label: '', hidden: true, pinned: true });
+  const [marked] = (await api('/api/status')).accounts;
+  assert.deepEqual([marked.id, marked.hidden, marked.pinned, marked.spend.used], [id, true, true, 0.15]);
+  const added = await api('/api/profiles', 'POST', body, 201);
+  const read = async () => (await api('/api/status')).accounts.find((item) => item.id === added.id);
+  assert.equal((await read()).state, 'ok');
+  const file = join(config, 'usage-accounts.json');
+  const updated = JSON.parse(await readFile(file, 'utf8'));
+  updated.accounts[0].credentials.key = 'OPENROUTER_REFUSED';
+  await writeFile(file, JSON.stringify(updated));
+  assert.equal((await read()).errors[0].kind, 'provider_down');
+  const devin = { provider: 'devin', credentials: { key: 'DEVIN_KEY' } };
+  assert.deepEqual(await probe(devin), { state: 'ok', errors: [], gives: ['quota'] });
+  await api('/api/profiles', 'POST', devin, 201);
+  const echoed = (await api('/api/status')).accounts.find((item) => item.provider === 'devin');
+  assert.deepEqual([echoed.state, echoed.plan, echoed.email], ['ok', null, null]);
+  assert.doesNotMatch(server.stderr() + server.stdout(), /test-api-token/);
+});
+
+test('the two account caps return distinct public errors', async (t) => {
+  const { config, start } = await sandbox(t, Array.from({ length: 20 }, (_, i) => ({ id: 'old_' + i, codexHome: '/test/' + i })));
+  const server = await start();
+  await server.signIn();
+  const refused = async (body, limit) => {
+    const response = await server.request('/api/profiles', 'POST', body);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: `The dashboard already has ${limit} accounts.` });
+  };
+  await refused({ provider: 'amp' }, 20);
+  await writeFile(join(config, 'usage-accounts.json'), JSON.stringify({ schemaVersion: 1,
+    accounts: Array.from({ length: 30 }, (_, i) => ({ id: 'future_' + i, provider: 'future' })) }));
+  await refused({ provider: 'openrouter', credentials: { key: 'OPENROUTER_KEY' } }, 50);
+  assert.equal(server.stderr(), '');
 });
