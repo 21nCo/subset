@@ -146,16 +146,24 @@ const read: KeyAdapter['read'] = async (account, ctx) => {
   const balance = await ctx.request('credits');
   let creditPart = balance.ok ? credits(balance.json) : failed('credits', ['credit'], balance);
   let keyPart = missing('key', 'quota', 'not_offered');
-  // The current-key endpoint identifies an ordinary key after the billing endpoint denies access.
-  if (denied(balance)) {
+  // Billing permission alone cannot identify the key: owner keys can read credits,
+  // and workspace management keys can be denied account-wide billing data.
+  if (balance.ok || denied(balance)) {
     const key = await ctx.request('key');
-    if (key.ok) return { parts: [missing('credits', 'credit', 'not_offered'),
+    const details = key.ok ? record(data(key.json)) : null;
+    const ordinary = details && details.is_management_key !== true && (details.is_management_key === false
+      || (Array.isArray(details.budgets) && details.budgets.length > 0) || details.free_model_daily_requests != null);
+    if (ordinary && key.ok) return { parts: [
+      denied(balance) ? optionalPermission('credits', 'credit') : creditPart,
       today === start ? noCompletedDay : optionalPermission('activity', 'spend'), keyDetails(key.json, today)] };
-    const refused = balance.status === 401 && key.kind === 'key_rejected';
-    if (balance.status === 401 && !refused) {
-      creditPart = failed('credits', ['credit'], { ...balance, kind: 'no_permission' });
+    if (key.ok && denied(balance)) creditPart = optionalPermission('credits', 'credit');
+    if (!key.ok && denied(balance)) {
+      const refused = balance.status === 401 && key.kind === 'key_rejected';
+      if (balance.status === 401 && !refused) {
+        creditPart = failed('credits', ['credit'], { ...balance, kind: 'no_permission' });
+      }
+      if (refused || !denied(key)) keyPart = failed('key', ['budget', 'quota'], key);
     }
-    if (refused || !denied(key)) keyPart = failed('key', ['budget', 'quota'], key);
   }
 
   const activityAnswer = today === start ? null : await ctx.request('activity');

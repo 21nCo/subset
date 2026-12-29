@@ -19,7 +19,7 @@ const activity = answer([
 ]);
 const budgets = answer([{ id: 'workspace-budget', name: 'Work\n' + 'a'.repeat(100), limit_usd: 40, reset_interval: 'monthly' }]);
 const read = async (answers, options) => {
-  const account = await readProvider(registry.openrouter, answers, { now, ...options });
+  const account = await readProvider(registry.openrouter, { key: answer({ is_management_key: true }), ...answers }, { now, ...options });
   assert.ok(isUsageStatus(createUsageStatus([account])));
   return account;
 };
@@ -145,4 +145,20 @@ test('a gap at the end of the activity response does not extend its reported cov
   const spend = account.measures.find(({ type }) => type === 'spend');
   assert.equal(spend.periodEnd, '2026-12-03');
   assert.equal(spend.note, 'through 2026-12-02 UTC');
+});
+
+test('an owner ordinary key can report account credits and a blocked key budget together', async () => {
+  const account = await read({ credits, key: answer({ is_management_key: false,
+    budgets: [{ type: 'key_limit', limit_usd: 10, spend_usd: 10, remaining_usd: 0 }] }) });
+  assert.equal(account.state, 'blocked');
+  assert.equal(account.measures.find(({ id }) => id === 'balance').amount, 30);
+  assert.equal(account.measures.find(({ type }) => type === 'budget').remaining, 0);
+});
+
+test('a management key without billing permission still reads workspace spend and budgets', async () => {
+  const account = await read({ credits: failure(403), activity, budgets,
+    key: answer({ is_management_key: true, budgets: [{ limit_usd: 1, remaining_usd: 0 }] }) }, { scope: 'work' });
+  assert.equal(account.state, 'ok');
+  assert.deepEqual(account.errors, []);
+  assert.deepEqual(account.measures.map(({ type }) => type), ['spend', 'budget']);
 });
