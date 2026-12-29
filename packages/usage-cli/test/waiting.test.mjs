@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setImmediate as tick } from 'node:timers/promises';
+import { readCursorLocalProfile } from '@subset.dev/usage-core/cursor-local';
 import { registry } from '@subset.dev/usage-core/providers/registry';
 import { createReader, publicAccounts, withFallback } from '../src/reads.mjs';
 
@@ -367,4 +368,44 @@ test('four present and network reads together, queued accounts start their own d
   gate.resolve();
   for (const a of await Promise.all(all.slice(4))) assert.equal(a.state, 'ok');
   assert.equal(peak, 4);
+});
+
+test('a consent answer that arrives late never turns a switched-off Cursor read on again', { timeout: 5000 }, async () => {
+  const uses = ['GetCreditGrantsBalance', 'GetPlanInfo', 'cursorAuth/stripeMembershipType', 'cursorAuth/cachedEmail'];
+  // `first` is the parallel check that sees the switch off. The others read the setting just before that and answer later.
+  const read = async (first) => {
+    const used = [];
+    const waiting = [];
+    let parallel = false;
+    let on = true;
+    const adapter = { ...registry['cursor-local'], read: (p) => readCursorLocalProfile(p, {
+      readSecret: async () => 'test-api-token',
+      readState: async (key) => { used.push(key); return null; },
+      fetch: async (url) => {
+        used.push(String(url).split('/').at(-1));
+        parallel = true;
+        return Response.json({ planUsage: { totalPercentUsed: 25 } });
+      },
+    }) };
+    const pending = createReader({ lookup: () => adapter }).read({ id: 'a', label: '', provider: 'cursor-local' }, {
+      localCredentials: true,
+      canReadLocal: async (p) => {
+        if (!p || !parallel || waiting.length === uses.length) return on;
+        const answer = Promise.withResolvers();
+        waiting.push(answer);
+        return answer.promise;
+      },
+    });
+    while (waiting.length < uses.length) await tick();
+    if (first !== undefined) {
+      on = false;
+      waiting[first].resolve(false);
+      await tick();
+    }
+    for (const answer of waiting) answer.resolve(true);
+    await pending;
+    return used.sort();
+  };
+  assert.deepEqual(await read(), ['GetCurrentPeriodUsage', ...uses].sort());
+  for (const first of uses.keys()) assert.deepEqual(await read(first), ['GetCurrentPeriodUsage'], uses[first]);
 });
