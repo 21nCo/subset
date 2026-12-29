@@ -516,6 +516,72 @@ for (const platform of ['darwin', 'linux']) {
   });
 }
 
+/** Puts `platform` in place, and `open` and `xdg-open` stand-ins that run `script` as the only programs on the PATH. */
+function fakeOpener(t, platform, script) {
+  const bin = tempDataDir(t);
+  mkdirSync(bin, { recursive: true });
+  if (script !== null) for (const name of ['open', 'xdg-open']) writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
+  const { platform: actual, env: { PATH } } = process;
+  Object.defineProperty(process, 'platform', { value: platform });
+  process.env.PATH = bin;
+  t.after(() => {
+    Object.defineProperty(process, 'platform', { value: actual });
+    process.env.PATH = PATH;
+  });
+  return bin;
+}
+
+const PRINTED = {
+  'macOS with the private page opened': { platform: 'darwin', plain: true },
+  'macOS with --no-open': { platform: 'darwin', noOpen: true },
+  'Linux with the private page opened': { platform: 'linux' },
+  'macOS when the opener fails': { platform: 'darwin', script: 'exit 1' },
+  'macOS when the opener gives no answer in time': { platform: 'darwin', script: 'exec /bin/sleep 7' },
+  'macOS when the opener is missing': { platform: 'darwin', script: null },
+  'macOS when the private page cannot be written': { platform: 'darwin', unwritable: true }
+};
+for (const [name, { platform, plain = false, noOpen = false, script = 'exit 0', unwritable = false }] of Object.entries(PRINTED)) {
+  test(`serve prints the ${plain ? 'plain address' : 'link with its token'}, and --json always the link: ${name}`, async (t) => {
+    // With --no-open the stand-in would leave a mark beside itself; elsewhere it writes nothing, as it may outlive the test.
+    const bin = fakeOpener(t, platform, noOpen ? ': > "${0%/*}/ran"' : script);
+    const dataDir = tempDataDir(t);
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    // A file in the client's data folder's place: no page can be made in it.
+    if (unwritable) writeFileSync(join(dataDir, 'file'), '');
+    const client = createClient({ dataDir: unwritable ? join(dataDir, 'file') : dataDir, spawn: refuseSpawn });
+    for (const json of [false, true]) {
+      const port = await freePort();
+      let stdout = '';
+      const result = await runCli(['serve', '--port', String(port), ...(noOpen ? ['--no-open'] : []), ...(json ? ['--json'] : [])], {
+        client,
+        stdout: (text) => (stdout += text),
+        untilStopped: () => eventually(() => stdout !== '', 15_000)
+      });
+      assert.equal(result.code, 0, result.stderr);
+      if (json) {
+        const { url, ...rest } = JSON.parse(stdout);
+        assert.deepEqual(rest, { port });
+        assert.equal(BOARD_URL.exec(url)?.[1], String(port));
+        continue;
+      }
+      const [, address, hint] = /^Timer is at (\S+)\n(If the board did not open, stop this and run the same command with --no-open for a link\.\n)?Press Ctrl-C to stop\.\n$/.exec(stdout) ?? assert.fail(stdout);
+      assert.equal(Boolean(hint), plain);
+      if (plain) assert.equal(address, `http://127.0.0.1:${port}/`);
+      else assert.equal(BOARD_URL.exec(address)?.[1], String(port));
+      if (noOpen) assert.ok(!existsSync(join(bin, 'ran')), 'no browser is opened');
+    }
+  });
+}
+
+test('serve on macOS stops while the browser is still opening, and prints no address then', async (t) => {
+  fakeOpener(t, 'darwin', null);
+  const client = createClient({ dataDir: tempDataDir(t), spawn: refuseSpawn });
+  const port = await freePort();
+  const result = await within(runCli(['serve', '--port', String(port)], { client, openUrl: () => new Promise(() => {}), untilStopped: async () => {} }), 5_000, 'serve to stop');
+  assert.deepEqual([result.code, result.stdout, result.stderr], [0, '', '']);
+  await assert.rejects(send(port), { code: 'ECONNREFUSED' });
+});
+
 test('the clean-up of opening pages removes only their own file, and a folder only when it is empty', async (t) => {
   const dataDir = tempDataDir(t);
   const outside = tempDataDir(t);

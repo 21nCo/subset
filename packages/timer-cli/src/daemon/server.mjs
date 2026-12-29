@@ -53,6 +53,15 @@ export function stderrLog(message) {
   process.stderr.write(`${new Date().toISOString()} ${message}\n`);
 }
 
+/**
+ * Has the daemon's process outlive its own log: a line that cannot be written, as on a full disk, is dropped
+ * instead of ending the process with the stream's unhandled `error`. Covers all output of the process, so
+ * `daemon run` calls it before it starts the daemon.
+ */
+export function dropUnwritableOutput() {
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
+}
+
 export class LockLostError extends Error {
   constructor() {
     super('daemon.lock is no longer held by this daemon.');
@@ -751,6 +760,7 @@ export async function startDaemon({
  * and `already running (pid N)`.
  */
 export async function runDaemonCommand({ env = process.env, sink, log = stderrLog } = {}) {
+  dropUnwritableOutput();
   let daemon;
   try {
     daemon = await startDaemon({ dataDir: resolveDataDir(env), sink, log });

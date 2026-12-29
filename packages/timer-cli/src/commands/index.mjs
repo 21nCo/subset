@@ -143,7 +143,7 @@ function errorText(error, cli) {
  * @param {() => number} [io.now] Epoch milliseconds, for `--until`.
  * @param {Function} [io.startDaemon] Starts the daemon for `daemon run` (tests replace it).
  * @param {Function} [io.foreground] Runs the started daemon until it exits (tests replace it).
- * @param {(url: string) => void} [io.openUrl] Opens the `serve` URL in a browser (tests replace it).
+ * @param {(url: string) => unknown} [io.openUrl] Opens the `serve` URL in a browser, resolving true once it did (tests replace it).
  * @param {() => Promise<void>} [io.untilStopped] Resolves when `serve` should stop; Ctrl-C by default.
  * @param {Function} [io.serveMcp] Serves `mcp` (tests replace it).
  * @returns {Promise<number>} The exit status.
