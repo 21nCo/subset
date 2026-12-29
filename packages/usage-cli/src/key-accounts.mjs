@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -61,23 +63,38 @@ async function release(lock, owner) {
   });
 }
 
+const run = promisify(execFile);
+async function birthOf(pid) {
+  try {
+    const { stdout } = await run('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], {
+      timeout: 2_000, env: { LC_ALL: 'C', TZ: 'UTC0' },
+    });
+    return stdout.trim() ? Buffer.from(stdout.trim()).toString('base64url') : null;
+  } catch { return null; }
+}
+
+let ownBirth;
 async function recover(lock) {
   let files;
   try { files = await readdir(lock); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
   if (files.length !== 1) return;
   const [owner] = files;
-  const match = /^([1-9]\d*)-[\da-f-]{36}$/.exec(owner);
+  const match = /^([1-9]\d*)-[\da-f-]{36}(?:\.([A-Za-z0-9_-]+))?$/.exec(owner);
   if (!match) return;
   try { process.kill(Number(match[1]), 0); }
-  catch (error) { if (error.code === 'ESRCH') await release(lock, owner); }
+  catch (error) { if (error.code === 'ESRCH') { await release(lock, owner); return; } }
+  const birth = match[2] && await birthOf(Number(match[1]));
+  if (birth && birth !== match[2]) await release(lock, owner);
 }
 
 // Publish an exclusive lock file and its PID together. Unlike the server's
 // lifetime lock, this one is held only for a settings read/change/write.
 export async function withAccountLock(directory, change, timeoutMs = 5000) {
   const lock = join(directory, 'usage-accounts.lock');
-  const owner = `${process.pid}-${randomUUID()}`;
+  ownBirth ??= birthOf(process.pid);
+  const birth = await ownBirth;
+  const owner = `${process.pid}-${randomUUID()}${birth ? '.' + birth : ''}`;
   const pending = `${lock}.${owner}`;
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await mkdir(pending, { mode: 0o700 });

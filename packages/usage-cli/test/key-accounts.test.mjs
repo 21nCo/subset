@@ -173,3 +173,11 @@ test('a profile deletion rejected by settings validation leaves its collector in
   await assert.rejects(accounts.removeProfile('claude'));
   assert.equal(JSON.parse(await readFile(settings, 'utf8')).statusLine.command, command);
 });
+
+test('an account lock whose PID was reused can be recovered', async (t) => {
+  const { root } = await fixture(t);
+  const lock = join(root, 'usage-accounts.lock');
+  await mkdir(lock);
+  await writeFile(join(lock, process.pid + '-00000000-0000-4000-8000-000000000001.' + Buffer.from('older process').toString('base64url')), '');
+  assert.equal(await withAccountLock(root, async () => 'updated', 1_000), 'updated');
+});
