@@ -216,3 +216,13 @@ test('boat supplies no spendDays and shared history calculates the change in per
   assert.equal(history.series[first.id].spend.timeZone, 'UTC');
   assert.deepEqual(history.series[first.id].spend.days, [{ date: '2026-12-06', amount: 3, basis: 'calculated' }]);
 });
+
+test('boat distinguishes a null plan from included hours without a period end', async () => {
+  const none = await read({ limits: answer({ ...limits, planIncluded: null }) });
+  assert.equal(none.state, 'ok');
+  assert.deepEqual(none.missing, [{ measure: 'entitlement', reason: 'no_figure' }]);
+  const hours = await read({ limits: answer({ ...limits, planIncluded: { ...limits.planIncluded, periodEnd: null } }) });
+  assert.equal(hours.state, 'ok');
+  assert.equal(hours.measures.find(({ id }) => id === 'plan').remaining, 40);
+  assert.equal(hours.measures.find(({ id }) => id === 'plan').renewsAt, null);
+});

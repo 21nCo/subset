@@ -34,11 +34,11 @@ function limits(json: unknown): ReadPart {
   }
 
   const plan = record(row.planIncluded);
-  if (plan && finite(plan.vmHours) && plan.vmHours >= 0 && finite(plan.vmHoursRemaining) && isTime(plan.periodEnd)) {
+  if (plan && finite(plan.vmHours) && plan.vmHours >= 0 && finite(plan.vmHoursRemaining) && (plan.periodEnd === null || isTime(plan.periodEnd))) {
     measures.push({ id: 'plan', label: 'Machine hours', type: 'entitlement', basis, unit: 'hours',
       included: plan.vmHours, remaining: plan.vmHoursRemaining, renewsAt: plan.periodEnd });
   } else {
-    missing.push({ measure: 'entitlement', reason: 'unknown' });
+    missing.push({ measure: 'entitlement', reason: row.planIncluded === null ? 'no_figure' : 'unknown' });
   }
   return { callId: 'limits', measures, missing, ...(row.canStart === false ? { blocked: true } : {}) };
 }
