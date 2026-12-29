@@ -14,9 +14,11 @@
   const locked = $derived(readonly || store.readonly || !profile);
   const collector = $derived(account.collector);
   const changeable = $derived(collector && ['installed', 'not-installed', 'replaced'].includes(collector.state));
+  let renameError = $state('');
   async function rename(event: SubmitEvent) {
     event.preventDefault();
-    if (!locked && await store.rename(account.id, name)) naming = false;
+    renameError = '';
+    if (!locked && await store.rename(account.id, name, (text) => { renameError = text; })) naming = false;
   }
   const install = async () => { busy = true; await store.install(account.id); busy = false; };
   const trend = $derived(look.trends ? cardTrend(account, provider(account.provider).category === 'coding', look.percent, store.tabs[account.provider]) ?? moneyTrends(account)[0] : null);
@@ -28,8 +30,8 @@
 
 <div class="detail" class:wide>
   {#if account.state === 'newer'}<strong>{nameOf(account)}</strong><Status {account} />{:else}
-  {#if head}<div class="head"><Mark id={account.provider} size={36} tile /><div>{#if locked}<strong>{provider(account.provider).name} · {nameOf(account)}</strong>{:else}<strong><TextLink variant="quiet" icon={PencilSimpleIcon} iconSize={14} class="rename" data-ui-tip="Rename" aria-label={`Rename ${nameOf(account)}`} onclick={() => { name = profile?.label ?? ''; naming = !naming; }}>{provider(account.provider).name} · {nameOf(account)}</TextLink></strong>{/if}<p>{[account.tag && 'Default sign-in', account.who, account.plan].filter(Boolean).join(' · ') || 'No plan reported'}{#if account.alsoIn}<span class="also"><AlsoIn ids={account.alsoIn} /></span>{/if}</p></div><Status {account} /></div>
-    {#if naming && !locked}<form onsubmit={rename}><TextField label="Account name" bind:value={name} maxlength={80} placeholder={account.who ?? provider(account.provider).name} hint={account.who ? 'Leave it empty to show the email.' : 'Shown wherever this account appears.'} /><span><Button size="sm" variant="primary" type="submit" disabled={store.actionBusy}>Save</Button><Button size="sm" onclick={() => { naming = false; }}>Cancel</Button></span></form>{/if}{/if}
+  {#if head}<div class="head"><Mark id={account.provider} size={36} tile /><div>{#if locked}<strong>{provider(account.provider).name} · {nameOf(account)}</strong>{:else}<strong><TextLink variant="quiet" icon={PencilSimpleIcon} iconSize={14} class="rename" data-ui-tip="Rename" aria-label={`Rename ${nameOf(account)}`} onclick={() => { name = profile?.label ?? ''; renameError = ''; naming = !naming; }}>{provider(account.provider).name} · {nameOf(account)}</TextLink></strong>{/if}<p>{[account.tag && 'Default sign-in', account.who, account.plan].filter(Boolean).join(' · ') || 'No plan reported'}{#if account.alsoIn}<span class="also"><AlsoIn ids={account.alsoIn} /></span>{/if}</p></div><Status {account} /></div>
+    {#if naming && !locked}<form onsubmit={rename}><TextField label="Account name" bind:value={name} maxlength={80} placeholder={account.who ?? provider(account.provider).name} hint={account.who ? 'Leave it empty to show the email.' : 'Shown wherever this account appears.'} />{#if renameError}<small class="t-bad" role="alert">{renameError}</small>{/if}<span><Button size="sm" variant="primary" type="submit" disabled={store.actionBusy}>Save</Button><Button size="sm" onclick={() => { naming = false; }}>Cancel</Button></span></form>{/if}{/if}
   <Problem {account} retry={readonly || store.readonly ? undefined : (id) => void store.retry(id)} />
   <div class="body"><div class="first"><Measures {account} percent={look.percent} resets={(label) => store.resets(account.id, label)} full />{#if trend}<TrendBlock {trend} name={`${provider(account.provider).name} ${nameOf(account)}`} open={() => { store.trendId = account.id; }} />{:else if look.trends && trendLater(account)}<p class="later">{trendLater(account)}</p>{/if}</div>
     <dl>

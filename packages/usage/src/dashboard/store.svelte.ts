@@ -265,11 +265,11 @@ export class UsageStore {
     if (!this.error && item?.state === 'signed-out') this.say(`${provider(item.provider).name} is still signed out.`);
   }
 
-  private async run(action: () => Promise<void>, fallback: string) {
+  private async run(action: () => Promise<void>, fallback: string, onError = (text: string) => this.say(text, true)) {
     if (this.readonly || this.actionBusy) return false;
     this.actionBusy = true;
     try { await action(); return true; }
-    catch (cause) { this.say(message(cause, fallback), true); return false; }
+    catch (cause) { onError(message(cause, fallback)); return false; }
     finally { this.actionBusy = false; }
   }
 
@@ -281,13 +281,13 @@ export class UsageStore {
       await this.refresh();
     }, 'Could not save the pin.');
   }
-  rename(id: string, name: string) {
+  rename(id: string, name: string, onError?: (text: string) => void) {
     return this.run(async () => {
       const label = cleanLabel(name.trim());
       await this.client.local!.patch(id, { label });
       await this.refresh();
       this.say(label ? 'Account renamed.' : 'Name cleared.');
-    }, 'Could not rename this account.');
+    }, 'Could not rename this account.', onError);
   }
   remove(id: string) {
     return this.run(async () => {

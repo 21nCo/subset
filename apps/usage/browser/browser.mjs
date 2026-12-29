@@ -18,7 +18,7 @@ export function launchBrowser() {
 }
 
 export async function scenario(browser, { set, viewport = sizes[0], mode = 'light', storage = {}, signIn,
-  allowStatusFailure = false, signedOff = false } = {}, run) {
+  allowStatusFailure = false, allowFailure = () => false, signedOff = false } = {}, run) {
   const now = signedOff ? signedOffTime : previewTime;
   const server = await startServer({ set, now, signIn, signedOff });
   let context;
@@ -43,7 +43,7 @@ export async function scenario(browser, { set, viewport = sizes[0], mode = 'ligh
       failures.push(`${response.status()} ${new URL(response.url()).pathname}`);
     });
     function allowedFailure(url, status) {
-      return allowStatusFailure && url === `${server.origin}/api/status` && (status === undefined || status === 503);
+      return allowFailure(url, status, server.origin) || allowStatusFailure && url === `${server.origin}/api/status` && (status === undefined || status === 503);
     }
     const page = await context.newPage();
     page.setDefaultTimeout(3500);

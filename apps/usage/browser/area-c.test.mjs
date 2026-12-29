@@ -60,3 +60,20 @@ test('a merged Pi profile remains manageable without a separate usage status', {
     assert.equal(profiles.profiles.some(({ id }) => id === 'pi-copy'), false);
   });
 });
+
+test('a rename failure is announced next to the name inside the Account dialog', { timeout: 15000 }, async () => {
+  const allowFailure = (url, status, origin) => url === `${origin}/api/profiles/router` && (status === undefined || status === 500);
+  await scenario(browser, { allowFailure }, async ({ page, server }) => {
+    await open(page, server);
+    const panel = await detail(page, 'OpenRouter Personal');
+    await page.route('**/api/profiles/router', (route) => route.fulfill({
+      status: 500, json: { error: 'Could not save this account name.' },
+    }));
+    await rename(panel);
+    const name = panel.getByRole('textbox', { name: 'Account name' });
+    await name.fill('A different name');
+    await button(panel, 'Save').click();
+    await panel.getByRole('alert').filter({ hasText: 'Could not save this account name.' }).waitFor();
+    assert.equal(await name.inputValue(), 'A different name');
+  });
+});
