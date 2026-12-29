@@ -5,7 +5,7 @@ export const info: ProviderInfo = {
   docs: 'https://depot.dev/changelog/2026-11-19-billing-spend-api',
   credentials: [
     { slot: 'org', label: 'Organization token', suggestedEnv: 'DEPOT_ORG_TOKEN', envWords: 'DEPOT', required: true,
-      alsoAllows: 'A read-only organization token is enough for the credit. The full organization token also shows the spend, but it can create, change and delete projects.' },
+      alsoAllows: 'This token shows credit, spend and contract. It can also create, change and delete projects. Depot has no read-only organization token.' },
   ],
   offers: { quota: 'no', credit: 'yes', spend: 'part', budget: 'no', entitlement: 'part' },
 };

@@ -58,7 +58,7 @@ function describe(info: ProviderInfo): Provider {
   if (PLAN_NAMES.has(id) && !supports.includes('plan')) supports.push('plan');
   if (id === 'railway') Object.assign(needs, { credit: 'Not yet', spend: 'Not yet', cap: 'Not yet' });
   if (id === 'openrouter') needs.spend = 'Activity permission';
-  if (id === 'depot') Object.assign(needs, { spend: 'Full token', plan: 'Yearly contract' });
+  if (id === 'depot') needs.plan = 'Yearly contract';
   if (credentials.length > 1) needs.cap = 'Second key';
   const methods: Method[] = credentials.length ? ['env'] : [];
   if (signIn !== 'env-key') methods.push('signin');

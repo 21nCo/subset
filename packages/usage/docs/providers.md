@@ -16,7 +16,7 @@ All pages were read on 28 December 2026. "Not said" means that the official page
 | Vercel AI Gateway | `GET https://ai-gateway.vercel.sh/v1/credits`; `GET https://api.vercel.com/ai-gateway/budgets/list` | AI Gateway key; for budgets a Vercel access token. **No read-only key** | not said | [credits](https://vercel.com/docs/ai-gateway/sdks-and-apis/rest-api#check-credit-balance), [budgets](https://vercel.com/docs/ai-gateway/observability-and-spend/budgets) |
 | Vercel hosting | `GET https://api.vercel.com/v1/billing/charges` | Vercel team token. **No read-only key** | per team, number not said; `X-RateLimit-Reset`, a Unix time in seconds; 503 with `Retry-After` | [charges](https://vercel.com/docs/rest-api/billing/list-focus-billing-charges) |
 | xAI | `https://management-api.x.ai/v1/billing/teams/{team}/…` | management key and team ID. **No read-only key named**; such keys carry `acls`, so a limited one may be possible | not said | [billing](https://docs.x.ai/developers/rest-api-reference/management/billing) |
-| Depot | `POST https://api.depot.dev/depot.core.v1.CreditService/GetCreditBalance` for the credit; `…/depot.core.v1.BillingService/…` for spend and contract | **read-only organization token** for the credit; the full organization token for spend and contract | not said | [credit](https://buf.build/depot/api/docs/main:depot.core.v1#depot.core.v1.CreditService), [announcement](https://depot.dev/changelog/2026-11-19-billing-spend-api), [fields](https://buf.build/depot/api/docs/main:depot.core.v1#depot.core.v1.BillingService) |
+| Depot | `POST https://api.depot.dev/depot.core.v1.CreditService/GetCreditBalance` for the credit; `…/depot.core.v1.BillingService/…` for spend and contract | organization token, for all three. **No read-only key** | not said | [credit](https://buf.build/depot/api/docs/main:depot.core.v1#depot.core.v1.CreditService), [announcement](https://depot.dev/changelog/2026-11-19-billing-spend-api), [fields](https://buf.build/depot/api/docs/main:depot.core.v1#depot.core.v1.BillingService), [token](https://depot.dev/docs/api/authentication) |
 | boat.dev | `GET https://boat.dev/api/v1/limits`, `/spend` | key with only `account.read` | 10,000 a minute per IP address | [limits](https://docs.boat.dev/api/reference/account/get-boat-limits), [scopes](https://docs.boat.dev/api-keys/scopes) |
 | Instabox | `GET https://api.instabox.sh/v1/usage` | key with only `images:read` or `machines:read` | not said for this call | [billing](https://instabox.sh/docs/account/billing.md), [keys](https://instabox.sh/docs/security/api-keys) |
 | DigitalOcean | `https://api.digitalocean.com/v2/customers/my/balance`, `/v2/billing/my/wallets`, `/v2/billing/my/spend_alerts` | token with only `billing:read` | 5,000 an hour (`ratelimit-reset`, a Unix time in seconds), 250 a minute | [billing](https://docs.digitalocean.com/reference/api/reference/billing/), [scopes](https://docs.digitalocean.com/reference/api/scopes/) |
@@ -47,7 +47,7 @@ Open points only a live read can settle:
 
 - Railway: the unit of the money fields, and whether a workspace token may read `customer`. **Until SET-347 has settled the unit, credit, spend and limits count as missing with the reason `unknown`.** The plan name is there from the start. So is `isOverLimit`, with the rule for "Blocked", when the token may read `customer`. Neither needs a unit. Then the amounts are switched on in `providers/railway/`, on card SET-357, which stays open for that.
 - Railway: which limit `isOverLimit` means. boat.dev: whether `canStart` also turns `false` for a short start limit.
-- Depot: how a read-only organization token is made; what it answers for an organization without a yearly contract; whether contract credit and posted credit overlap; whether zeros are really left out.
+- Depot: what it answers for an organization without a yearly contract; whether contract credit and posted credit overlap; whether zeros are really left out.
 - Vercel hosting: whether AI Gateway use is also in the charges.
 - xAI: which role may make a management key, whether the key can be limited, and whether `totalWithCorr` includes the prepaid part.
 
@@ -61,7 +61,7 @@ The setup says what else a key can do. `request` also refuses every call that an
 | Vercel AI Gateway | spend credits. The token for budgets can also write to the team |
 | Vercel hosting | write to the whole team. A token for one project cannot read billing |
 | xAI | buy prepaid credit with the stored payment method, change the spending limit, the payment method and the billing address, and manage the team's API keys |
-| Depot | the full organization token, needed only for spend and contract: create, change and delete projects. The read-only token, enough for the credit, can change nothing |
+| Depot | create, change and delete projects, run builds, and push and pull images, as [Depot's page about its tokens](https://depot.dev/docs/api/authentication) says. The page where a token is made offers no read-only organization token |
 | Railway | everything in the workspace. A viewer permission exists only for sign-in through a registered app |
 | Gamma | make documents and use credits |
 | Manus | full access to the account |
@@ -119,7 +119,7 @@ The page of boat.dev names organization IDs as `team_…`. An organization's nam
 | `vercel-ai-gateway`, `gateway` | This key can also spend your gateway credit. |
 | `vercel-ai-gateway`, `team`, and `vercel` | This token can also change things in the whole team. Vercel has no read-only token. |
 | `xai` | This key can buy credit, change the spending limit and the payment method, and manage API keys. |
-| `depot` | A read-only organization token is enough for the credit. The full organization token also shows the spend, but it can create, change and delete projects. |
+| `depot` | This token shows credit, spend and contract. It can also create, change and delete projects. Depot has no read-only organization token. |
 | `boat` | Give the key only `account.read`. It can then change nothing. |
 | `instabox` | Give the key only `images:read`. It can then change nothing. |
 | `digitalocean` | Give the token only `billing:read`. It can then change nothing. |
@@ -276,8 +276,8 @@ Tests in SET-349:
 | | `invoice` | `GET …/{scope}/postpaid/invoice/preview` | – | the same | |
 | | `limits` | `GET …/{scope}/postpaid/spending-limits` | – | the same | |
 | Depot | `credit` | `POST https://api.depot.dev/depot.core.v1.CreditService/GetCreditBalance` | body `{}` | `org`, Bearer | on all three: `Connect-Protocol-Version: 1`, `Content-Type: application/json`, `errorCodeAt` `['code']` |
-| | `spend` | `POST …/depot.core.v1.BillingService/GetSpendHistory` | body `{}` | the same | needs the full token |
-| | `contract` | `POST …/depot.core.v1.BillingService/GetContractUsage` | body `{}` | the same | needs the full token |
+| | `spend` | `POST …/depot.core.v1.BillingService/GetSpendHistory` | body `{}` | the same | |
+| | `contract` | `POST …/depot.core.v1.BillingService/GetContractUsage` | body `{}` | the same | |
 | boat.dev | `limits` | `GET https://boat.dev/api/v1/limits` | `org={scope}` | `key`, Bearer | `errorCodeAt` `['code']` |
 | | `spend` | `GET https://boat.dev/api/v1/spend` | `org={scope}` | the same | the same |
 | Instabox | `usage` | `GET https://api.instabox.sh/v1/usage` | – | `key`, `X-API-Key` | |
