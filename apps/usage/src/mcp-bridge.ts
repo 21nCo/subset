@@ -9,6 +9,7 @@
 // touches no DOM beyond the events it is given, so it runs under `node --test` with a fake host.
 import { readUsageStatus, type UsageStatus } from '@subset.dev/usage-core';
 import { isUsageHistory, type UsageHistory } from '@subset.dev/usage-core/history';
+import { isMeasureHistory, type MeasureHistory } from '@subset.dev/usage-core/measure-history';
 
 export const PROTOCOL_VERSION = '2026-01-26';
 /**
@@ -44,6 +45,8 @@ export interface BridgeState {
   leftOut: number;
   /** The dashboard's `history`, from usage_history; undefined until a read succeeds. */
   history: UsageHistory | undefined;
+  /** Daily balances and spend, omitted by older servers and when the range is empty. */
+  measures?: MeasureHistory;
   /** The tool result the host passed was an error, or the call was cancelled before any status. */
   toolError: string | null;
   /** The latest Refresh failed or has not replied by its deadline; the dashboard keeps the last status. */
@@ -205,7 +208,9 @@ export function createBridge({
           if (read < historyShown || current.closed || result.isError || !isUsageHistory(result.structuredContent)) return;
           historyShown = read;
           const { schemaVersion, series } = result.structuredContent;
-          update({ history: { schemaVersion, series } });
+          // Both series maps share the tool result's version.
+          const measures = { schemaVersion, series: result.structuredContent.measures };
+          update({ history: { schemaVersion, series }, measures: isMeasureHistory(measures) ? measures : undefined });
         })
         .catch(() => {
           // No history leaves the trends empty, as in the standalone dashboard.

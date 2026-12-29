@@ -78,11 +78,14 @@ test('every API route needs the session cookie, which only the one-time link giv
 });
 
 test('every request of the dashboard page sends its session key', async () => {
-  const source = await readFile(join(hostDirectory, '../../apps/usage/src/App.svelte'), 'utf8');
-  const requests = [...source.matchAll(/\bfetch\([^;]*;/g)].map(([call]) => call);
-  assert.ok(requests.length > 0);
-  for (const call of requests) assert.match(call, /requestHeaders\(\)/);
-  assert.match(source, /const requestHeaders = \(\) => \(\{ 'X-Subset-Request': '1', 'X-Subset-Session': sessionKey\(\) \}\);/);
+  const read = (path) => readFile(join(hostDirectory, '../..', path), 'utf8');
+  const source = await read('packages/usage/src/dashboard/client.ts');
+  // One function sends every request, and nothing else on the page sends any.
+  assert.equal([...source.matchAll(/\bsend\(/g)].length, 1);
+  assert.match(source, /await send\('\/api\/' \+ path, \{[^;]*'X-Subset-Request': '1', 'X-Subset-Session': key\(\)/);
+  const pages = await Promise.all((await readdir(join(hostDirectory, '../../packages/usage/src/dashboard')))
+    .filter((name) => name !== 'client.ts').map((name) => read('packages/usage/src/dashboard/' + name)));
+  for (const page of [...pages, await read('apps/usage/src/App.svelte')]) assert.doesNotMatch(page, /\bfetch\(|XMLHttpRequest|sendBeacon/);
 });
 
 test('only the embedded page may be framed by another local page', async (t) => {

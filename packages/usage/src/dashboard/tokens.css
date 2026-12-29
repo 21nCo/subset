@@ -1,0 +1,74 @@
+/* Names on top of @subset.dev/ui. The kit has no warning tone yet, so today's dashboard ambers are named here. */
+/* Lines and bars of several accounts in one graph, in this order. Checked for colour blindness on both surfaces. */
+.ui-root { --ui-usage-s1: #257de0; --ui-usage-s2: #f47230; --ui-usage-s3: #00b894; --ui-usage-s4: #f2a600; }
+.ui-root[data-ui-mode='dark'] { --ui-usage-s1: #338ced; --ui-usage-s2: #e76624; --ui-usage-s3: #00a888; --ui-usage-s4: #d28e05; }
+@media (prefers-color-scheme: dark) { .ui-root[data-ui-mode='system'] { --ui-usage-s1: #338ced; --ui-usage-s2: #e76624; --ui-usage-s3: #00a888; --ui-usage-s4: #d28e05; } }
+.ui-root { --mark-lime: #7fb517; /* The Usage mark's green on light backgrounds, as on its landing page. */ --ui-usage-warn: #c88c0a; --ui-usage-amber: #805600; --ui-usage-warn-soft: #fbf1d9; --ui-usage-warn-on-soft: #4d3400; --ui-usage-logo: transparent; --ui-usage-off: var(--ui-color-border-default); --ui-nav-current: var(--ui-color-surface-canvas); /* The open page in the menu: lighter than the menu in both modes. */ /* Category colours: the hues today's trend charts use, kept apart from the status tones. */ --ui-usage-hosting: var(--ui-color-accent-solid); --ui-usage-saas: #a04fd6; --ui-usage-sandbox: #2f9e8f; --ui-usage-ai: #d6862f; --ui-usage-coding: #8a8d91; --n-mono: var(--ui-usage-mono); --ui-usage-mono: ui-monospace, 'SF Mono', Menlo, monospace; color-scheme: light; font-feature-settings: 'tnum' 1; }
+.ui-root[data-ui-mode='dark'] { --mark-lime: #c6f36b; --ui-nav-current: var(--ui-color-surface-hover); --ui-usage-logo: hsl(240 4% 36%); --ui-usage-warn: #e9b23a; --ui-usage-amber: #e9b23a; --ui-usage-warn-soft: #352a12; --ui-usage-warn-on-soft: #f2dcaa; --ui-usage-hosting: #5b8def; --ui-usage-saas: #b678e6; --ui-usage-sandbox: #3fb3a3; color-scheme: dark; }
+@media (prefers-color-scheme: dark) { .ui-root[data-ui-mode='system'] { --mark-lime: #c6f36b; --ui-nav-current: var(--ui-color-surface-hover); --ui-usage-logo: hsl(240 4% 36%); --ui-usage-warn: #e9b23a; --ui-usage-amber: #e9b23a; --ui-usage-warn-soft: #352a12; --ui-usage-warn-on-soft: #f2dcaa; --ui-usage-hosting: #5b8def; --ui-usage-saas: #b678e6; --ui-usage-sandbox: #3fb3a3; color-scheme: dark; } }
+/* Wrapped text breaks into even lines, so none ends in a word on its own. */
+.ui-root { text-wrap: balance; }
+.ui-root .t-good { --tone: var(--ui-color-success-solid); --tone-text: var(--ui-color-success-text); }
+.ui-root .t-warn { --tone: var(--ui-usage-warn); --tone-text: var(--ui-usage-warn-text); }
+.ui-root .t-bad { --tone: var(--ui-color-danger-solid); --tone-text: var(--ui-color-danger-text); }
+.ui-root .t-muted { --tone: var(--ui-color-text-disabled); --tone-text: var(--ui-color-text-muted); }
+.ui-root :is(h1, h2, h3, h4, p, dl, dd, ul, ol) { margin: 0; padding: 0; }
+.ui-root :is(ul, ol) { list-style: none; }
+/* Usage only: Default is blue in light and dark, on the neutral near-black surfaces Diffpanel uses. The other Subset apps keep Nucleum's Default. */
+.ui-root[data-ui-scheme='default'][data-ui-mode='dark'] { --ui-color-surface-canvas: hsl(240 5% 7%); --ui-color-surface-raised: hsl(240 5% 10%); --ui-color-surface-sunken: hsl(240 5% 14%); --ui-color-surface-overlay: hsl(240 5% 10%); --ui-color-surface-hover: hsl(240 5% 17%); --ui-color-text-primary: hsl(0 0% 93%); --ui-color-text-secondary: hsl(0 0% 75%); --ui-color-text-muted: hsl(0 0% 60%); --ui-color-text-disabled: hsl(0 0% 48%); --ui-color-border-subtle: hsl(240 4% 15%); --ui-color-border-default: hsl(240 4% 18%); --ui-color-border-strong: hsl(240 4% 27%); --ui-color-accent-solid: hsl(217 72% 52%); --ui-color-accent-subtle: hsl(217 45% 22%); --ui-color-accent-soft: hsl(217 40% 16%); --ui-color-accent-contrast: hsl(0 0% 100%); --ui-color-accent-on-soft: hsl(0 0% 93%); --ui-color-accent-text: hsl(217 80% 70%); --ui-color-frame-surface: hsl(240 5% 10%); --ui-color-frame-text: hsl(0 0% 93%); --ui-color-frame-border: hsl(240 4% 18%); --ui-color-frame-accent: hsl(217 72% 52%); }
+@media (prefers-color-scheme: dark) { .ui-root[data-ui-scheme='default'][data-ui-mode='system'] { --ui-color-surface-canvas: hsl(240 5% 7%); --ui-color-surface-raised: hsl(240 5% 10%); --ui-color-surface-sunken: hsl(240 5% 14%); --ui-color-surface-overlay: hsl(240 5% 10%); --ui-color-surface-hover: hsl(240 5% 17%); --ui-color-text-primary: hsl(0 0% 93%); --ui-color-text-secondary: hsl(0 0% 75%); --ui-color-text-muted: hsl(0 0% 60%); --ui-color-text-disabled: hsl(0 0% 48%); --ui-color-border-subtle: hsl(240 4% 15%); --ui-color-border-default: hsl(240 4% 18%); --ui-color-border-strong: hsl(240 4% 27%); --ui-color-accent-solid: hsl(217 72% 52%); --ui-color-accent-subtle: hsl(217 45% 22%); --ui-color-accent-soft: hsl(217 40% 16%); --ui-color-accent-contrast: hsl(0 0% 100%); --ui-color-accent-on-soft: hsl(0 0% 93%); --ui-color-accent-text: hsl(217 80% 70%); --ui-color-frame-surface: hsl(240 5% 10%); --ui-color-frame-text: hsl(0 0% 93%); --ui-color-frame-border: hsl(240 4% 18%); --ui-color-frame-accent: hsl(217 72% 52%); } }
+/* The app stays put at the ends of a scroll, and a menu, table or dialog never drags the page behind it along. */
+html:has(.ui-root), body:has(.ui-root) { overscroll-behavior: none; } /* Pages with and without a scrollbar are the same width, so nothing moves sideways between them. */ html:has(.ui-root) { overflow-y: scroll; }
+.ui-root :is(.lists, dialog) { overscroll-behavior: contain; } .ui-root :is(.mwrap, .pick nav) { overscroll-behavior-x: contain; }
+
+/* Preserve the scheme colours as inherited inputs, including on hover and sunken surfaces. */
+.ui-root {
+  --ui-usage-muted: var(--ui-color-text-muted);
+  --ui-usage-secondary: var(--ui-color-text-secondary);
+  --ui-usage-danger: var(--ui-color-danger-text);
+  --ui-usage-success: var(--ui-color-success-text);
+  --ui-usage-accent: var(--ui-color-accent-text);
+  --ui-usage-hover: var(--ui-color-surface-hover);
+  --ui-usage-soft: var(--ui-color-accent-soft);
+  --ui-usage-ink: 10%;
+  --ui-usage-muted-ink: 10%;
+}
+.ui-root:is([data-ui-scheme='default'], [data-ui-scheme='mono']) { --ui-usage-muted-ink: 30%; }
+.ui-root[data-ui-scheme='solarized'] { --ui-usage-ink: 38%; }
+.ui-root[data-ui-mode='dark'] { --ui-usage-muted-ink: 10%; --ui-usage-ink: 10%; }
+@media (prefers-color-scheme: dark) {
+  .ui-root[data-ui-mode='system'] { --ui-usage-muted-ink: 10%; --ui-usage-ink: 10%; }
+}
+.ui-root > * {
+  --ui-color-text-muted: color-mix(in srgb, var(--ui-color-text-primary) var(--ui-usage-muted-ink), var(--ui-usage-muted));
+  --ui-color-danger-text: color-mix(in srgb, var(--ui-color-text-primary) var(--ui-usage-ink), var(--ui-usage-danger));
+  --ui-color-success-text: color-mix(in srgb, var(--ui-color-text-primary) var(--ui-usage-ink), var(--ui-usage-success));
+  --ui-color-accent-text: color-mix(in srgb, var(--ui-color-text-primary) var(--ui-usage-ink), var(--ui-usage-accent));
+  --ui-usage-warn-text: color-mix(in srgb, var(--ui-color-text-primary) var(--ui-usage-ink), var(--ui-usage-amber));
+}
+.ui-root[data-ui-scheme='solarized'][data-ui-mode='dark'] > * {
+  --ui-color-surface-hover: color-mix(in srgb, var(--ui-color-surface-canvas) 45%, var(--ui-usage-hover));
+  --ui-color-accent-soft: color-mix(in srgb, var(--ui-color-surface-canvas) 45%, var(--ui-usage-soft));
+  --ui-color-text-muted: var(--ui-usage-secondary);
+  --ui-color-text-secondary: color-mix(in srgb, var(--ui-color-text-primary) 50%, var(--ui-usage-secondary));
+}
+@media (prefers-color-scheme: dark) {
+  .ui-root[data-ui-scheme='solarized'][data-ui-mode='system'] > * {
+    --ui-color-surface-hover: color-mix(in srgb, var(--ui-color-surface-canvas) 45%, var(--ui-usage-hover));
+    --ui-color-accent-soft: color-mix(in srgb, var(--ui-color-surface-canvas) 45%, var(--ui-usage-soft));
+    --ui-color-text-muted: var(--ui-usage-secondary);
+    --ui-color-text-secondary: color-mix(in srgb, var(--ui-color-text-primary) 50%, var(--ui-usage-secondary));
+  }
+}
+.ui-root .ui-list-button:focus-visible { outline: 2px solid var(--ui-color-accent-text); outline-offset: -2px; }
+@media (forced-colors: active) {
+  .ui-root .ui-list-button:focus-visible { outline-color: Highlight; }
+  .ui-root .ui-heat-cell {
+    forced-color-adjust: none;
+    --ui-color-accent-solid: Highlight;
+    --ui-color-border-default: Canvas;
+  }
+  .ui-root .ui-heat-cell:focus-visible { outline-color: Highlight; }
+  .ui-root :is(.meter, .track, .bar, .state) { --tone: Highlight; --ui-usage-off: GrayText; }
+  .ui-root :is(.meter, .track, .bar, .state) i { forced-color-adjust: none; }
+}

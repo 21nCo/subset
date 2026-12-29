@@ -69,7 +69,6 @@
       "types": "./dist/local-auth.d.ts",
       "default": "./dist/local-auth.js"
     },
-    "./view": "./src/UsageDashboard.svelte",
     "./providers/catalog": {
       "types": "./dist/providers/catalog.d.ts",
       "default": "./dist/providers/catalog.js"
@@ -89,7 +88,13 @@
     "./providers/account": {
       "types": "./dist/providers/account.d.ts",
       "default": "./dist/providers/account.js"
-    }
+    },
+    "./brand-mark": "./src/BrandMark.svelte",
+    "./dashboard/home": "./src/dashboard/Home.svelte",
+    "./dashboard/toast": "./src/dashboard/Toast.svelte",
+    "./dashboard/tokens.css": "./src/dashboard/tokens.css",
+    "./dashboard/store": "./src/dashboard/store.svelte.ts",
+    "./dashboard/client": "./src/dashboard/client.ts"
   },
   "scripts": {
     "check": "tsc -p tsconfig.json --noEmit",
@@ -106,6 +111,7 @@
     "svelte": "^5.57.1"
   },
   "dependencies": {
+    "@subset.dev/ui": "*",
     "echarts": "6.1.0",
     "phosphor-svelte": "3.1.0"
   }

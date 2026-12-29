@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { runnerImport } from 'vite';
+import { isUsageStatus } from '../dist/index.js';
+import { isUsageHistory } from '../dist/history.js';
+import { isMeasureHistory } from '../dist/measure-history.js';
+import { catalog } from '../dist/providers/catalog.js';
+import { dashboardAccounts, previewTime as now } from './fixtures/dashboard-accounts.mjs';
+
+const load = async (file) => (await runnerImport(fileURLToPath(new URL('../src/dashboard/' + file + '.ts', import.meta.url)), { configFile: false })).module;
+const { liveAccount, readDashboard } = await load('live');
+const m = await load('model');
+const graphs = await load('graphs');
+const trends = await load('trend');
+const data = dashboardAccounts(now, { omitted: 2 });
+const read = (status) => readDashboard(status, data.history, now, data.measures, data.profiles.profiles);
+const result = read(data.status);
+const find = (id) => result.accounts.find((a) => a.id === id);
+const raw = (id) => data.status.accounts.find((a) => a.id === id);
+const change = (id, patch) => liveAccount({ ...raw(id), ...patch }, data.history, now, data.measures);
+
+test('fixture uses both wire histories, catalog fields, and a tolerant frame for future and duplicate accounts', () => {
+  assert.ok(isUsageStatus(dashboardAccounts(now, { future: false }).status));
+  assert.ok(isUsageHistory(data.history));
+  assert.ok(isMeasureHistory(data.measures));
+  assert.equal(read({}), null);
+  assert.equal(m.omittedText(result.hidden), '2 accounts are not shown');
+  assert.equal(m.omittedText(read(dashboardAccounts().status).hidden), '');
+  assert.equal(m.hiddenText(result.hiddenOnes), '1 hidden account not counted');
+  assert.equal(find('hidden').pinned, true);
+  assert.ok(!m.groupByProvider(result.accounts).flatMap((g) => g.accounts).includes(find('hidden')));
+  assert.deepEqual(m.PROVIDERS.map((p) => p.id), Object.keys(catalog));
+  for (const p of m.PROVIDERS) {
+    const original = catalog[p.id];
+    for (const key of ['name', 'category', 'credentials', 'scopeField']) assert.deepEqual(p[key], original[key]);
+    if (p.credentials.some((field) => field.alsoAllows)) assert.match(p.docs, /^https:/);
+  }
+  assert.equal(m.provider('future-provider').id, 'unknown');
+  assert.equal(find('future').name, 'New service');
+  assert.ok(m.unread(find('future')));
+  assert.equal(m.unavailableText('unknown'), '');
+  assert.equal(find('current').quota[0].past.length, 384);
+});
+
+test('account words include a distinct ID failure, all three down reasons and retained blocked values', () => {
+  const labels = { current: 'Up to date', older: 'Older values', rail: 'Partly read', waiting: 'Waiting',
+    boat: 'Blocked', missing: 'Key missing', refused: 'Key refused', no_permission: 'Key not allowed',
+    wrong_scope: 'ID not found', plan_required: 'Needs another plan', provider_down: 'No answer',
+    timeout: 'No answer', bad_answer: 'No answer', future: 'Needs a newer Subset', research: 'Signed out' };
+  for (const [id, label] of Object.entries(labels)) assert.equal(m.STATE[find(id).state].label, label);
+  assert.equal(m.STATE.loading.label, 'Reading');
+  assert.equal(new Set(['provider_down', 'timeout', 'bad_answer'].map((id) => find(id).problem)).size, 3);
+  assert.equal(find('boat').credits[0].amount, -3.1);
+  assert.equal(find('boat').spend.amount, 79.2);
+  assert.equal(find('boat').includes[0].unit, 'hours');
+  assert.match(find('boat').problem, /sandboxes/);
+  assert.equal(find('side').quota.length, 2);
+  assert.equal(find('refused').spend.asOf, raw('refused').observedAt);
+  assert.match(m.problemText(find('refused')), /Key refused.*restart Subset.*2d ago/);
+  assert.equal(change('gateway', { state: 'partial', errors: raw('refused').errors }).state, 'partly');
+});
+
+test('the ten missing reasons have words and each empty figure stays a sentence on a current account', () => {
+  const words = { not_offered: 'Not offered by this provider', none_set: 'None set', plan_required: 'Needs another plan',
+    needs_second_key: 'Needs a second key', needs_scope: 'Needs an ID', no_figure: 'No figure here',
+    no_permission: 'Not allowed for this key', failed: 'Could not be read', other_currency: 'In another currency', unknown: 'Unknown' };
+  const seen = new Set(result.accounts.flatMap((a) => a.missing.map((item) => item.reason)));
+  assert.deepEqual(seen, new Set(Object.keys(words)));
+  for (const reason of seen) assert.equal(m.missingText({ measure: 'spend', reason }), words[reason]);
+  for (const [id, kind, text] of [['no-days', 'spend', 'no completed day yet'], ['no-charges', 'spend', 'no charges yet'],
+    ['no-bill', 'spend', 'no open bill yet'], ['lab', 'cap', 'no limit set'], ['unlimited', 'credit', 'unlimited account, no wallet']]) {
+    const account = find(id);
+    assert.equal(account.state, 'ok');
+    assert.equal(m.gap(account, kind).short, text);
+    assert.equal(account[{ spend: 'spend', cap: 'caps', credit: 'credits' }[kind]], undefined);
+  }
+  assert.equal(m.uncounted(find('currency')), 'In another currency');
+  assert.equal(find('currency').spend, undefined);
+});
+
+test('the refresh threshold and the older state differ, and next try uses the local calendar', () => {
+  const at = (ms) => new Date(now - ms).toISOString();
+  const age = (ms, staleAfterMs) => change('hosting', { observedAt: at(ms), staleAfterMs });
+  const hour = 3600000;
+  assert.equal(age(600000, 6 * hour).stale, false);
+  assert.equal(age(6 * hour - 1, 6 * hour).state, 'ok');
+  assert.equal(age(6 * hour, 6 * hour).state, 'older');
+  assert.equal(age(299999).stale, false);
+  assert.equal(age(300000).stale, true);
+  assert.equal(age(hour - 1).state, 'ok');
+  assert.equal(age(hour).state, 'older');
+  const noon = new Date(2026, 11, 18, 12).getTime();
+  const next = (hours) => m.nextTry({ nextReadAt: new Date(noon + hours * hour).toISOString() }, noon);
+  assert.match(next(1), /^Next try not before 1:00/);
+  assert.match(next(24), /Dec 19.*12:00/);
+  assert.equal(m.nextTry(find('current')), '');
+});
+
+test('profiles supply credential slots, collector diagnostics and the current and managed login flags', () => {
+  assert.equal(find('current').tag, 'Default');
+  assert.equal(find('default').profile.defaultClaude, true);
+  assert.equal(find('managed').profile.managed, true);
+  assert.match(m.removalDetail(find('managed').profile), /deleted/);
+  assert.match(m.removalDetail(find('current').profile), /stays/);
+  assert.equal(find('default').source.method, 'signin');
+  assert.equal(find('gateway').source.method, 'env');
+  assert.equal(find('gateway').scope, 'team_studio');
+  assert.deepEqual(find('gateway').credentials, { gateway: 'AI_GATEWAY_STUDIO_KEY', team: 'VERCEL_TEAM_TOKEN' });
+  assert.match(m.collectorHint(find('default'), [], now), /Last captured/);
+  assert.match(m.collectorHint(find('field')), /Install/);
+  assert.equal(JSON.parse(m.statusLineJson('example')).statusLine.command, 'example');
+  assert.match(m.wrapperScript('example'), /example >\/dev\/null/);
+  assert.equal(find('current').banked, 2);
+  assert.match(find('current').credits[0].note, /^About \$16.80 at list price$/);
+  for (const id of ['gamma', 'manus']) assert.equal(find(id).credits[0].note, undefined);
+});
+
+test('parts stay under their whole and independent balances and incomplete budgets keep their own units', () => {
+  assert.equal(find('ocean').credits.length, 3);
+  assert.equal(m.dollars(find('ocean')), 167);
+  assert.equal(find('manus').credits.length, 1);
+  assert.equal(find('manus').credits[0].parts[0].amount, 300);
+  assert.equal(find('older').spends.length, 1);
+  assert.equal(find('older').spend.parts[0].amount, 12);
+  assert.equal(m.totals([find('older')]).spend, 166.3);
+  assert.notEqual(find('older').credits[0].asOf, find('older').observedAt);
+  assert.ok(find('older').includes[0].endsOn);
+  assert.equal(find('older').includes[0].left, -10);
+  assert.equal(m.share(find('xai').caps[0]), null);
+  assert.equal(m.capValue(find('xai').caps[0]), '$150');
+  assert.equal(m.capValue(find('insta').caps[0]), '$38.40 left');
+  assert.equal(find('insta').caps[0].used, undefined);
+  assert.equal(find('gateway').caps.length, 29);
+  assert.equal(m.measuresLeftText(find('gateway')), '5 measures left out');
+  assert.equal(m.measuresLeftText(find('boat')), '');
+});
+
+test('spend counts known whole periods once, promoting the next visible copy without changing the input', () => {
+  const list = ['router', 'copy', 'ocean', 'currency'].map(find);
+  const total = m.totals(list);
+  assert.equal(total.spend, 88.1);
+  assert.equal(total.readers, 1);
+  assert.deepEqual(total.leftOut.map((item) => item.reason), ['sameAs', 'unknown_period', 'no_spend']);
+  assert.match(total.left, /another currency.*without a period.*connected twice/);
+  const accounts = [{ ...raw('router'), hidden: true }, raw('copy'), { ...raw('copy'), id: 'third' }];
+  const promoted = read({ ...data.status, accounts });
+  assert.deepEqual(promoted.visible.map((a) => a.sameAsId), [undefined, 'copy']);
+  assert.equal(m.totals(promoted.accounts).spend, 88.1);
+  assert.equal(m.totals(promoted.visible).spend, 88.1);
+  assert.equal(accounts[1].sameAs, 'router');
+});
+
+test('only OpenRouter completed UTC days support a credit estimate, independently of graph gaps', () => {
+  for (const [id, credit, spent] of [['router', 9.6, 88.1], ['router-team', 240, 170]]) {
+    const account = find(id);
+    assert.equal(account.credits.length, 1);
+    assert.equal(account.credits[0].parts[0].label, 'Grant');
+    assert.equal(m.basisText(account.credits[0]), 'Worked out by Subset');
+    assert.equal(m.basisText(account.caps[0]), 'Reported');
+    assert.equal(account.caps[0].limit, 150);
+    assert.equal(account.spend.fullDays, 17);
+    assert.equal(m.lasts(account), credit / (spent / 17));
+  }
+  const events = m.eventsFor(result.accounts, Infinity).filter((e) => e.kind !== 'quota');
+  assert.deepEqual(events.map((e) => e.account.id), ['boat', 'router', 'ocean', 'insta', 'router-team']);
+  assert.equal(events[0].detail, '$3.10 owed');
+  assert.ok(events.filter((e) => e.estimate).every((e) => e.account.provider === 'openrouter'));
+  assert.match(events[2].text, /First part expires/);
+  for (const id of ['no-days', 'no-activity', 'older', 'boat', 'insta', 'ocean', 'xai', 'gateway', 'manus']) assert.equal(m.lasts(find(id)), null);
+  const measures = structuredClone(raw('router').measures);
+  const spend = measures.find((item) => item.type === 'spend');
+  spend.periodEnd = new Date(now + m.DAY).toISOString();
+  spend.periodStart = new Date(now - m.DAY / 2).toISOString();
+  assert.equal(m.lasts(change('router', { measures })), null);
+  spend.periodStart = new Date(now - m.DAY * 2.5).toISOString();
+  spend.asOf = new Date(now - m.DAY).toISOString();
+  assert.equal(change('router', { measures }).spend.fullDays, 1);
+});
+
+test('eight calendar dates keep the one three-day amount, zeros, correction, new period and unfinished date', () => {
+  const { days, past } = find('insta').spend;
+  assert.deepEqual(past, [1, 2, null, null, 4.2, 1.1, 3, 1]);
+  assert.equal(graphs.daysHeld(past, 4, days), 3);
+  assert.match(graphs.dayText(days[4]), /from Dec 13 to Dec 15.*4\.20.*calculated.*UTC/);
+  assert.match(graphs.dayText(days[7]), /today so far/);
+  const next = find('unlimited').spend;
+  assert.equal(graphs.daysHeld(next.past, 4, next.days), 1);
+  assert.equal(next.past[3], null);
+  assert.equal(next.past[4], 1);
+  assert.equal(find('boat').spend.past[3], null);
+  assert.equal(find('hosting').spend.past[1], 0);
+  assert.match(trends.spendTrend(find('hosting')).text, /reported.*America\/Los_Angeles/);
+  assert.match(trends.spendTrend(find('router')).text, /no reading.*today so far/);
+  assert.match(trends.balanceTrend(find('gamma')).text, /credits/);
+  assert.equal(trends.spendTrend(find('gamma')), null);
+  assert.equal(trends.balanceTrend(find('lab')), null);
+  assert.equal(trends.trendLater(find('xai')), 'The graph starts with the next readings');
+  assert.match(trends.balanceTrend(find('boat')).text, /owed/);
+  assert.equal(trends.balanceTrend(find('insta')).marks.length, 1);
+  assert.equal(trends.balanceTrend(find('insta')).series[0].points[2][1], null);
+});
+
+test('quota trends, reset marks and pace use the chosen percentage and retain the observed times', () => {
+  const account = find('current');
+  const used = trends.quotaTrend(account, '48h', 'used', undefined, now);
+  const left = trends.quotaTrend(account, '48h', 'left', undefined, now);
+  assert.equal(used.series[0].points.at(-1)[1], 42);
+  assert.deepEqual(left.series[0].points.at(-1), [Date.parse(account.observedAt), 58]);
+  assert.match(left.text, /58% left/);
+  assert.ok(left.marks.some((mark) => mark.text === 'Reset'));
+  assert.match(m.paceOf(account.quota[0], 'left').text, /30% left/);
+  assert.equal(m.paceOf(find('side').quota[0], 'used'), null);
+});
+
+test('two whole spends keep separate labels, times and periods, and a negative budget does not create a balance', () => {
+  const [credit, grant, spend, budget] = raw('router').measures;
+  const outside = { ...spend, id: 'outside', label: 'Unknown period', amount: 8, periodStart: null, periodEnd: null };
+  const another = { ...spend, id: 'second', label: 'Second', amount: 5, asOf: raw('refused').observedAt };
+  const item = change('router', { state: 'blocked', measures: [credit, grant, spend, outside, another, { ...budget, remaining: -1 }] });
+  assert.equal(m.totals([item]).spend, spend.amount + 5);
+  assert.equal(m.spendText(item.spends[1]).startsWith('No period given'), true);
+  assert.equal(item.spends[2].asOf, another.asOf);
+  assert.equal(m.lasts(item), null);
+  assert.equal(m.capValue(item.caps[0]), 'Used up');
+  assert.match(m.capSub(item.caps[0]), /-\$1.00 left/);
+  assert.equal(m.eventsFor([item]).length, 0);
+  assert.match(item.problem, /Requests are refused/);
+});
