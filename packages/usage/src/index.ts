@@ -341,9 +341,9 @@ function amountsText(account: UsageAccount): string[] {
   const lines: string[] = [];
   if (account.spend) {
     const spend = measures.find((measure) => measure.id === 'spend');
-    const budget = measures.find((measure) => measure.id === 'budget' && measure.type === 'budget');
+    const budget = measures.find((measure) => measure.id === 'budget');
     const used = spend?.type === 'spend' ? spend.amount : 'unknown';
-    lines.push(`USD ${used} on-demand spend${budget ? ` of ${budget.limit} limit` : '; limit unavailable'}; spending cap is not remaining subscription quota`);
+    lines.push(`USD ${used} on-demand spend${budget?.type === 'budget' ? ` of ${budget.limit} limit` : '; limit unavailable'}; spending cap is not remaining subscription quota`);
   }
   const balances = measures.filter((measure) => measure.id.startsWith('balance:'));
   for (const balance of account.balances ?? []) {
