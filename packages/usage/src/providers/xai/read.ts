@@ -52,8 +52,7 @@ function invoice(row: Record<string, unknown>): Measure[] {
 }
 
 function limits(row: Record<string, unknown>): Measure[] {
-  const value = row.effectiveSl;
-  const limit = dollars(typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value);
+  const limit = dollars(record(record(row.spendingLimits)?.effectiveSl)?.val);
   return limit === null || limit < 0 ? [] : [
     { ...money, id: 'spending-limit', type: 'budget', label: 'Spending limit', limit, used: null, remaining: null,
       period: 'month', resetsAt: null, covers: 'Team postpaid spend', atLimit: 'stops' },

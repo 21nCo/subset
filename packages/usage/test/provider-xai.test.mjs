@@ -19,7 +19,7 @@ const paths = { balance: 'prepaid/balance', invoice: 'postpaid/invoice/preview',
 const invoice = { billingCycle: '2026-12', coreInvoice: { totalWithCorr: { val: '1837' } }, prepaidCreditsUsed: { val: '425' } };
 const json = {
   balance: { total: { val: '-1000' } }, invoice,
-  limits: { effectiveSl: '5025', spendingLimits: { softSl: '5000' }, effectiveHardSl: '10000' },
+  limits: { spendingLimits: { effectiveSl: { val: '5025' }, softSl: { val: '5000' }, effectiveHardSl: { val: '10000' } } },
 };
 const answer = (json) => ({ ok: true, json });
 const full = { balance: answer(json.balance), invoice: answer(invoice), limits: answer(json.limits) };
@@ -101,14 +101,14 @@ test('invalid cents and months leave figures unknown and never make the prepaid 
 });
 
 test('only effectiveSl supplies the one monthly cap, with no usage, percentage, or blocked state', async () => {
-  const account = await read({ balance: answer({ total: { val: '250' } }), limits: answer({ ...json.limits, effectiveSl: 0 }) });
+  const account = await read({ balance: answer({ total: { val: '250' } }), limits: answer({ spendingLimits: { ...json.limits.spendingLimits, effectiveSl: { val: '0' } } }) });
   assert.equal(account.state, 'ok');
   const budgets = account.measures.filter(({ type }) => type === 'budget');
   assert.equal(budgets.length, 1);
   assert.deepEqual(budgets[0], { id: 'spending-limit', type: 'budget', label: 'Spending limit', basis: 'provider-reported',
     unit: 'USD', limit: 0, period: 'month', atLimit: 'stops', covers: 'Team postpaid spend', used: null, remaining: null, resetsAt: null });
   assert.doesNotMatch(usageText(createUsageStatus([account])), /%/);
-  const absent = await read({ limits: answer({ spendingLimits: { softSl: '5000' }, effectiveHardSl: '10000' }) });
+  const absent = await read({ limits: answer({ spendingLimits: { softSl: { val: '5000' }, effectiveHardSl: { val: '10000' } } }) });
   assert.deepEqual(absent.missing, [{ measure: 'budget', reason: 'unknown' }]);
 });
 
