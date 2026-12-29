@@ -6,12 +6,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createUsageStatus, HARNESS_PROVIDERS } from '@subset.dev/usage-core';
+import { createUsageStatus, credentialEnvAllowed, HARNESS_PROVIDERS } from '@subset.dev/usage-core';
 import { catalog } from '@subset.dev/usage-core/providers/catalog';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
 import { claudeBuiltInConfigDir, readClaudeAuthStatus } from '@subset.dev/usage-core/claude';
 import { listStoredLogins, memoizedStoredLogins, storedLoginAccount } from '@subset.dev/usage-core/stored-logins';
 import { emptyUsageHistory, isUsageHistory, recordUsageHistory, removeHistoryAccount } from '@subset.dev/usage-core/history';
+import { emptyMeasureHistory, isMeasureHistory, recordMeasureHistory, removeMeasureAccount } from '@subset.dev/usage-core/measure-history';
+import { measuresOf } from '@subset.dev/usage-core/measures';
+import { busy, full, marksOf, maxAccounts } from './key-accounts.mjs';
 import { createAccounts } from './accounts.mjs';
 import { claimServe } from './instance.mjs';
 import { createReader, publicAccounts, withFallback } from './reads.mjs';
@@ -48,39 +51,98 @@ const accounts = createAccounts({ profilesFile, readClaudeAuth: claudeAuth, ...(
 } : {}) });
 
 const dataRoot = dataDirectory ?? resolve(homedir(), '.local/share/subset');
-// Usage history holds only observation times and percentages for trend charts.
-const historyFile = resolve(dataRoot, 'usage-history.json');
-let historyQueue = Promise.resolve();
 const logFailure = (what, error) => process.stderr.write(`subset-usage: ${what} failed (${error?.code ?? error?.cause?.code ?? error?.cause?.name ?? error?.name ?? 'unknown'})\n`);
-/** The stored history; no file is an empty history, and an unreadable or invalid file is an error. */
-async function readStoredHistory() {
-  const read = await readStateFile(historyFile, isUsageHistory);
-  if (read.state === 'ok') return read.value;
-  if (read.state === 'missing') return emptyUsageHistory();
-  throw read.error;
+
+// The page tolerates an unreadable history. MCP distinguishes it from an empty one.
+// Keep each file's queue independent so a failed write never prevents the other.
+function historyStore(name, valid, empty, record, remove) {
+  const file = resolve(dataRoot, name);
+  let queue = Promise.resolve();
+  async function read() {
+    const result = await readStateFile(file, valid);
+    if (result.state === 'ok') return result.value;
+    if (result.state === 'missing') return empty();
+    throw result.error;
+  }
+  function update(change) {
+    const writing = queue.then(async () => {
+      const history = await valueToReplace(file, valid) ?? empty();
+      await writeStateFile(file, JSON.stringify(change(history)));
+    });
+    queue = writing.catch((error) => logFailure('saving ' + name, error));
+    return writing;
+  }
+  function clear() {
+    const clearing = queue.then(async () => {
+      const names = await readdir(dataRoot);
+      for (const entry of names) if (entry.startsWith(basename(setAsidePrefix(file)))) await rm(resolve(dataRoot, entry), { force: true });
+      await rm(file, { force: true });
+    });
+    queue = clearing.catch(() => {});
+    return clearing;
+  }
+  return {
+    read, load: () => read().catch(empty), clear,
+    // A history error must not hide current usage. Explicit deletion reports it.
+    record: (current, days) => update((history) => record(history, current, days)).catch(() => {}),
+    remove: (id) => update((history) => remove(history, id)),
+  };
 }
-// The dashboard shows an empty history when the file cannot be read; the next write keeps that file aside.
-const loadHistory = () => readStoredHistory().catch(() => emptyUsageHistory());
-function recordHistory(current) { return updateHistory((history) => recordUsageHistory(history, current)); }
-function updateHistory(change) {
-  historyQueue = historyQueue.then(async () => {
-    const history = await valueToReplace(historyFile, isUsageHistory) ?? emptyUsageHistory();
-    await writeStateFile(historyFile, JSON.stringify(change(history)));
-  }).catch((error) => logFailure('saving the usage history', error));
-  return historyQueue;
-}
-/** Deletes the history, with any unreadable copies kept aside. */
-function clearHistory() {
-  const clearing = historyQueue.then(async () => {
-    const names = await readdir(dirname(historyFile)).catch(() => []);
-    for (const name of names) if (name.startsWith(basename(setAsidePrefix(historyFile)))) await rm(resolve(dirname(historyFile), name), { force: true });
-    await rm(historyFile, { force: true });
-  });
-  historyQueue = clearing.catch(() => {});
-  return clearing;
+const quotaHistory = historyStore('usage-history.json', isUsageHistory, emptyUsageHistory,
+  (history, current) => recordUsageHistory(history, current), removeHistoryAccount);
+const measureHistory = historyStore('usage-measures.json', isMeasureHistory, emptyMeasureHistory,
+  (history, current, spendDays) => recordMeasureHistory(history, current, { spendDays }), removeMeasureAccount);
+const histories = [quotaHistory, measureHistory];
+// A slow status read that began before deletion must not restore deleted points.
+const recording = new Set();
+async function recordedStatus() {
+  const removed = new Set();
+  recording.add(removed);
+  try {
+    const spendDays = Object.create(null);
+    const current = await status({ spendDays });
+    if (recording.has(removed)) {
+      const kept = { ...current, accounts: current.accounts.filter(({ id }) => !removed.has(id)) };
+      await Promise.all(histories.map((history) => history.record(kept, spendDays)));
+    }
+    return current;
+  } finally { recording.delete(removed); }
 }
 
 const reader = createReader();
+const checks = new Map();
+
+function variables() {
+  const names = Object.keys(process.env).sort();
+  return Object.fromEntries(Object.values(catalog).filter((info) => info.credentials.length).map(({ id, credentials }) =>
+    [id, Object.fromEntries(credentials.map(({ slot }) =>
+      [slot, names.filter((name) => credentialEnvAllowed(id, name, slot) && process.env[name]?.trim()).slice(0, 20)]))]));
+}
+
+// Use the same validation and read pool as a saved account. A probe has its own
+// temporary ID so it cannot inherit old values, or change a saved account's wait.
+function checkProfile(input) {
+  const profile = accounts.candidateFor(input);
+  if (!profile.credentials && !profile.credentialEnv) throw new Error('Invalid usage account configuration.');
+  const adapter = adapterFor(profile.provider);
+  const key = adapter.kind === 'key' ? adapter.sourceKey(profile)
+    : JSON.stringify([profile.provider, profile.credentialEnv, profile.cursorUserId]);
+  const now = Date.now();
+  for (const [source, entry] of checks) if (entry.until <= now) checks.delete(source);
+  if (checks.has(key)) return checks.get(key).answer;
+  const entry = { until: Infinity };
+  entry.answer = reader.read(profile, { localCredentials: false }).then((result) => {
+    const [account] = publicAccounts([result]);
+    const gives = new Set(account.windows.length ? ['quota'] : []);
+    for (const measure of measuresOf(account)) gives.add(measure.type);
+    return { state: account.state, errors: account.errors, gives: [...gives] };
+  }).finally(() => {
+    reader.forget(profile.id);
+    entry.until = Date.now() + 60_000;
+  });
+  checks.set(key, entry);
+  return entry.answer;
+}
 
 // Claude status-line snapshots carry no identity. The host remembers which email each Claude
 // account was signed in as; a snapshot observed before a sign-in change belongs to the previous
@@ -109,8 +171,10 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
     configured = await accounts.profiles();
   } else {
     const candidate = await accounts.defaultClaudeCandidate().catch(() => null);
-    configured = [...await accounts.profiles(), ...(candidate ? [candidate] : [])];
+    configured = await accounts.profiles();
+    if (candidate && configured.length < maxAccounts && !configured.some((p) => p.id === candidate.id || p.claudeConfigDir === candidate.claudeConfigDir)) configured.push(candidate);
   }
+  configured = configured.slice(0, maxAccounts);
   // A session reads the file as it binds each account, below.
   const recorded = identitySession ? null : await readStateFile(identitiesFile);
   const identities = recorded?.state === 'ok' ? recorded.value : {};
@@ -167,7 +231,7 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
     localCredentials, entries, login: (id) => logins.get(id) ?? null,
     claudeAuth: claudeAuthEntry, bindClaudeIdentity: boundToIdentity,
   };
-  const readInTime = (profile) => reader.read(profile, context);
+  const readInTime = ({ hidden, pinned, ...profile }) => reader.read(profile, context);
 
   // Join one login used in several tools. A retained observation must not hide a better source.
   const results = new Map();
@@ -223,8 +287,20 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
     }).catch((error) => logFailure('saving the Claude sign-in record', error));
     await identityQueue;
   }
-  const visible = configured.filter((profile) => !merged.has(profile.id)).map((profile) => results.get(profile.id));
-  return createUsageStatus(publicAccounts(visible, spendDays));
+  const ownersOnly = configured.filter((profile) => !merged.has(profile.id));
+  const readings = publicAccounts(ownersOnly.map((profile) => results.get(profile.id)), spendDays);
+  return createUsageStatus(readings.map((account, index) => {
+    const profile = ownersOnly[index];
+    // Present readers predate the request helper's echo check. Their only
+    // provider-supplied free text with a configured key is the plan and email.
+    const name = profile.credentialEnv;
+    if (name && credentialEnvAllowed(profile.provider, name, 'key') && Object.hasOwn(process.env, name)) {
+      const key = process.env[name]?.trim();
+      if (key && account.plan?.includes(key)) account.plan = null;
+      if (key && account.email?.includes(key)) account.email = null;
+    }
+    return { ...account, ...marksOf(profile) };
+  }));
 }
 
 function runStatusLine(command, input) {
@@ -321,6 +397,7 @@ async function attachPlainName(port, signal) {
 }
 
 const publicErrors = new Set([
+  full, busy, 'The account was removed, but its history could not be cleared.',
   'Expected a JSON request.', 'Request is too large.', 'Invalid JSON request.',
   'The current Codex home is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
   'Enter an account name of at most 80 characters.', 'Finish or cancel the current sign-in first.',
@@ -383,11 +460,11 @@ if (flag('--help') || flag('-h')) {
   // Loaded only here, so the other commands (collect runs on every status-line update) skip the MCP code.
   const { dashboardHtmlFile, identitySession, serveStdio } = await import('./mcp.mjs');
   // Reads as `status` does, so it writes nothing, but keeps Claude sign-in changes for the session:
-  // snapshots from before a change stay hidden, and those collected after it show. History is the
-  // stored file as `/api/history` returns it, except that an unreadable file is an error, not empty.
+  // snapshots from before a change stay hidden, and those collected after it show.
+  // An unreadable history file is an error here.
   const providers = await accounts.profiles().then((profiles) => profiles.map((profile) => profile.provider), () => null);
   const session = identitySession();
-  await serveStdio({ version: await packageVersion(), readStatus: () => status({ persist: false, identitySession: session }), readHistory: readStoredHistory, providers, dashboardHtml: dashboardHtmlFile(packageRoot) });
+  await serveStdio({ version: await packageVersion(), readStatus: () => status({ persist: false, identitySession: session }), readHistory: quotaHistory.read, readMeasures: measureHistory.read, providers, dashboardHtml: dashboardHtmlFile(packageRoot) });
   // serveStdio ended every provider subprocess; a read still waiting on anything else would keep the
   // process alive after the host closed stdin or signalled, and nothing here waits to be written, so exit once stdout has drained.
   await new Promise((resolveDrain) => process.stdout.write('', resolveDrain));
@@ -512,9 +589,7 @@ if (flag('--help') || flag('-h')) {
       }
       if (path.startsWith('/api/') && !session.accepts(request.headers.cookie, request.headers['x-subset-session'])) { json(response, 401, { error: 'The dashboard has no session.' }); return; }
       if (path === '/api/status' && request.method === 'GET') {
-        const current = await status();
-        await recordHistory(current);
-        json(response, 200, current); return;
+        json(response, 200, await recordedStatus()); return;
       }
       if (path === '/api/stored-logins' && request.method === 'GET') {
         // Names of the logins the tools hold, never their values, and nothing while local sign-ins are off.
@@ -524,10 +599,12 @@ if (flag('--help') || flag('-h')) {
         json(response, 200, Object.fromEntries(pairs)); return;
       }
       if (path === '/api/preferences' && request.method === 'GET') { json(response, 200, await accounts.usagePreferences()); return; }
-      if (path === '/api/history' && request.method === 'GET') { json(response, 200, await loadHistory()); return; }
+      if (path === '/api/history' && request.method === 'GET') { json(response, 200, await quotaHistory.load()); return; }
+      if (path === '/api/measure-history' && request.method === 'GET') { json(response, 200, await measureHistory.load()); return; }
+      if (path === '/api/variables' && request.method === 'GET') { json(response, 200, variables()); return; }
       if (path === '/api/profiles' && request.method === 'GET') {
         await accounts.ensureDefaultClaude().catch(() => null);
-        const profiles = await Promise.all((await accounts.list()).map(async (profile) => {
+        const profiles = await Promise.all((await accounts.list({ setup: true })).map(async (profile) => {
           if (profile.factoryHome) {
             return { ...profile, factoryLaunchCommand: profile.factoryHome === homedir() ? 'droid' : `FACTORY_HOME_OVERRIDE=${shellQuote(profile.factoryHome)} droid` };
           }
@@ -545,11 +622,15 @@ if (flag('--help') || flag('-h')) {
           const body = await readJson(request);
           json(response, 201, await accounts.addProvider(body)); return;
         }
+        if (path === '/api/profiles/check' && request.method === 'POST') {
+          json(response, 200, await checkProfile(await readJson(request))); return;
+        }
         if (path === '/api/profiles/current' && request.method === 'POST') { json(response, 201, await accounts.addCurrent()); return; }
         if (path === '/api/profiles/claude-default' && request.method === 'POST') { json(response, 201, await accounts.ensureDefaultClaude({ force: true })); return; }
         if (path === '/api/preferences' && request.method === 'PUT') { json(response, 200, await accounts.setUsagePreferences(await readJson(request))); return; }
         if (path === '/api/history' && request.method === 'DELETE') {
-          await clearHistory();
+          recording.clear();
+          await Promise.all(histories.map((history) => history.clear()));
           json(response, 200, { cleared: true }); return;
         }
         const resetMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/reset$/);
@@ -569,16 +650,16 @@ if (flag('--help') || flag('-h')) {
         if (collectorMatch && request.method === 'DELETE') { json(response, 200, await accounts.uninstallCollector(collectorMatch[1])); return; }
         const profileMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})$/);
         if (profileMatch && request.method === 'PATCH') {
-          const body = await readJson(request);
-          if (!body || typeof body !== 'object' || Object.keys(body).some((key) => key !== 'label')) throw new Error('Invalid usage account configuration.');
-          json(response, 200, await accounts.renameProfile(profileMatch[1], body.label ?? '')); return;
+          json(response, 200, await accounts.patchProfile(profileMatch[1], await readJson(request))); return;
         }
         if (profileMatch && request.method === 'DELETE') {
           const body = await readJson(request);
           if (body?.confirmation !== profileMatch[1]) throw new Error('Invalid account ID.');
           const removed = await accounts.removeProfile(profileMatch[1]);
           reader.forget(profileMatch[1]);
-          await updateHistory((history) => removeHistoryAccount(history, profileMatch[1]));
+          for (const removedIds of recording) removedIds.add(removed.id);
+          try { await Promise.all(histories.map((history) => history.remove(removed.id))); }
+          catch (cause) { throw new Error('The account was removed, but its history could not be cleared.', { cause }); }
           json(response, 200, removed); return;
         }
         if (path === '/api/connections' && request.method === 'POST') {

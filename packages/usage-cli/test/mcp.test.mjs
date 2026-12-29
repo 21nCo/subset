@@ -919,3 +919,66 @@ test('subset-usage mcp takes no arguments and is listed in --help', () => {
   const help = spawnSync(process.execPath, ['src/server.mjs', '--help'], { cwd: hostDirectory, encoding: 'utf8', timeout: 10_000 });
   assert.match(help.stdout, /^ {2}mcp {2,}Run a read-only MCP server on stdin and stdout/m);
 });
+
+test('usage_history filters daily series by account and calendar day and omits empty measures', async (t) => {
+  const credit = (date, amount) => ({ date, amount, at: date + 'T01:00:00.000Z' });
+  const spend = (date, amount) => ({ date, amount, basis: 'reported' });
+  const old = { date: '2026-10-20', at: '2026-10-20T08:00:00Z', amount: 50, periodStart: null };
+  const balance = { type: 'credit', unit: 'credits', days: [credit('2026-10-20', 7), credit('2026-10-27', 3), credit('2026-10-30', 2)] };
+  const activity = { type: 'spend', unit: 'USD', timeZone: 'UTC', base: old,
+    last: { date: '2026-10-28', at: '2026-10-28T09:00:00Z', amount: 54, periodStart: null },
+    days: [spend('2026-10-26', 1), spend('2026-10-27', 2), spend('2026-10-28', 3), spend('2026-10-29', 4)] };
+  const history = { schemaVersion: 1, series: { one: { balance, activity }, two: { balance } } };
+  const { call, mcp } = await session(t, { readMeasures: async () => history });
+  const tools = await mcp.listTools();
+  assert.deepEqual(validateMcpFnSchemaPortability(tools.find((tool) => tool.name === 'usage_history').outputSchema, 'history'), []);
+  const result = await call('usage_history', { accountId: 'one', hours: 30 });
+  assert.equal(result.isError, undefined, JSON.stringify(result));
+  assert.deepEqual(result.structuredContent.measures, { one: {
+    balance: { ...balance, days: [balance.days[1]] },
+    activity: { ...activity, base: null, days: activity.days.slice(1, 3) },
+  } });
+  assert.deepEqual(result.structuredContent.series, {});
+  assert.match(result.content[0].text, /^one balance credit .*2026-10-27.* 3$/m);
+  assert.match(result.content[0].text, /^one activity spend .*2026-10-27 2 .*2026-10-28 3 /m);
+  assert.doesNotMatch(result.content[0].text, /2026-10-26|2026-10-29|No usage history/);
+  assert.equal('measures' in (await call('usage_history', { accountId: 'missing' })).structuredContent, false);
+  assert.equal(history.series.one.activity.days.length, 4);
+});
+
+test('MCP lists both sets of providers and leaves hidden accounts out of the text', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-usage-mcp-marks-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const profiles = join(root, 'profiles.json');
+  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ defaultClaudeDismissed: true }));
+  await writeFile(profiles, JSON.stringify([{ id: 'old', provider: 'claude-code', snapshotFile: join(root, 'missing'), pinned: true }]));
+  await writeFile(join(root, 'usage-accounts.json'), JSON.stringify({ schemaVersion: 1, accounts: [
+    { id: 'secret_name', label: 'Work account', provider: 'openrouter', credentials: { key: 'OPENROUTER_MISSING' }, hidden: true, pinned: true },
+  ] }));
+  const at = new Date().toISOString();
+  const day = { at, date: at.slice(0, 10), amount: 4 };
+  const balance = { type: 'credit', unit: 'USD', days: [day] };
+  await writeFile(join(root, 'usage-measures.json'), JSON.stringify({ schemaVersion: 1, series: { old: { balance } } }));
+  const before = await tree(root);
+  const mcp = startMcp({ HOME: root, TZ: 'UTC', SUBSET_USAGE_PROFILES_FILE: profiles, SUBSET_USAGE_DATA_DIR: root, OPENROUTER_OTHER: 'test-api-token' });
+  t.after(() => mcp.child.kill());
+  await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  mcp.send({ method: 'notifications/initialized' });
+  for (const tool of (await mcp.request('tools/list', {})).result.tools) {
+    assert.match(tool.description, /Claude \(claude-code\), OpenRouter \(openrouter\)/);
+    assert.match(tool.description, /staleAfterMs/);
+    assert.doesNotMatch(tool.description, /(?:5|five) minutes/i);
+    assert.match(tool.description, /configured keys/);
+  }
+  const status = (await mcp.request('tools/call', { name: 'usage_status', arguments: {} })).result;
+  assert.ok(isUsageStatus(status.structuredContent));
+  assert.deepEqual(status.structuredContent.accounts.map(({ hidden, pinned }) => [hidden, pinned]), [[undefined, true], [true, true]]);
+  assert.match(status.content[0].text, /1 account hidden/);
+  assert.doesNotMatch(status.content[0].text, /secret_name|Work account/);
+  const history = (await mcp.request('tools/call', { name: 'usage_history', arguments: {} })).result;
+  assert.deepEqual(history.structuredContent.measures, { old: { balance } });
+  mcp.child.stdin.end();
+  assert.equal((await mcp.exited)[0], 0);
+  assert.doesNotMatch(JSON.stringify(mcp.frames) + mcp.stderr(), /test-api-token|OPENROUTER_OTHER/);
+  assert.deepEqual(await tree(root), before);
+});

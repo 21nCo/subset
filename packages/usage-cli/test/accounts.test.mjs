@@ -288,3 +288,39 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   assert.deepEqual((await readdir(managedRoot)).sort(), [unmarked, otherConfiguration, saved]);
   assert.deepEqual(await readdir(join(managedRoot, saved)), []);
 });
+
+test('the present file keeps its own 20-account limit while new providers still fit', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-legacy-limit-'));
+  const profilesFile = join(root, 'profiles.json');
+  const accounts = createAccounts({ profilesFile });
+  t.after(async () => { await accounts.close(); await rm(root, { recursive: true, force: true }); });
+  const old = JSON.stringify(Array.from({ length: 20 }, (_, i) => ({ id: 'old_' + i, codexHome: join(root, String(i)) })));
+  await writeFile(profilesFile, old);
+  await assert.rejects(accounts.addProvider({ provider: 'amp' }), { message: 'The dashboard already has 20 accounts.' });
+  await accounts.addProvider({ provider: 'openrouter', credentials: { key: 'OPENROUTER_WORK' } });
+  assert.equal((await accounts.profiles()).length, 21);
+  assert.equal(await readFile(profilesFile, 'utf8'), old);
+});
+
+test('the generic setup maps present variables and Cursor scope to legacy fields', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-legacy-setup-'));
+  const profilesFile = join(root, 'profiles.json');
+  const accounts = createAccounts({ profilesFile });
+  t.after(async () => { await accounts.close(); await rm(root, { recursive: true, force: true }); });
+  for (const [provider, key] of [['cursor', 'CURSOR_KEY'], ['amp', 'AMP_WORK'], ['devin', 'DEVIN_TEST'], ['factory-droid', 'FACTORY_KEY']]) {
+    const credentials = { key };
+    const scope = provider === 'cursor' ? 'user_test' : undefined;
+    const body = { provider, credentials, scope };
+    if (provider === 'factory-droid') body.factoryHome = root;
+    const { id } = await accounts.addProvider(body);
+    const row = JSON.parse(await readFile(profilesFile, 'utf8')).find((item) => item.id === id);
+    assert.equal(row.credentialEnv, key);
+    assert.equal(row.cursorUserId, scope);
+    assert.equal('credentials' in row || 'scope' in row, false);
+    const shown = (await accounts.list({ setup: true })).find((item) => item.id === id);
+    assert.deepEqual(shown.credentials, credentials);
+    assert.equal(shown.scope, scope);
+    await assert.rejects(accounts.addProvider({ ...body, credentialEnv: key }), /Invalid usage account/);
+    await assert.rejects(accounts.addProvider({ ...body, credentials: { key, unknown: key } }), /Invalid usage account/);
+  }
+});

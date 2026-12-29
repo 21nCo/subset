@@ -208,3 +208,48 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   assert.deepEqual(status('ws_team_a'), [['direct', []], ['pi_login', []]]);
   assert.deepEqual(status('ws_team_b'), [['direct', ['pi']]]);
 });
+
+test('status isolates refused variables, sees a new value on restart and preserves both sets of marks', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-usage-variables-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const profiles = join(root, 'profiles.json');
+  const keys = join(root, 'usage-accounts.json');
+  const preload = join(root, 'network.mjs');
+  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ defaultClaudeDismissed: true }));
+  await writeFile(profiles, JSON.stringify([{ id: 'old', provider: 'claude-code', snapshotFile: join(root, 'missing'), pinned: true }]));
+  const body = JSON.stringify({ schemaVersion: 1, accounts: [
+    { id: 'one', provider: 'openrouter', credentials: { key: 'OPENROUTER_WORK' }, hidden: true, pinned: true },
+    { id: 'two', provider: 'openrouter', credentials: { key: 'OPENROUTER_OTHER' } },
+    { id: 'future', provider: 'later', hidden: true },
+    { id: 'broken', provider: 'openrouter', credentials: { key: 'GITHUB_TOKEN' } },
+  ] });
+  await writeFile(keys, body);
+  await writeFile(preload, `import { registry } from '${import.meta.resolve('@subset.dev/usage-core/providers/registry')}';
+    globalThis.fetch = async (_, init) => {
+      if (init.headers.Authorization === 'Bearer ' + process.env.OPENROUTER_OTHER) return new Response(process.env.OPENROUTER_OTHER, { status: 401 });
+      return Response.json({ amount: init.headers.Authorization.endsWith('new') ? 4 : 2 });
+    };
+    registry.openrouter.read = async (_, ctx) => {
+      const r = await ctx.request('credits');
+      return { parts: [{ callId: 'credits', measures: r.ok ? [
+        { type: 'credit', id: 'balance', label: 'Balance', amount: r.json.amount, unit: 'USD', basis: 'provider-reported', expiresAt: null }
+      ] : [], ...(r.ok ? {} : { error: { kind: r.kind, message: 'Key refused.', retryAfterMs: null } }) }] };
+    };`);
+  for (const [suffix, amount] of [['old', 2], ['new', 4]]) {
+    const result = spawnSync(process.execPath, ['--import', preload, 'src/server.mjs', 'status'], {
+      cwd: hostDirectory, timeout: 10_000, encoding: 'utf8',
+      env: { HOME: root, SUBSET_USAGE_PROFILES_FILE: profiles, SUBSET_USAGE_DATA_DIR: root,
+        OPENROUTER_WORK: 'test-api-token-' + suffix, OPENROUTER_OTHER: 'test-api-token-refused' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /test-api-token|OPENROUTER_|GITHUB_TOKEN|credentials/);
+    const [old, one, two, future, broken] = JSON.parse(result.stdout).accounts;
+    assert.equal(old.pinned, true);
+    assert.deepEqual([one.state, one.measures[0].amount, one.hidden, one.pinned], ['ok', amount, true, true]);
+    assert.deepEqual([two.state, two.errors[0].kind], ['unauthorized', 'key_rejected']);
+    for (const row of [future, broken]) assert.deepEqual([row.provider, row.state, row.errors[0].kind], ['unknown', 'unsupported', 'newer_version']);
+    assert.equal(future.hidden, true);
+  }
+  assert.equal(await readFile(keys, 'utf8'), body);
+  for (const file of ['usage-history.json', 'usage-measures.json']) await assert.rejects(readFile(join(root, file)), { code: 'ENOENT' });
+});

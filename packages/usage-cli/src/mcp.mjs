@@ -23,10 +23,11 @@ const STOP_LIMIT_MS = 5_000;
 // After that limit, how long the subprocesses still running then, and their calls, have after a final SIGKILL.
 const FINAL_WAIT_MS = 500;
 
-const LOCAL = 'The data is local: it comes from the subset-usage configuration on this computer, the quota snapshots its collectors saved and, only when the user turned on local sign-ins in the dashboard, the usage endpoints of the tools signed in here. Nothing is sent to Subset.';
-const READING = 'Each account has a state, a source and observedAt. An observation older than 5 minutes is stale: say when it was observed. A status-line snapshot is the last value a CLI collected, not a live read. A null percentage or reset time is unavailable, not zero; never estimate it. A calculated-estimate remaining percentage (~ in the text) is derived from provider-reported usage. errors[] says why an account has no values; local_sign_ins_off means the user can turn on local sign-ins in the dashboard\'s Settings.';
-const HISTORY_READING = 'Each point is [observation time, used percent] for one quota window. The last point is only as current as its time: if it is more than 5 minutes old, say when it was observed, and call usage_status for the current value. A window or account with no points in range is unavailable for that time, not zero use; never fill gaps.';
-const INSTRUCTIONS = 'Subset usage reports AI subscription usage (quota left, reset times, spend and balances) for the accounts set up in the subset-usage dashboard on this computer. Both tools only read. Always give the observation time with a value, and call stale or unavailable values what they are.';
+const LOCAL = 'The data is local. Subset reads configured keys whether or not local sign-ins are on. It reads stored local sign-ins only when the user turns them on in the dashboard. Other sources include CLI commands and saved quota snapshots. Nothing is sent to Subset.';
+const FRESHNESS = "An observation is stale when its age exceeds the account's staleAfterMs in usage_status. Say when it was observed.";
+const READING = `Each account has a state, a source and observedAt. ${FRESHNESS} A status-line snapshot is the last value a CLI collected. A null percentage or reset time is unavailable, not zero. Never estimate it. A calculated-estimate remaining percentage (~ in the text) is derived from provider-reported usage. errors[] explains missing values. local_sign_ins_off means the user can turn on local sign-ins in Settings. The structured result includes hidden and pinned accounts. The text omits hidden accounts.`;
+const HISTORY_READING = `Each quota point is [observation time, used percent]. Daily balances and spend appear in measures when available. Calculated spend can cover several days from fromDate through date. A missing point or null amount is unavailable, not zero. Never fill gaps. ${FRESHNESS} Call usage_status for the current value.`;
+const INSTRUCTIONS = 'Subset usage reports quotas, reset times, spend and balances for the accounts configured on this computer. Both tools only read. Always give the observation time with a value, and call stale or unavailable values what they are.';
 
 /** `ChatGPT (codex-chatgpt), Claude (claude-code)` for the providers the configuration names, once each. */
 function providersText(providers) {
@@ -39,7 +40,25 @@ function providersText(providers) {
 
 const objectSchema = (properties) => ({ type: 'object', properties, additionalProperties: false });
 
-/** The `usage_history` result: the range read and, per account and window, `[epoch ms, used percent]` points. */
+const requiredObject = (properties, required = Object.keys(properties)) => ({ ...objectSchema(properties), required });
+const nullable = (schema) => ({ anyOf: [schema, { type: 'null' }] });
+const date = { type: 'string', format: 'date' };
+const time = { type: 'string' };
+const amount = { type: 'number' };
+const reading = nullable(requiredObject({ at: time, date, amount, periodStart: nullable(time) }));
+const daysOf = (items) => ({ type: 'array', minItems: 1, items });
+const measureSeries = {
+  anyOf: [
+    requiredObject({ type: { const: 'credit' }, unit: { enum: ['USD', 'credits'] },
+      days: daysOf(requiredObject({ date, at: time, amount })) }),
+    requiredObject({ type: { const: 'spend' }, unit: { const: 'USD' },
+      timeZone: { enum: ['UTC', 'America/Los_Angeles'] }, base: reading, last: reading,
+      days: daysOf(requiredObject({ date, fromDate: date, amount: nullable(amount), basis: { enum: ['reported', 'calculated'] } },
+        ['date', 'amount', 'basis'])) }),
+  ],
+};
+
+/** The range read, quota points by window, and optional daily series by measure. */
 const historyOutputSchema = {
   type: 'object',
   required: ['schemaVersion', 'from', 'to', 'series'],
@@ -48,6 +67,10 @@ const historyOutputSchema = {
     schemaVersion: { const: 1 },
     from: { type: 'string', format: 'date-time', description: 'Start of the range read, inclusive.' },
     to: { type: 'string', format: 'date-time', description: 'End of the range read (now), inclusive.' },
+    measures: {
+      type: 'object', description: 'Daily series by account ID and measure ID, on calendar days touched by the range.',
+      additionalProperties: { type: 'object', additionalProperties: measureSeries },
+    },
     series: {
       type: 'object',
       description: 'Per accountId, per window key (`limitId`, U+0000, label), the points in range, oldest first. Accounts and windows without points are left out.',
@@ -95,7 +118,33 @@ function historyInRange(history, start, end, accountId) {
 
 const iso = (time) => new Date(time).toISOString();
 
-function historyText(series, hours, accountId) {
+// A daily amount cannot be split at an hour boundary. Use the day of the
+// balance on this computer, or the provider's day for spend.
+function measuresInRange(history, start, end, accountId) {
+  const ranges = new Map();
+  function inRange(zone) {
+    if (!ranges.has(zone)) {
+      const format = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+      const first = format.format(start);
+      const last = format.format(end);
+      ranges.set(zone, (point) => point && point.date >= first && point.date <= last && (!point.at || Date.parse(point.at) <= end));
+    }
+    return ranges.get(zone);
+  }
+  return Object.fromEntries(Object.entries(history.series)
+    .filter(([id]) => accountId === undefined || accountId === id)
+    .map(([id, entries]) => [id, Object.fromEntries(Object.entries(entries).flatMap(([key, series]) => {
+      const keep = inRange(series.timeZone);
+      const days = series.days.filter(keep);
+      if (!days.length) return [];
+      if (series.type === 'credit') return [[key, { ...series, days }]];
+      const last = keep(series.last) ? series.last : null;
+      const base = last && keep(series.base) ? series.base : null;
+      return [[key, { ...series, days, base, last }]];
+    }))]).filter(([, entries]) => Object.keys(entries).length));
+}
+
+function historyText(series, measures, hours, accountId) {
   const lines = Object.entries(series).flatMap(([id, windows]) => Object.entries(windows).map(([key, points]) => {
     // Window keys are `${limitId}\u0000${label}`; the label is what the dashboard shows.
     const [limitId, label] = key.split('\u0000');
@@ -103,7 +152,15 @@ function historyText(series, hours, accountId) {
     const [first, last] = [points[0], points.at(-1)];
     return `${id} ${label || limitId}: ${points.length} point${points.length === 1 ? '' : 's'}; used ${first[1]}% at ${iso(first[0])}, ${last[1]}% at ${iso(last[0])} (lowest ${Math.min(...used)}%, highest ${Math.max(...used)}%)`;
   }));
+  const daily = Object.entries(measures).flatMap(([id, entries]) => Object.entries(entries).map(([key, entry]) => {
+    const points = entry.days.map(({ date, fromDate, amount, basis, at }) => {
+      const when = at ?? (fromDate ? `${fromDate} to ${date}` : date);
+      return `${when} ${amount ?? 'unknown'}${basis ? ' (' + basis + ')' : ''}`;
+    });
+    return `${id} ${key} ${entry.type} (${entry.unit}${entry.timeZone ? ', ' + entry.timeZone : ''}): ${points.join(', ')}`;
+  }));
   const scope = `${accountId === undefined ? '' : ` for account ${accountId}`} in the last ${hours} hour${hours === 1 ? '' : 's'}`;
+  if (daily.length) return `Usage history${scope} (recorded while the dashboard was open):\n${[...lines, ...daily].join('\n')}`;
   if (!lines.length) return `No usage history${scope}. History is recorded only while the subset-usage dashboard is open; no points means nothing was recorded, not zero usage.`;
   return `Used percentage history${scope} (recorded while the dashboard was open):\n${lines.join('\n')}`;
 }
@@ -178,21 +235,22 @@ export function identitySession() {
  * @param {object} options
  * @param {() => Promise<import('@subset.dev/usage-core').UsageStatus>} options.readStatus Reads every account without writing.
  * @param {() => Promise<import('@subset.dev/usage-core/history').UsageHistory>} options.readHistory The stored history, as `/api/history` returns it.
+ * @param {() => Promise<import('@subset.dev/usage-core/measure-history').MeasureHistory>} [options.readMeasures]
  * @param {string[] | null} options.providers The configured providers, or null when the configuration could not be read.
  * @param {() => number} [options.now]
  * @param {(message: string) => void} [options.log]
  * @param {Set<Promise<unknown>>} [options.pending] Receives each running call until it settles.
  */
-export function usageTools({ readStatus, readHistory, providers, now = Date.now, log = () => {}, pending }) {
+export function usageTools({ readStatus, readHistory, readMeasures, providers, now = Date.now, log = () => {}, pending }) {
   const definitions = [
     {
       name: 'usage_status',
       title: 'Usage status',
-      description: `Current AI subscription usage for each account: quota windows with remaining percentage and reset time, plan, spend and balances, and errors. Give provider to return only that provider's accounts; every account is still read, so the call takes as long as an unfiltered one. ${LOCAL} ${providersText(providers)} ${READING}`,
+      description: `Current usage for each account: quota windows with remaining percentage and reset time, plan, spend and balances, and errors. Give provider to return only that provider's accounts; every account is still read, so the call takes as long as an unfiltered one. ${LOCAL} ${providersText(providers)} ${READING}`,
       inputSchema: objectSchema({
         provider: { type: 'string', enum: [...USAGE_PROVIDERS], description: 'Only accounts of this provider: read through it, for its subscription, or also signed in through it.' },
       }),
-      // A read may call a provider's usage endpoint when local sign-ins are on.
+      // Configured keys and enabled sign-ins can each cause provider requests.
       annotations: { readOnlyHint: true, openWorldHint: true },
       // The dashboard view; hosts without MCP Apps ignore it. usage_history returns no view.
       metadata: dashboardToolMetadata(),
@@ -207,7 +265,7 @@ export function usageTools({ readStatus, readHistory, providers, now = Date.now,
     {
       name: 'usage_history',
       title: 'Usage history',
-      description: `The used percentage over time for each account (accountId from usage_status) and quota window, as the dashboard recorded it: observation time in epoch milliseconds and used percent, over the number of hours given (1 to ${MAX_HOURS}, default ${DEFAULT_HOURS}). It holds no labels, plans or errors. The data is local: the dashboard on this computer records it only while it is open and keeps 8 days, so gaps mean it was closed, not that nothing was used. ${providersText(providers)} ${HISTORY_READING}`,
+      description: `Quota percentages, daily balances and spend for each account (accountId from usage_status) over the requested hours (1 to ${MAX_HOURS}, default ${DEFAULT_HOURS}). Quota times are in epoch milliseconds. The dashboard records history only while it is open and keeps 8 days. This tool only reads those files. ${LOCAL} ${providersText(providers)} ${HISTORY_READING}`,
       inputSchema: objectSchema({
         hours: { type: 'integer', minimum: 1, maximum: MAX_HOURS, description: `How many hours back to read; default ${DEFAULT_HOURS}.` },
         accountId: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$', description: 'Only this account, by its id from usage_status.' },
@@ -219,7 +277,10 @@ export function usageTools({ readStatus, readHistory, providers, now = Date.now,
         const end = now();
         const start = end - hours * HOUR_MS;
         const series = historyInRange(await readHistory(), start, end, accountId);
-        return { content: [{ type: 'text', text: historyText(series, hours, accountId) }], structuredContent: { schemaVersion: 1, from: iso(start), to: iso(end), series } };
+        const measures = readMeasures ? measuresInRange(await readMeasures(), start, end, accountId) : {};
+        const structuredContent = { schemaVersion: 1, from: iso(start), to: iso(end), series,
+          ...(Object.keys(measures).length ? { measures } : {}) };
+        return { content: [{ type: 'text', text: historyText(series, measures, hours, accountId) }], structuredContent };
       },
     },
   ];
@@ -230,8 +291,8 @@ export function usageTools({ readStatus, readHistory, providers, now = Date.now,
         try {
           return await definition.handler(args);
         } catch (error) {
-          // The detail can name paths; it stays on stderr.
-          log(`${definition.name} failed: ${error?.stack ?? error}`);
+          // A JSON parser's message can quote the unreadable file.
+          log(`${definition.name} failed: ${error?.name ?? 'Error'}`);
           return toolError('usage_unavailable', definition.name === 'usage_history'
             ? 'Could not read the stored usage history. Open the dashboard (subset-usage) to record it again.'
             : 'Could not read the usage configuration. Open the dashboard (subset-usage) to check the accounts.');
