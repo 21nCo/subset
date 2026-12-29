@@ -318,3 +318,13 @@ test('a filtered view counts one eligible copy when the original is outside the 
   assert.equal(copy.sameAsId, 'router');
   assert.equal(m.totals(m.representatives([copy, find('router')])).spend, 88.1);
 });
+
+test('reported zero budgets stay in the limits and keep the reported spend', () => {
+  const budget = raw('gateway').measures.find((entry) => entry.type === 'budget');
+  for (const used of [0, 1]) {
+    const account = change('gateway', { measures: [{ ...budget, limit: 0, used, remaining: null }] });
+    assert.equal(m.share(account.caps[0]), 100);
+    assert.equal(m.limits([account])[0].amount, m.usd(used));
+    assert.equal(m.limits([account])[0].of, 'of $0');
+  }
+});

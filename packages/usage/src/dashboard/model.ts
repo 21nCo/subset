@@ -233,7 +233,7 @@ export const aged = (account: Account) => ['older', 'waiting', 'down', 'signed-o
 export const sourceText = (account: Account) => account.credentials ? `Key in ${account.source.value}` : account.source.value;
 
 /** Share of a budget used, only when the provider gives both numbers. */
-export const share = (cap: Cap): number | null => cap.limit && cap.used !== undefined ? cap.used / cap.limit * 100 : null;
+export const share = (cap: Cap): number | null => cap.limit === undefined || cap.used === undefined ? null : cap.limit === 0 ? 100 : cap.used / cap.limit * 100;
 export const budgetLimit = (value: number) => usd(value, Number.isInteger(value));
 export const capValue = (cap: Cap, percent: 'used' | 'left' = 'used'): string => { const used = share(cap); if (cap.left !== undefined && cap.left <= 0) return 'Used up'; if (used !== null) return `${Math.round(shown(used, percent))}%`; return cap.left !== undefined ? `${usd(cap.left)} left` : cap.limit !== undefined ? budgetLimit(cap.limit) : cap.used !== undefined ? `${usd(cap.used)} used` : 'Unknown'; };
 export function capSub(cap: Cap): string {
@@ -394,7 +394,7 @@ export interface Limit { key: string; account: Account; kind: 'cap' | 'quota'; l
 /** Every budget and quota with a known share, fullest first. A quota's `amount` follows the used or left setting. */
 export function limits(accounts: Account[], percent: 'used' | 'left' = 'used'): Limit[] {
   return accounts.filter((account) => !account.hidden && !account.sameAsId && !outdated(account)).flatMap((account): Limit[] => [
-    ...(account.caps ?? []).flatMap((cap): Limit[] => { const used = cap.left !== undefined && cap.left <= 0 ? 100 : share(cap); return used === null ? [] : [{ key: `${account.id}:budget:${cap.id ?? cap.label}`, account, kind: 'cap', label: cap.label, used: Math.round(used), shown: Math.round(shown(used, percent)), amount: cap.used === undefined ? capValue(cap, percent) : percent === 'used' ? usd(cap.used) : `${Math.round(shown(used, percent))}%`, of: cap.limit ? percent === 'used' ? `of ${budgetLimit(cap.limit)}` : `left of ${budgetLimit(cap.limit)}` : '', note: capText(cap) }]; }),
+    ...(account.caps ?? []).flatMap((cap): Limit[] => { const used = cap.left !== undefined && cap.left <= 0 ? 100 : share(cap); return used === null ? [] : [{ key: `${account.id}:budget:${cap.id ?? cap.label}`, account, kind: 'cap', label: cap.label, used: Math.round(used), shown: Math.round(shown(used, percent)), amount: cap.used === undefined ? capValue(cap, percent) : percent === 'used' ? usd(cap.used) : `${Math.round(shown(used, percent))}%`, of: cap.limit !== undefined ? percent === 'used' ? `of ${budgetLimit(cap.limit)}` : `left of ${budgetLimit(cap.limit)}` : '', note: capText(cap) }]; }),
     ...(account.quota ?? []).map((window): Limit => ({ key: `${account.id}:${window.label}`, account, kind: 'quota', label: `${window.label} quota`, used: window.used, shown: shown(window.used, percent), amount: `${shown(window.used, percent)}%`, of: percent, note: window.resetsInH === null ? 'Reset time not reported' : `Resets in ${inTime(window.resetsInH / 24)}` })),
   ]).sort((a, b) => b.used - a.used);
 }
