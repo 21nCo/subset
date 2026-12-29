@@ -241,6 +241,23 @@ test('local sign-ins off clears values and does not consult the stored login', a
   assert.deepEqual((await read(true)).windows, []);
 });
 
+test('a stored login read before the switch went off is not sent, and its failure is not kept', async (t) => {
+  let on = true;
+  let sent = 0;
+  t.mock.method(globalThis, 'fetch', async () => { sent++; return Response.json({}); });
+  const reader = createReader();
+  const read = () => reader.read({ id: 'p', provider: 'pi', label: '', login: 'claude' }, {
+    localCredentials: on, canReadLocal: async () => on, login: () => ({ identity: 'same' }),
+    entries: async () => { if (!sent) on = false; return [{ kind: 'claude', token: 'test-api-token', expires: null }]; },
+  });
+  assert.deepEqual((await read()).windows, []);
+  assert.equal(sent, 0);
+  on = true;
+  sent = 1;
+  await read();
+  assert.equal(sent, 2);
+});
+
 async function claude(t) {
   const dir = await mkdtemp(join(tmpdir(), 'subset-usage-wait-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
