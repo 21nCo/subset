@@ -141,6 +141,14 @@ test('prints owed credit, remaining-only budgets, plan units, notes, wait and mi
   }
 });
 
+test('local Cursor usage text gives the included amount with and without a limit', () => {
+  const included = { kind: 'provider-reported-spend', currency: 'USD', label: 'Included usage',
+    used: 5, limit: 20, includedUsed: null, periodStart: null, periodEnd: null };
+  const cursor = { provider: 'cursor-local', spend: included };
+  assert.match(text(cursor), /Included usage: USD 5 used of USD 20 limit$/);
+  assert.match(text({ ...cursor, spend: { ...included, limit: null } }), /Included usage: USD 5 used$/);
+});
+
 test('missing reasons make only required failures partial', () => {
   for (const item of fixture.accounts.filter((a) => a.missing)) {
     assert.equal(missingMakesPartial(item.missing), item.state === 'partial', item.id);
