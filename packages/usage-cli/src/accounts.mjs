@@ -22,6 +22,15 @@ const labelOf = (value) => value === undefined || value === null ? '' : typeof v
 const legacyDefaultLabels = new Set(['Current Codex account', 'Claude Code (default)']);
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 export const collectorOffAfterFailedRemoval = 'The account was not removed. Its collector is off. Turn it on again or remove the account once more.';
+export const localSignInsOff = 'Turn on local sign-ins in Settings to use this sign-in.';
+export function independentUsage(profile, reading) {
+  if (!profile || reading?.source.includes(', read through ')) return false;
+  if (profile.provider === 'codex-chatgpt') return profile.managed;
+  const adapter = adapterFor(profile.provider);
+  if (adapter?.collector) return reading?.source === (profile.provider === 'claude-code'
+    ? 'Claude Code status-line snapshot' : 'Antigravity CLI status-line snapshot');
+  return !!(profile.credentials || profile.credentialEnv) || adapter?.info.signIn === 'env-key';
+}
 /** The account a Subset collector command collects for, or null for any other status line. */
 export const collectorAccountId = (command) => {
   const match = /(?: collect|subset-usage-collect(?:-[0-9a-f]{10})?'?) --account '?([a-zA-Z0-9_-]{1,64})'?\s*$/.exec(command);
@@ -130,6 +139,10 @@ export function createAccounts({
   const directory = dirname(profilesFile);
   async function profiles() {
     const present = await presentProfiles();
+    for (const profile of present) if (profile.provider === 'codex-chatgpt') {
+      profile.managed = profile.codexHome === join(managedRoot, profile.id)
+        && await canonical(profile.codexHome) === join(await canonical(managedRoot), profile.id);
+    }
     const keys = await keyAccounts(directory, present);
     return [...present, ...keys.profiles];
   }
@@ -178,9 +191,11 @@ export function createAccounts({
 
   async function addCurrent() {
     const profile = { id: 'current', label: '', provider: 'codex-chatgpt', codexHome: currentHome, managed: false };
+    if (!await canReadLocal()) throw new Error(localSignInsOff);
     const account = await readCodexProfile(profile, { codexBinary });
     if (!['ok', 'partial'].includes(account.state)) throw new Error('The current Codex home is not signed in with a ChatGPT account.');
-    return mutate((existing, keys) => {
+    return mutate(async (existing, keys) => {
+      if (!await canReadLocal()) throw new Error(localSignInsOff);
       const found = existing.find((item) => item.codexHome === currentHome);
       if (found) return { result: { id: found.id, label: found.label } };
       if (existing.some((item) => item.snapshotFile === currentHome)) throw new Error('Duplicate usage profile configuration.');
@@ -331,31 +346,33 @@ export function createAccounts({
    */
   async function defaultClaudeCandidate() {
     const prefs = await preferences();
-    if (prefs.localCredentials !== true || prefs.defaultClaudeDismissed === true) return null;
+    if (prefs.defaultClaudeDismissed === true) return null;
     const configured = await profiles();
     if (configured.some((profile) => profile.claudeConfigDir === defaultClaudeConfigDir) || configured.length >= maxAccounts
       || configured.filter((item) => adapterFor(item.provider)?.kind === 'present').length >= maxProfiles) return null;
-    if (!(await readClaudeAuth(defaultClaudeConfigDir))?.loggedIn) return null;
+    if (!await canReadLocal() || !(await readClaudeAuth(defaultClaudeConfigDir))?.loggedIn || !await canReadLocal()) return null;
     const id = configured.some((profile) => profile.id === 'claude_default') ? null : 'claude_default';
     return id ? { id, label: '', provider: 'claude-code', managed: true, snapshotFile: join(snapshotRoot, `${id}.json`), claudeConfigDir: defaultClaudeConfigDir } : null;
   }
 
   // Shows the default Claude Code sign-in without setup unless the user removed it.
   async function ensureDefaultClaude({ force = false } = {}) {
+    if (!await canReadLocal()) {
+      if (force) throw new Error(localSignInsOff);
+      return null;
+    }
     if (!force && (await preferences()).defaultClaudeDismissed === true) return null;
     const configured = await profiles();
     const found = configured.find((profile) => profile.claudeConfigDir === defaultClaudeConfigDir);
     if (found) return { id: found.id, label: found.label, provider: found.provider };
-    if (!(await usagePreferences()).localCredentials) {
-      if (force) throw new Error('Turn on local sign-ins in Settings to read the default Claude Code sign-in.');
-      return null;
-    }
+    if (!await canReadLocal()) { if (force) throw new Error(localSignInsOff); return null; }
     const auth = await readClaudeAuth(defaultClaudeConfigDir);
     if (!auth?.loggedIn) {
       if (force) throw new Error('The default Claude Code config directory is not signed in.');
       return null;
     }
-    const result = await mutate((existing, keys) => {
+    const result = await mutate(async (existing, keys) => {
+      if (!await canReadLocal()) { if (force) throw new Error(localSignInsOff); return { result: null }; }
       const current = existing.find((profile) => profile.claudeConfigDir === defaultClaudeConfigDir);
       if (current) return { result: { id: current.id, label: current.label, provider: current.provider } };
       const reason = limit(existing, keys);
@@ -367,7 +384,7 @@ export function createAccounts({
       const added = { id, label: '', provider: 'claude-code', managed: true, snapshotFile: join(snapshotRoot, `${id}.json`), claudeConfigDir: defaultClaudeConfigDir };
       return { next: [...existing, added], result: { id, label: added.label, provider: added.provider } };
     });
-    if (force) await setDefaultClaudeDismissed(false);
+    if (force && result) await setDefaultClaudeDismissed(false);
     return result;
   }
 
@@ -379,6 +396,7 @@ export function createAccounts({
     const value = await preferences();
     return { localCredentials: value.localCredentials === true, localCredentialsChosen: typeof value.localCredentials === 'boolean' };
   }
+  const canReadLocal = async (profile) => independentUsage(profile) || (await usagePreferences()).localCredentials;
 
   async function setUsagePreferences(input) {
     if (!object(input) || Object.keys(input).some((key) => key !== 'localCredentials') || typeof input.localCredentials !== 'boolean') throw new Error('Invalid settings.');
@@ -767,5 +785,5 @@ export function createAccounts({
     }
   }
 
-  return { profiles, list, addCurrent, addProvider, candidateFor, patchProfile, renameProfile, usagePreferences, setUsagePreferences, ensureDefaultClaude, defaultClaudeConfigDir, defaultClaudeCandidate, collectorStatus, installCollector, uninstallCollector, migrateCollectors, chainedStatusLine, captureSnapshot, removeProfile, startLogin, connection, activeConnection, cancelLogin, sweepSignIns, close };
+  return { profiles, list, addCurrent, addProvider, candidateFor, patchProfile, renameProfile, usagePreferences, canReadLocal, setUsagePreferences, ensureDefaultClaude, defaultClaudeConfigDir, defaultClaudeCandidate, collectorStatus, installCollector, uninstallCollector, migrateCollectors, chainedStatusLine, captureSnapshot, removeProfile, startLogin, connection, activeConnection, cancelLogin, sweepSignIns, close };
 }

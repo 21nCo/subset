@@ -151,7 +151,8 @@ test('opting out drops old usage even when the status fetch fails', async (t) =>
   store.client.status = async () => { throw new Error('network error'); };
   await store.answer(false);
   assert.equal(store.localSignIns, false);
-  assert.equal(store.find('current'), null);
+  assert.equal(store.find('current')?.state, 'no-reading');
+  assert.equal(store.accounts.some(({ id }) => id === 'current'), false);
   assert.equal(store.history?.series.current, undefined);
   assert.equal(store.error, 'Status service is unavailable.');
 });

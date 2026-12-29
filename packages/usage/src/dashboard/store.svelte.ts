@@ -28,6 +28,7 @@ export class UsageStore {
   private mapped = $derived(this.snapshot && liveAccounts(this.snapshot.status, this.snapshot.history, this.now,
     this.snapshot.measures ?? emptyMeasureHistory(), this.profiles, this.snapshot.leftOut));
   history = $derived(this.snapshot?.history);
+  historyHidden = $derived(this.history?.localSignInHistoryHidden || this.snapshot?.measures?.localSignInHistoryHidden);
   accounts = $derived(this.mapped?.accounts ?? []);
   managedAccounts = $derived.by(() => {
     const observed = new Set(this.accounts.map((account) => account.id));
@@ -375,6 +376,7 @@ export class UsageStore {
     try {
       const value = await local.setPreferences(use);
       if (order !== this.preferencesRead) return;
+      if (!value.localCredentials) this.snapshot = null;
       this.acceptPreferences(value);
       this.say(this.localEnabled ? 'Local sign-ins turned on. Refreshing…' : 'Local sign-ins turned off.');
       await this.refresh();

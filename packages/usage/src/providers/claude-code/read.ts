@@ -20,7 +20,11 @@ export function newestUsage(snapshot: UsageAccount, live: UsageAccount): UsageAc
 
 async function read(profile: ClaudeProfile, ctx: PresentContext): Promise<UsageAccount> {
   const dir = profile.claudeConfigDir;
-  if (!dir || !ctx.localCredentials) { ctx.forgetLive(); return readSnapshot(profile); }
+  if (!dir) return readSnapshot(profile);
+  if (!ctx.localCredentials) {
+    ctx.forgetLive();
+    return ctx.bindClaudeIdentity(profile, await readSnapshot(profile), null, 0);
+  }
   // Ask the CLI first so it can refresh its own sign-in. Always load a new snapshot.
   const { value, at } = ctx.claudeAuth(dir);
   const auth = await value;

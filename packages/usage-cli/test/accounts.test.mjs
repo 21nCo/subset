@@ -30,6 +30,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
 `, { mode: 0o700 });
     await mkdir(currentHome);
     accounts = createAccounts({ profilesFile, managedRoot, currentHome, codexBinary: binary, loginTimeoutMs: 2000 });
+    await accounts.setUsagePreferences({ localCredentials: true });
     const current = await accounts.addCurrent();
     assert.equal(current.id, 'current');
     const connection = await accounts.startLogin('Work account');

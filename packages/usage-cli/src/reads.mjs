@@ -132,7 +132,11 @@ export function createReader({ now = Date.now, env = process.env, fetch, lookup 
         const key = JSON.stringify([provider, id, own]);
         if (current.get(id) !== key) { forget(id); current.set(id, key); }
         return throttled(key, interval, async (...args) => {
-          try { return await run(...args); } catch { return unavailable(profile, 'bad_answer'); }
+          try {
+            const account = await run(...args);
+            if (adapter.kind === 'present' && context.localCredentials && context.canReadLocal && !await context.canReadLocal()) throttled.forget(key);
+            return account;
+          } catch { return unavailable(profile, 'bad_answer'); }
         }, { deadlineMs, late, hold, ...options });
       };
       if (adapter.kind === 'key') {

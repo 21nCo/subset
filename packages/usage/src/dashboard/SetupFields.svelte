@@ -14,10 +14,10 @@
   {#if part === 'all' || part === 'source'}
     {#if item.methods.length > 1}<SegmentedControl label="Read it with" options={item.methods.map((value) => ({ value, label: names[value] }))} value={form.draft.method} onchange={(value) => form.method(value)} />{/if}
     {#if form.draft.method === 'signin'}
-      {#if form.needsLocal}<p class="note">Turn on local sign-ins in Settings to read this sign-in.</p>
-      {:else if form.signins.length}<fieldset><legend>Which sign-in</legend>{#each form.signins as option (option.value)}{@const on = form.draft.value === option.value}<ListButton selected={on} aria-pressed={on} disabled={!!option.usedBy} onclick={() => { form.draft.value = option.value; form.draft.folder = ''; form.reset(); }}><span class="way">{option.text}{#if option.from}<small>{option.from}</small>{/if}</span>{#if option.usedBy}<small>Used by {option.usedBy}</small>{/if}</ListButton>{/each}</fieldset>
+      {#if form.needsLocal}<p class="note">Turn on local sign-ins in Settings to read this sign-in.</p>{/if}
+      {#if form.signins.length}<fieldset><legend>Which sign-in</legend>{#each form.signins as option (option.value)}{@const on = form.draft.value === option.value}<ListButton selected={on} aria-pressed={on} disabled={!!option.usedBy} onclick={() => { form.draft.value = option.value; form.draft.folder = ''; form.reset(); }}><span class="way">{option.text}{#if option.from}<small>{option.from}</small>{/if}</span>{#if option.usedBy}<small>Used by {option.usedBy}</small>{/if}</ListButton>{/each}</fieldset>
         {#if picked?.ask === 'folder'}<TextField label="Folder" mono required bind:value={form.draft.folder} oninput={() => form.reset()} maxlength={1024} placeholder={`~/.${item.name.toLowerCase()}-work`} hint="The CLAUDE_CONFIG_DIR you start that account with." />{:else if picked?.ask === 'browser'}<p class="note">Subset opens {item.name} in your browser and keeps this sign-in in a folder of its own. {picked.note ?? ''}</p>{:else}<p class="note">Subset only reads it.</p>{/if}
-      {:else}<p class="note">Uses {item.reads} already on this computer. Subset only reads it.</p>{/if}
+      {:else if !form.needsLocal}<p class="note">Uses {item.reads} already on this computer. Subset only reads it.</p>{/if}
     {:else}
       {#each form.fields as field, index (field.slot)}
         {@const found = form.found(field.slot)}

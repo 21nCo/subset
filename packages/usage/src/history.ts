@@ -6,6 +6,7 @@ import type { UsageStatus, UsageWindow } from './index.js';
  */
 export interface UsageHistory {
   schemaVersion: 1;
+  localSignInHistoryHidden?: boolean;
   /** accountId -> windowKey -> [observedAt epoch ms, used percent] in ascending time. */
   series: Record<string, Record<string, Array<[number, number]>>>;
 }
