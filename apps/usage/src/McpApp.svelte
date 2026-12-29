@@ -59,10 +59,10 @@
   :global(body) { margin: 0; }
   .ui-root { padding: var(--ui-space-4); }
   .host { container-type: inline-size; }
-  .notice { padding-bottom: var(--ui-space-3); font-size: var(--ui-font-size-sm); color: var(--ui-color-text-muted); }
+  /* Same width and centring as the view's main column, so all three start at the same margin. */
+  .notice { max-width: 80rem; margin-inline: auto; padding-bottom: var(--ui-space-3); font-size: var(--ui-font-size-sm); color: var(--ui-color-text-muted); }
   .failed { display: grid; justify-items: start; gap: var(--ui-space-3); }
   .error { color: var(--ui-color-danger-text); overflow-wrap: anywhere; }
-  .failed .notice { padding: 0; }
-  /* Same width and centring as the view's main column, so both start at the same margin. */
+  .failed .notice { margin-inline: 0; padding: 0; }
   .disclosure { max-width: 80rem; margin: var(--ui-space-4) auto 0; font-size: var(--ui-font-size-xs); color: var(--ui-color-text-muted); }
 </style>

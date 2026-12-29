@@ -59,6 +59,19 @@ test('the local sign-ins text starts at the margin of the page in a wide chat', 
   });
 });
 
+test('the notice of a failed refresh starts at the margin of the page in a wide chat', { timeout: 16000 }, async () => {
+  await scenario(browser, { set: 'states', viewport: { width: 1680, height: 900 } }, async ({ page, server }) => {
+    const root = await openAgent(page, server, 'light');
+    await page.evaluate("usageStatus.isError = true; usageStatus.content = [{ type: 'text', text: 'Try again later.' }]");
+    await button(root, 'Refresh').click();
+    await root.getByText('Could not refresh: Try again later.', { exact: true }).waitFor();
+    const edges = async (selector) => root.locator(selector).evaluate((node) => { const { left, right } = node.getBoundingClientRect(); return { left, right }; });
+    const main = await edges('main');
+    assert.ok(main.left > 100, 'the view is wide enough to be centred');
+    assert.deepEqual(await edges('.notice'), main);
+  });
+});
+
 test('agent look preferences migrate independently of the dashboard in a chat that allows storage', { timeout: 10000 }, async () => {
   const storage = { 'mcp.sort': 'expiring', 'mcp.trends': 'false', appearance: '{"mode":"dark"}',
     look: '{"percent":"left","bars":"dots"}' };
