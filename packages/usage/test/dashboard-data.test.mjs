@@ -293,3 +293,11 @@ test('a failed provider call keeps the specific blocked or partial explanation',
   assert.match(xai.problem, /^Budget: not allowed for this key/i);
   assert.doesNotMatch(xai.problem, /isn’t allowed to read usage/);
 });
+
+test('a retained expiring credit never claims that the provider reports no end date', () => {
+  const ocean = change('ocean', { state: 'unauthorized', errors: raw('refused').errors });
+  assert.equal(ocean.state, 'key-refused');
+  assert.ok(ocean.credits.some((credit) => credit.expiresAt));
+  assert.ok(!m.headlines({ provider: m.provider(ocean.provider), accounts: [ocean] })
+    .some((entry) => entry.value === 'No end date'));
+});
