@@ -8,7 +8,7 @@ import { readProvider } from './provider-reader.mjs';
 const now = Date.parse('2026-12-05T00:30:00Z');
 const answer = (data) => ({ ok: true, json: { data } });
 const failure = (status, retryAfterMs = null) => ({ ok: false, status, retryAfterMs, code: null,
-  kind: { 401: 'key_rejected', 403: 'no_permission', 429: 'rate_limited' }[status] });
+  kind: { 401: 'key_rejected', 403: 'no_permission', 429: 'rate_limited', 503: 'provider_down' }[status] });
 const credits = answer({ total_credits: 50, total_usage: 20, grant_credits: 10, grant_usage: 4 });
 const activity = answer([
   { date: '2026-12-04', usage: 2, byok_usage_inference: 600 },
@@ -161,4 +161,20 @@ test('a management key without billing permission still reads workspace spend an
   assert.equal(account.state, 'ok');
   assert.deepEqual(account.errors, []);
   assert.deepEqual(account.measures.map(({ type }) => type), ['spend', 'budget']);
+});
+
+test('OpenRouter keeps separate observations for account credits and a blocked key', async () => {
+  const key = answer({ is_management_key: false,
+    budgets: [{ type: 'key_limit', limit_usd: 10, spend_usd: 10, remaining_usd: 0 }] });
+  const previous = await read({ credits, key });
+  const outage = await read({ credits: failure(503), key }, { now: now + 300_000, previous });
+  assert.equal(outage.state, 'blocked');
+  assert.equal(outage.measures.find(({ type }) => type === 'budget').remaining, 0);
+  assert.equal(outage.measures.find(({ id }) => id === 'balance').asOf, previous.observedAt);
+
+  const keyOutage = await read({ credits, key: failure(503), activity },
+    { now: now + 300_000, previous });
+  assert.equal(keyOutage.state, 'blocked');
+  assert.equal(keyOutage.measures.find(({ type }) => type === 'budget').asOf, previous.observedAt);
+  assert.ok(keyOutage.errors.some(({ kind }) => kind === 'provider_down'));
 });

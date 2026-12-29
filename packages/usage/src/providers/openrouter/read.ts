@@ -148,7 +148,7 @@ const read: KeyAdapter['read'] = async (account, ctx) => {
   let keyPart = missing('key', 'quota', 'not_offered');
   // Billing permission alone cannot identify the key: owner keys can read credits,
   // and workspace management keys can be denied account-wide billing data.
-  if (balance.ok || denied(balance)) {
+  {
     const key = await ctx.request('key');
     const details = key.ok ? record(data(key.json)) : null;
     const ordinary = details && details.is_management_key !== true && (details.is_management_key === false
@@ -163,6 +163,8 @@ const read: KeyAdapter['read'] = async (account, ctx) => {
         creditPart = failed('credits', ['credit'], { ...balance, kind: 'no_permission' });
       }
       if (refused || !denied(key)) keyPart = failed('key', ['budget', 'quota'], key);
+    } else if (!key.ok && !denied(key)) {
+      keyPart = failed('key', ['budget', 'quota'], key);
     }
   }
 
