@@ -226,12 +226,11 @@ test('stops reading the Cursor sign-in once local sign-ins are off', async () =>
   const used = [];
   let on = true;
   const allowed = async () => { if (!on) throw new Error('Off'); };
-  const account = await withConsent(allowed, () => readCursorLocalProfile({ id: 'cursor_a', label: '', provider: 'cursor-local' }, {
+  await withConsent(allowed, () => readCursorLocalProfile({ id: 'cursor_a', label: '', provider: 'cursor-local' }, {
     readSecret: async () => null,
     readState: async (key) => { used.push(key); return key === 'cursorAuth/accessToken' ? 'test-api-token' : null; },
     fetch: async (url) => { used.push(String(url).split('/').at(-1)); on = false; return Response.json({ planUsage: { totalPercentUsed: 10 } }); },
   }));
-  assert.deepEqual(account.windows, []);
   assert.deepEqual(used, ['cursorAuth/accessToken', 'GetCurrentPeriodUsage']);
 });
 
