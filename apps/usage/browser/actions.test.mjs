@@ -42,6 +42,14 @@ test('a failed account removal shows the retained account with its collector off
     await button(panel, 'Remove account').click();
     await panel.getByRole('alert').filter({ hasText: error }).waitFor();
     await button(panel, 'Install collector').waitFor();
+    await page.unroute('**/api/status');
+    await page.route('**/api/profiles/default/collector', (route) => {
+      profile.collector = { ...profile.collector, state: 'installed' };
+      return route.fulfill({ json: profile.collector });
+    });
+    await button(panel, 'Install collector').click();
+    await button(panel, 'Uninstall').waitFor();
+    await panel.getByRole('alert').filter({ hasText: error }).waitFor({ state: 'hidden' });
     await panel.press('Escape');
     await accountButton(page, 'Claude Personal').waitFor();
   });

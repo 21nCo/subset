@@ -21,7 +21,7 @@
     renameError = '';
     if (!locked && await store.rename(account.id, name, (text) => { renameError = text; })) naming = false;
   }
-  const install = async () => { busy = true; await store.install(account.id); busy = false; };
+  const install = async () => { busy = true; if (await store.install(account.id)) removalError = ''; busy = false; };
   const trend = $derived(look.trends ? cardTrend(account, provider(account.provider).category === 'coding', look.percent, store.tabs[account.provider]) ?? moneyTrends(account)[0] : null);
 </script>
 
