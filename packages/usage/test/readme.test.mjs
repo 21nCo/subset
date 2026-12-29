@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { registry } from '../dist/providers/registry.js';
@@ -44,4 +45,17 @@ test('every key provider has short steps, and the README shows the same ones as 
   const readme = await readFile(new URL('../../usage-cli/README.md', import.meta.url), 'utf8');
   const section = readme.split(/^## Get the keys$/m)[1]?.split(/^## /m)[0];
   assert.ok(section?.includes(keysSection()), 'Replace the steps under "Get the keys" with:\n\n' + keysSection());
+});
+
+test('the steps for a variable stop a running Subset first and start it again last', () => {
+  const { steps } = setVariable('OPENROUTER_BILLING_KEY');
+  assert.match(steps[0], /stop it with Ctrl-C/);
+  assert.match(steps.at(-1), /^Start Subset again from this terminal/);
+});
+
+test('the command for a variable takes a pasted key and never holds it', () => {
+  const { line } = setVariable('OPENROUTER_BILLING_KEY');
+  assert.doesNotMatch(line, /=|"/);
+  const run = spawnSync('bash', ['-c', `${line} && printenv OPENROUTER_BILLING_KEY`], { input: 'test-api-token\n', encoding: 'utf8', timeout: 5000 });
+  assert.equal(run.stdout, 'test-api-token\n');
 });

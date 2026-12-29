@@ -58,13 +58,13 @@ For Vercel AI Gateway budgets, use a team role that can view budgets. Contributo
 
 ## Get the keys
 
-Make the key at the provider, put it in an environment variable, then enter the name of that variable in **Add account**. The form shows these same steps. On Windows, set the variable with `setx OPENROUTER_BILLING_KEY "your key"` and open a new terminal.
+Make the key at the provider, put it in an environment variable, then enter the name of that variable in **Add account**. The form shows these same steps. On Windows, stop Subset, add the variable under **Edit environment variables for your account** in the Start menu, and start Subset again from a new terminal.
 
 ### Set the variable
 
-1. In the terminal where you start Subset, run `export OPENROUTER_BILLING_KEY="your key"`
-2. To keep it, add the same line to ~/.zshrc on macOS or ~/.bashrc on Linux.
-3. Then start Subset again from that terminal. Enter only the variable name in the form, never the key.
+1. If Subset is running, stop it with Ctrl-C in its terminal. In that terminal, run `read -rs OPENROUTER_BILLING_KEY && export OPENROUTER_BILLING_KEY`
+2. Paste the key and press Enter. Nothing is shown, and the variable lives only in this terminal.
+3. Start Subset again from this terminal. Enter only the variable name in the form, never the key.
 
 ### OpenRouter
 
