@@ -38,7 +38,7 @@ async function usageFixture(t) {
       writeFile(clock, String(start)),
       // Use only declared provider calls. Echo the credential in the failed response to exercise redaction.
       writeFile(network, `import { readFileSync } from 'node:fs';
-Date.now = () => Number(readFileSync(process.env.SUBSET_TEST_OPENROUTER_CLOCK, 'utf8'));
+Date.now = () => Number(readFileSync(process.env.SUBSET_TEST_CLOCK, 'utf8'));
 globalThis.fetch = async (input, init) => {
   const url = new URL(input);
   if (url.origin !== 'https://openrouter.ai' || url.search || init.method !== 'GET') throw new Error('Unexpected request');
@@ -71,7 +71,7 @@ globalThis.fetch = async (input, init) => {
     SUBSET_USAGE_PROFILES_FILE: join(config, 'codex-profiles.json'),
     SUBSET_USAGE_DATA_DIR: data,
     SUBSET_USAGE_WEB_DIR: web,
-    SUBSET_TEST_OPENROUTER_CLOCK: clock,
+    SUBSET_TEST_CLOCK: clock,
     [variables[0]]: keys[0], [variables[1]]: keys[1],
   };
   let server;

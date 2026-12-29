@@ -68,7 +68,8 @@ test('tools/list returns the two read-only tools with their schemas, annotations
     assert.match(tool.description, /The data is local/, tool.name);
     // Each description lists the configured providers once each, and says how to read stale and unavailable values.
     assert.match(tool.description, /Providers configured when this server started: ChatGPT \(codex-chatgpt\), Claude \(claude-code\), Hermes \(hermes\), Amp \(amp\)\./, tool.name);
-    assert.match(tool.description, /more than 5 minutes|older than 5 minutes/, tool.name);
+    assert.match(tool.description, /stale when its age exceeds the account's staleAfterMs in usage_status/, tool.name);
+    assert.doesNotMatch(tool.description, /5 minutes|five minutes/, tool.name);
     assert.match(tool.description, /unavailable[^.]*not zero/, tool.name);
     assert.ok(tool.title, tool.name);
   }
@@ -77,7 +78,7 @@ test('tools/list returns the two read-only tools with their schemas, annotations
   const { hours, accountId } = byName.usage_history.inputSchema.properties;
   assert.deepEqual([hours.type, hours.minimum, hours.maximum], ['integer', 1, 168]);
   assert.equal(accountId.pattern, '^[a-zA-Z0-9_-]{1,64}$');
-  assert.match(byName.usage_status.description, /older than 5 minutes is stale/);
+  assert.match(byName.usage_status.description, /stale when its age exceeds the account's staleAfterMs/);
   // The filter applies to the result; it does not make the call faster.
   assert.match(byName.usage_status.description, /only that provider's accounts; every account is still read/);
   assert.match(byName.usage_status.description, /null percentage or reset time is unavailable, not zero/);
