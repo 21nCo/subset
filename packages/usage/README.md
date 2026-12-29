@@ -51,7 +51,7 @@ You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.
 
 ## Local sign-ins
 
-**Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins already stored by Claude Code, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some of the usage endpoints are undocumented and can change. Turn the setting off to stop these reads and hide stored sign-in choices. Configured API keys work independently of this setting.
+**Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins already stored by Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some of the usage endpoints are undocumented and can change. Turn the setting off to stop these reads and hide stored sign-in choices. Configured API keys, ChatGPT accounts connected through the browser, and saved quota snapshots work independently of this setting.
 
 For a ChatGPT or Claude login stored in Pi, OpenCode, omp or Hermes, choose **ChatGPT** or **Claude** in setup and pick the stored sign-in. Choose **OpenCode** for a stored OpenCode Go login. When two tools are known to use the same login, they can share one card.
 

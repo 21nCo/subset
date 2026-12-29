@@ -3,10 +3,9 @@ import { resolve } from 'node:path';
 import { at, button, chartsDrawn, dialog, fits, launchBrowser, modes, scenario, settled, sizes } from './browser.mjs';
 import { accountButton, coding, remove, show, surfaces } from './stories.mjs';
 
-const [folder, pattern] = process.argv.slice(2);
-if (!folder) throw new Error('Usage: node apps/usage/browser/shots.mjs <output folder> [name regex]');
+const [folder, match = ''] = process.argv.slice(2);
+if (!folder) throw new Error('Usage: node apps/usage/browser/shots.mjs <output folder> [name substring]');
 const output = resolve(folder);
-const select = new RegExp(pattern ?? '');
 await mkdir(output, { recursive: true });
 // Every picture has the accounts, the size and the framing of its signed-off counterpart.
 const agentSizes = [{ width: 1000, height: 1000 }, { width: 390, height: 844 }];
@@ -35,7 +34,7 @@ const browser = await launchBrowser();
 try {
   for (const story of shots) {
     const [name, , options = {}] = story;
-    if (!select.test(name)) continue;
+    if (!name.includes(match)) continue;
     const viewports = options.viewport ? [options.viewport] : options.agent ? agentSizes : sizes.filter(({ width }) =>
       !(options.wide && width < 640) && !(options.narrow && width >= 640));
     for (const viewport of viewports) for (const mode of modes) {

@@ -20,7 +20,7 @@ export function newestUsage(snapshot: UsageAccount, live: UsageAccount): UsageAc
 
 async function read(profile: ClaudeProfile, ctx: PresentContext): Promise<UsageAccount> {
   const dir = profile.claudeConfigDir;
-  if (!dir) { ctx.forgetLive(); return readSnapshot(profile); }
+  if (!dir || !ctx.localCredentials) { ctx.forgetLive(); return readSnapshot(profile); }
   // Ask the CLI first so it can refresh its own sign-in. Always load a new snapshot.
   const { value, at } = ctx.claudeAuth(dir);
   const auth = await value;
@@ -28,7 +28,7 @@ async function read(profile: ClaudeProfile, ctx: PresentContext): Promise<UsageA
   const fallback = withClaudeAuth(snapshot, auth);
   const identityError = snapshot.errors.find((error) => error.code === 'claude_identity_changed');
   if (identityError && auth?.loggedIn) fallback.errors = [identityError];
-  if (!ctx.localCredentials || (auth && (!auth.loggedIn || auth.authMethod !== 'claude.ai'))) {
+  if (auth && (!auth.loggedIn || auth.authMethod !== 'claude.ai')) {
     ctx.forgetLive();
     return fallback;
   }

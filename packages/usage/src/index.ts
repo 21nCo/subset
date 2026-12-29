@@ -120,6 +120,7 @@ export interface UsageProfile {
   label: string;
   codexHome: string;
   provider?: 'codex-chatgpt';
+  managed?: boolean;
 }
 
 export interface SnapshotProfile {

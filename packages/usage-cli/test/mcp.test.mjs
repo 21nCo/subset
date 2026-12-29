@@ -4,12 +4,13 @@ import { EventEmitter, once } from 'node:events';
 import diagnostics from 'node:diagnostics_channel';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { McpFnTestClient, assertManifestContract, validateMcpFnSchemaPortability } from '@mcpfn/testing';
 import { USAGE_PROVIDERS, createUsageStatus, isUsageStatus, usageText } from '@subset.dev/usage-core';
 import { claudeIdentityPeriod, defineUsageMcpServer, providerProcesses } from '../src/mcp.mjs';
+import { noDevFn, startServe } from './serve-fixture.mjs';
 
 const hostDirectory = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -288,6 +289,109 @@ async function assertDashboardServed(mcp, tools) {
   assert.ok(content.text === html, 'resources/read returned text other than mcp-app/dashboard.html');
 }
 
+test('dashboard, status and MCP stop reading local sign-ins after opt-out', { timeout: 40_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-usage-sign-ins-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const [home, bin, config, data, web] = ['home', 'bin', 'config', 'data', 'web'].map((name) => join(root, name));
+  const claudeConfigDir = join(home, '.claude');
+  const codexHome = join(home, '.codex');
+  const connectedHome = join(data, 'codex-accounts', 'connected');
+  for (const directory of [bin, config, web, claudeConfigDir, codexHome, connectedHome]) await mkdir(directory, { recursive: true });
+  await writeFile(join(web, 'index.html'), '<title>Usage</title>');
+  const calls = join(root, 'calls');
+  await writeFile(calls, '');
+  await writeFile(join(bin, 'claude'), `#!/bin/sh
+echo claude >> "$CALLS"
+echo '{"loggedIn":true,"authMethod":"api_key","subscriptionType":"max","email":"claude@example.test"}'
+`, { mode: 0o700 });
+  await writeFile(join(bin, 'amp'), `#!/bin/sh
+if [ "$AMP_API_KEY" = test-api-token ]; then id=amp-key; else id=amp-local; fi
+echo "$id" >> "$CALLS"
+printf 'Signed in as %s@example.test credits: $10 remaining\\n' "$id"
+`, { mode: 0o700 });
+  await writeFile(join(bin, 'codex'), `#!/usr/bin/env node
+const { appendFileSync } = require('node:fs');
+const { createInterface } = require('node:readline');
+const id = process.env.CODEX_HOME === process.env.TEST_CONNECTED_HOME ? 'connected' : 'codex-local';
+appendFileSync(process.env.CALLS, id + '\\n');
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id: requestId, method } = JSON.parse(line);
+  if (requestId === undefined) return;
+  const result = method === 'account/read'
+    ? { account: { type: 'chatgpt', email: id + '@example.test', planType: 'plus' } }
+    : method === 'account/rateLimits/read'
+      ? { rateLimits: { limitName: id + '@example.test', primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1900000000 },
+        credits: { hasCredits: true, balance: '10' } } }
+      : {};
+  console.log(JSON.stringify({ id: requestId, result }));
+});
+`, { mode: 0o700 });
+  const profilesFile = join(config, 'profiles.json');
+  await writeFile(profilesFile, JSON.stringify([
+    { id: 'existing', label: '', codexHome },
+    { id: 'connected', label: 'Connected account', codexHome: connectedHome, managed: true },
+    { id: 'amp_local', label: '', provider: 'amp' },
+    { id: 'amp_key', label: '', provider: 'amp', credentialEnv: 'AMP_TEST_KEY' },
+  ]));
+  const env = { HOME: home, XDG_CONFIG_HOME: config, PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, CALLS: calls,
+    SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: data, SUBSET_USAGE_WEB_DIR: web,
+    CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, TEST_CONNECTED_HOME: connectedHome, AMP_TEST_KEY: 'test-api-token' };
+  const server = await startServe({ ...env, NODE_OPTIONS: noDevFn });
+  const mcp = startMcp(env);
+  try {
+    assert.ok(await server.signIn());
+    await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1.0.0' } });
+    mcp.send({ method: 'notifications/initialized' });
+    const page = async (path) => {
+      const response = await server.request(path);
+      assert.equal(response.status, 200);
+      return await response.json();
+    };
+    const tool = async (name) => {
+      const { result, error } = await mcp.request('tools/call', { name, arguments: {} });
+      assert.equal(error ?? result.isError, undefined);
+      return result.structuredContent;
+    };
+    const answers = async () => {
+      const cli = spawnSync(process.execPath, ['src/server.mjs', 'status'], { cwd: hostDirectory, env, encoding: 'utf8', timeout: 10_000 });
+      assert.equal(cli.status, 0, cli.stderr);
+      const status = [JSON.parse(cli.stdout), await tool('usage_status'), await page('/api/status')];
+      await page('/api/profiles');
+      return status;
+    };
+    const assertAnswers = async (enabled) => {
+      for (const answer of await answers()) {
+        assert.ok(isUsageStatus(answer));
+        for (const id of ['claude', 'codex-local', 'amp-local']) {
+          assert.equal(JSON.stringify(answer).includes(id + '@example.test'), enabled, id);
+        }
+        assert.equal(answer.accounts.find(({ id }) => id === 'connected').email, 'connected@example.test');
+        assert.equal(answer.accounts.find(({ id }) => id === 'amp_key').email, 'amp-key@example.test');
+      }
+      const started = (await readFile(calls, 'utf8')).trim().split('\n');
+      for (const id of ['claude', 'codex-local', 'amp-local']) assert.equal(started.includes(id), enabled, id);
+      assert.ok(started.includes('connected') && started.includes('amp-key'));
+    };
+    await assertAnswers(false);
+    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: true })).status, 200);
+    await writeFile(calls, '');
+    await assertAnswers(true);
+    assert.match(JSON.stringify(await page('/api/history')), /codex-local@example\.test/);
+    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: false })).status, 200);
+    await writeFile(calls, '');
+    await assertAnswers(false);
+    for (const result of [await page('/api/history'), await page('/api/measure-history'), await tool('usage_history')]) {
+      assert.doesNotMatch(JSON.stringify(result), /(?:claude|codex-local|amp-local)@example\.test/);
+      assert.ok(Object.hasOwn(result.series, 'connected'));
+      assert.equal(Object.hasOwn(result.series, 'existing'), false);
+      assert.equal(Object.hasOwn(result.measures ?? {}, 'existing'), false);
+    }
+  } finally {
+    mcp.child.stdin.end();
+    await Promise.all([mcp.exited, server.stop()]);
+  }
+});
+
 test('subset-usage mcp serves on stdio and the dashboard view, writes nothing, keeps stdout to protocol frames, and exits 0 when stdin closes', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'subset-usage-mcp-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -307,6 +411,7 @@ printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"ma
     { id: 'claude_work', label: 'Work', provider: 'claude-code', managed: false, snapshotFile: join(data, 'usage-snapshots', 'claude_work.json'), claudeConfigDir: workClaude },
     { id: 'gemini', label: 'Gemini', provider: 'antigravity', managed: false, snapshotFile: join(data, 'usage-snapshots', 'gemini.json') },
   ]));
+  await writeFile(join(config, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: data, CLAUDE_CONFIG_DIR: defaultClaude };
   const collect = (id, payload, extra = {}) => {
     const result = spawnSync(process.execPath, ['src/server.mjs', 'collect', '--account', id], { cwd: hostDirectory, env: { ...env, ...extra }, input: JSON.stringify(payload), encoding: 'utf8', timeout: 10_000 });
@@ -408,6 +513,7 @@ async function stalledRead(t, { amp, claude }) {
   }
   const profilesFile = join(config, 'profiles.json');
   await writeFile(profilesFile, JSON.stringify([{ id: 'amp_cli', label: 'Amp', provider: 'amp' }]));
+  await writeFile(join(config, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
   const mcp = startMcp({ ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: data, CLAUDE_CONFIG_DIR: defaultClaude });
   const pids = async (name) => readFile(pidFiles[name], 'utf8').then((text) => text.trim().split(' ').map(Number).filter((pid) => pid > 0), () => []);
   t.after(async () => {
@@ -598,6 +704,7 @@ esac
 printf '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"max","email":"%s@example.com"}\n' "$name"
 `, { mode: 0o700 });
   const profilesFile = join(config, 'profiles.json');
+  await writeFile(join(config, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
   const signIn = (name) => writeFile(profilesFile, JSON.stringify([
     { id: 'claude_work', label: 'Work', provider: 'claude-code', managed: false, snapshotFile: join(data, 'usage-snapshots', 'claude_work.json'), claudeConfigDir: join(root, name) },
   ]));

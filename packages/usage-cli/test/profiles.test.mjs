@@ -340,6 +340,9 @@ test('adds the signed-in default Claude Code account once and remembers removal'
   });
   t.after(() => accounts.close());
   assert.equal(await accounts.ensureDefaultClaude(), null);
+  assert.equal(await accounts.defaultClaudeCandidate(), null);
+  assert.equal(probes, 0);
+  await accounts.setUsagePreferences({ localCredentials: true });
   await assert.rejects(accounts.ensureDefaultClaude({ force: true }), /not signed in/);
   signedIn = true;
   const [first, second] = await Promise.all([accounts.ensureDefaultClaude(), accounts.ensureDefaultClaude()]);

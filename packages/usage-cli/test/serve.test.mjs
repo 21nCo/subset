@@ -462,6 +462,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   const homes = ['one', 'two'].map((name) => join(root, name));
   for (const home of homes) await mkdir(home);
   await writeFile(join(config, 'profiles.json'), JSON.stringify(homes.map((codexHome, index) => ({ id: `codex_${index}`, label: `Codex ${index}`, codexHome }))));
+  await writeFile(join(config, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
   const server = await start();
   await server.signIn();
   const read = async () => (await (await server.request('/api/status')).json()).accounts.map((account) => [account.label, account.state, account.windows[0]?.usedPercent]);
@@ -482,6 +483,7 @@ printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"ma
   const claudeConfigDir = join(root, 'claude');
   await mkdir(claudeConfigDir);
   await writeFile(join(config, 'profiles.json'), JSON.stringify([{ id: 'claude_work', label: 'Work', provider: 'claude-code', snapshotFile: join(data, 'snapshot.json'), claudeConfigDir }]));
+  await writeFile(join(config, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
   const collected = spawnSync(process.execPath, ['src/server.mjs', 'collect', '--account', 'claude_work'], { cwd: hostDirectory, env: { ...env, CLAUDE_CONFIG_DIR: claudeConfigDir }, encoding: 'utf8', timeout: 10_000,
     input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 10, resets_at: 1900000000 } } }) });
   assert.equal(collected.status, 0, collected.stderr);

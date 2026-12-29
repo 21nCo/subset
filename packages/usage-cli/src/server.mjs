@@ -61,7 +61,17 @@ function historyStore(name, valid, empty, record, remove) {
   let queue = Promise.resolve();
   async function read() {
     const result = await readStateFile(file, valid);
-    if (result.state === 'ok') return result.value;
+    if (result.state === 'ok') {
+      if (!await canReadLocal()) {
+        for (const { id, provider, managed, credentialEnv } of await accounts.profiles()) {
+          if ((provider === 'codex-chatgpt' && !managed)
+            || (!credentialEnv && (provider === 'amp' || catalog[provider]?.signIn === 'local-login'))) {
+            delete result.value.series[id];
+          }
+        }
+      }
+      return result.value;
+    }
     if (result.state === 'missing') return empty();
     throw result.error;
   }
@@ -176,8 +186,9 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
     if (candidate && configured.length < maxAccounts && !configured.some((p) => p.id === candidate.id || p.claudeConfigDir === candidate.claudeConfigDir)) configured.push(candidate);
   }
   configured = configured.slice(0, maxAccounts);
+  const { localCredentials } = await accounts.usagePreferences();
   // A session reads the file as it binds each account, below.
-  const recorded = identitySession ? null : await readStateFile(identitiesFile);
+  const recorded = localCredentials && !identitySession ? await readStateFile(identitiesFile) : null;
   const identities = recorded?.state === 'ok' ? recorded.value : {};
   // Only the entries this read changed are written back; others may have been updated concurrently.
   const changedIdentities = new Set();
@@ -218,7 +229,6 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
       : 'This Claude account signed in as someone else since the last snapshot. Quota appears after the next response in a CLI session.';
     return { ...snapshot, observedAt: null, state: 'unavailable', windows: [], errors: [{ code: 'claude_identity_changed', message }] };
   };
-  const { localCredentials } = await accounts.usagePreferences();
   // Each tool's login store is read once per status read.
   const entries = memoizedStoredLogins();
   const isStoredLogin = (profile) => HARNESS_PROVIDERS.includes(profile.provider);

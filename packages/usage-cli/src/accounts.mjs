@@ -330,7 +330,8 @@ export function createAccounts({
    * such as `status` show it transiently. Null when dismissed, already configured, or signed out.
    */
   async function defaultClaudeCandidate() {
-    if ((await preferences()).defaultClaudeDismissed === true) return null;
+    const prefs = await preferences();
+    if (prefs.localCredentials !== true || prefs.defaultClaudeDismissed === true) return null;
     const configured = await profiles();
     if (configured.some((profile) => profile.claudeConfigDir === defaultClaudeConfigDir) || configured.length >= maxAccounts
       || configured.filter((item) => adapterFor(item.provider)?.kind === 'present').length >= maxProfiles) return null;
@@ -345,6 +346,10 @@ export function createAccounts({
     const configured = await profiles();
     const found = configured.find((profile) => profile.claudeConfigDir === defaultClaudeConfigDir);
     if (found) return { id: found.id, label: found.label, provider: found.provider };
+    if (!(await usagePreferences()).localCredentials) {
+      if (force) throw new Error('Turn on local sign-ins in Settings to read the default Claude Code sign-in.');
+      return null;
+    }
     const auth = await readClaudeAuth(defaultClaudeConfigDir);
     if (!auth?.loggedIn) {
       if (force) throw new Error('The default Claude Code config directory is not signed in.');

@@ -125,7 +125,7 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 
 - `codex-profiles.json` and `usage-preferences.json` live beside `usage-accounts.json`. Use `SUBSET_USAGE_PROFILES_FILE` to select a different profiles file. `SUBSET_CODEX_PROFILES_FILE` is also accepted for older setups.
 - Managed Codex homes, quota snapshots, collector files and history live in `~/.local/share/subset/` by default. Set `SUBSET_USAGE_DATA_DIR` to change it.
-- **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys work independently of this setting.
+- **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys, ChatGPT accounts connected through the browser, and saved quota snapshots work independently of this setting.
 - Installing a collector edits the CLI's settings only when you ask. It keeps a backup and continues to run your previous status line. Collectors require macOS or Linux. Reading the Cursor app sign-in is unavailable on Windows.
 - Run `subset usage` again to get a new session link if the dashboard has lost its session. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
 
