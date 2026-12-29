@@ -143,6 +143,20 @@ test('clearing both histories wins over in-flight reads and the clock advances f
   assert.equal(store.find('current').state, 'older');
 });
 
+test('opting out drops old usage even when the status fetch fails', async (t) => {
+  storage(t);
+  const store = make({ preferences: async () => ({ localCredentials: true, localCredentialsChosen: true }) });
+  await store.load();
+  assert.ok(store.localSignIns && store.find('current') && store.history.series.current);
+  store.client.status = async () => { throw new Error('network error'); };
+  await store.answer(false);
+  assert.equal(store.localSignIns, false);
+  assert.equal(store.find('current')?.state, 'no-reading');
+  assert.equal(store.accounts.some(({ id }) => id === 'current'), false);
+  assert.equal(store.history?.series.current, undefined);
+  assert.equal(store.error, 'Status service is unavailable.');
+});
+
 test('local actions use real IDs and retry a lost reset response with the same request ID', async (t) => {
   storage(t);
   const calls = [], requests = [];
@@ -305,10 +319,19 @@ test('existing sign-ins, folders, quick adds and stored logins keep their own op
   store.client.status = async () => ({ ...snapshot, status: { ...snapshot.status, accounts: [] } });
   const form = new SetupForm(store, 'codex-chatgpt');
   form.draft.value = 'current';
+  assert.equal(await form.submit(), false);
+  form.choose('claude-code');
+  form.draft.value = 'claude-default';
+  assert.equal(await form.submit(), false);
+  assert.deepEqual(calls, []);
+  await store.answer(true);
+  form.choose('codex-chatgpt');
+  form.draft.value = 'current';
   assert.ok(await form.submit());
   form.choose('claude-code');
   form.draft.value = 'claude-default';
   assert.ok(await form.submit());
+  await store.answer(false);
   form.draft.value = 'folder';
   form.draft.folder = '/example';
   assert.ok(await form.submit());

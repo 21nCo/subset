@@ -18,19 +18,23 @@ See quotas, reset times, credit balances, spend and budgets for the accounts you
 | OpenCode (`opencode`) | ChatGPT or Claude quota. For OpenCode Go, rolling, weekly and monthly quota and resets. | The saved login, with **Use local sign-ins** on. | OpenCode Go at `https://opencode.ai/inference/go/v1/usage` is not yet verified live. |
 | omp (`omp`) | ChatGPT or Claude quota from a saved login. | The saved login, with **Use local sign-ins** on. | — |
 | Hermes (`hermes`) | ChatGPT or Claude quota from a saved login. | The saved login, with **Use local sign-ins** on. | — |
-| OpenRouter (`openrouter`) | Calculated credit and grant balances. Spend covers completed UTC days this month. Workspace budgets show limits. An ordinary key can show its own budgets and free-model quota. | A management key with **Billing: Read Only**. Add **Activity: Read Only** for spend and **Budgets: Read Only** plus the workspace ID or short name for budgets. An ordinary key can spend credit. | not yet verified live |
-| Vercel AI Gateway (`vercel-ai-gateway`) | Credit balance and any token-pass allowance and quota. With a second key, active budgets and their reported spend. | An AI Gateway key, which can spend credit. For budgets, add a separate Vercel access token and the team ID. The token can write to the team. Vercel has no read-only token. | not yet verified live |
-| Vercel hosting (`vercel`) | Billed spend for the latest billing period returned, through the last completed day reported in Los Angeles time. | A Vercel team token and team ID. Vercel has no read-only token. The token can write to the team. A project token cannot read billing. | not yet verified live |
+| OpenRouter (`openrouter`) | Calculated credit and grant balances. Spend covers completed UTC days this month. Workspace budgets show limits. An ordinary key can show its own budgets and free-model quota. | A management key with **Billing: Read Only**. Add **Activity: Read Only** for spend and **Budgets: Read Only** plus the workspace ID or short name for budgets. An ordinary key can spend credit. | Verified live for one account. A second account is not yet verified live. |
+| Vercel AI Gateway (`vercel-ai-gateway`) | Credit balance and any token-pass allowance and quota. With a second key, active budgets and their reported spend. | An AI Gateway key, which can spend credit. For budgets, add a separate Vercel access token and the team ID. The token can write to the team. Vercel has no read-only token. | Verified live. |
+| Vercel hosting (`vercel`) | Billed spend for the latest billing period returned, through the last completed day reported in Los Angeles time. | A Vercel team token and team ID. Vercel has no read-only token. The token can write to the team. A project token cannot read billing. | Verified live. |
 | xAI (`xai`) | Prepaid credit, monthly invoice preview, prepaid portion when reported, and the postpaid spending limit. | A management key and team ID. No read-only key is confirmed. The key can buy credit, change the spending limit, payment method and billing address, and manage API keys. | not yet verified live |
-| Depot (`depot`) | Credit balance, estimated current-period spend, amount due after credit, and yearly contract usage when available. | An organization token. It can also create, change and delete projects; Depot has no read-only organization token. The organization must be billed through Stripe. | not yet verified live |
-| boat.dev (`boat`) | Wallet balance, included machine hours and list-price spend. A personal account is read by default. | A key with only `account.read`. For an organization, enter its `team_` ID. Organization spend needs an owner or admin. | not yet verified live |
-| Instabox (`instabox`) | Credits and earliest expiry, spend, included usage and any reported budget amount left. | A key with only `images:read` or only `machines:read`. | not yet verified live |
-| DigitalOcean (`digitalocean`) | Prepaid, trial and wallet balances, trial expiry, month-to-date spend and account spend alerts. Alerts send a message. | A token with only `billing:read`. | not yet verified live |
-| Railway (`railway`) | Workspace plan and, when billing access allows it, whether a hard limit has blocked use. Credit, spend and limit amounts are unknown until the units are confirmed. | A workspace token and workspace ID. The token can change everything in the workspace. Railway has no read-only workspace token. | not yet verified live |
-| Gamma (`gamma`) | Credits remaining and plan. | An API key, which can also make documents and use credits. Gamma has no read-only key. | not yet verified live |
-| Manus (`manus`) | Total credits, credit breakdown, monthly Pro credits, current period end, and refresh limit and time when reported. | An API key with full account access. Manus has no read-only key. | not yet verified live |
+| Depot (`depot`) | Credit balance, estimated current-period spend, amount due after credit, and yearly contract usage when available. | An organization token. It can also create, change and delete projects; Depot has no read-only organization token. The organization must be billed through Stripe. | Verified live. |
+| boat.dev (`boat`) | Wallet balance, included machine hours and list-price spend. A personal account is read by default. | A key with only `account.read`. For an organization, enter its `team_` ID. Organization spend needs an owner or admin. | Verified live. |
+| Instabox (`instabox`) | Credits and earliest expiry, spend, included usage and any reported budget amount left. | A key with only `images:read` or only `machines:read`. | Verified live. |
+| DigitalOcean (`digitalocean`) | Prepaid, trial and wallet balances, trial expiry, month-to-date spend and account spend alerts. Alerts send a message. | A token with only `billing:read`. | Verified live. |
+| Railway (`railway`) | Workspace plan and, when billing access allows it, whether a hard limit has blocked use. Credit, spend and limit amounts are unknown until the units are confirmed. | A workspace token and workspace ID. The token can change everything in the workspace. Railway has no read-only workspace token. | Verified live. |
+| Gamma (`gamma`) | Credits remaining and plan. | An API key, which can also make documents and use credits. Gamma has no read-only key. | Verified live. |
+| Manus (`manus`) | Total credits, credit breakdown, monthly Pro credits, current period end, and refresh limit and time when reported. | An API key with full account access. Manus has no read-only key. | Verified live. |
 
 For Vercel AI Gateway budgets, use a team role that can view budgets. Contributors cannot read them. Vercel hosting charges require Owner, Member, Developer, Security, Billing or Enterprise Viewer. OpenRouter organization keys must be made by an organization admin.
+
+## Get the keys
+
+The steps for each provider are in `getKey` in `src/providers/<id>/info.ts`, and those for setting a variable in `src/providers/set-variable.ts`. The add-account form and [the CLI README](../usage-cli/README.md#get-the-keys) both show them.
 
 ## Add two accounts
 
@@ -51,7 +55,7 @@ You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.
 
 ## Local sign-ins
 
-**Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins already stored by Claude Code, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some of the usage endpoints are undocumented and can change. Turn the setting off to stop these reads and hide stored sign-in choices. Configured API keys work independently of this setting.
+**Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins already stored by Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some of the usage endpoints are undocumented and can change. Turn the setting off to stop these reads and hide stored sign-in choices. Configured API keys, ChatGPT accounts connected through the browser, and saved quota snapshots work independently of this setting.
 
 For a ChatGPT or Claude login stored in Pi, OpenCode, omp or Hermes, choose **ChatGPT** or **Claude** in setup and pick the stored sign-in. Choose **OpenCode** for a stored OpenCode Go login. When two tools are known to use the same login, they can share one card.
 

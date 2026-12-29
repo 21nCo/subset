@@ -139,6 +139,7 @@ printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"ma
   const profilesFile = join(root, 'profiles.json');
   const snapshotFile = join(root, 'snapshot.json');
   await writeFile(profilesFile, JSON.stringify([{ id: 'claude_work', label: 'Work', provider: 'claude-code', managed: false, snapshotFile, claudeConfigDir: configDir }]));
+  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: root, CLAUDE_CONFIG_DIR: join(root, 'default-claude') };
   await mkdir(join(root, 'default-claude'));
   const collected = spawnSync(process.execPath, ['src/server.mjs', 'collect', '--account', 'claude_work'], { cwd: hostDirectory, env: { ...env, CLAUDE_CONFIG_DIR: configDir }, input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 10, resets_at: 1900000000 } } }), encoding: 'utf8', timeout: 5000 });

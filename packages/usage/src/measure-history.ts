@@ -4,6 +4,7 @@ import { isDay, isMeasureId, isSpendDay, isTime, measuresOf, type SpendDay } fro
 
 export interface MeasureHistory {
   schemaVersion: 1;
+  localSignInHistoryHidden?: boolean;
   series: Record<string, Record<string, MeasureSeries>>;
 }
 export type MeasureSeries = CreditSeries | SpendSeries;
@@ -64,7 +65,8 @@ function isSeries(value: unknown): value is MeasureSeries {
 }
 
 export function isMeasureHistory(value: unknown): value is MeasureHistory {
-  if (!record(value) || value.schemaVersion !== 1 || !record(value.series) || !only(value, ['schemaVersion', 'series'])) return false;
+  if (!record(value) || value.schemaVersion !== 1 || !record(value.series) || !only(value, ['schemaVersion', 'series', 'localSignInHistoryHidden'])
+    || (value.localSignInHistoryHidden !== undefined && typeof value.localSignInHistoryHidden !== 'boolean')) return false;
   const accounts = Object.entries(value.series);
   return accounts.length <= MAX_ACCOUNTS && accounts.every(([id, series]) => /^[a-zA-Z0-9_-]{1,64}$/.test(id)
     && record(series) && Object.keys(series).length <= MAX_SERIES

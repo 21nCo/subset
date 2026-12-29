@@ -67,6 +67,7 @@ const historyOutputSchema = {
     schemaVersion: { const: 1 },
     from: { type: 'string', format: 'date-time', description: 'Start of the range read, inclusive.' },
     to: { type: 'string', format: 'date-time', description: 'End of the range read (now), inclusive.' },
+    localSignInHistoryHidden: { type: 'boolean' },
     measures: {
       type: 'object', description: 'Daily series by account ID and measure ID, on calendar days touched by the range.',
       additionalProperties: { type: 'object', additionalProperties: measureSeries },
@@ -224,6 +225,7 @@ const restarted = (period, since) => (since > period.since ? { email: period.ema
 export function identitySession() {
   const periods = new Map();
   return {
+    since: (id) => periods.get(id)?.since,
     /** Applies one read's sign-in answer synchronously, so overlapping reads share each period. */
     bind(id, stored, answer, now = Date.now()) {
       const { period, current } = claudeIdentityPeriod(periods.get(id), stored, answer, now);
@@ -237,14 +239,14 @@ export function identitySession() {
  * The tool definitions for `@mcpfn/core`.
  * @param {object} options
  * @param {() => Promise<import('@subset.dev/usage-core').UsageStatus>} options.readStatus Reads every account without writing.
- * @param {() => Promise<import('@subset.dev/usage-core/history').UsageHistory>} options.readHistory The stored history, as `/api/history` returns it.
+ * @param {() => Promise<import('@subset.dev/usage-core/history').UsageHistory>} [options.readHistory] The stored quota history, as `/api/history` returns it.
  * @param {() => Promise<import('@subset.dev/usage-core/measure-history').MeasureHistory>} [options.readMeasures]
  * @param {string[] | null} options.providers The configured providers, or null when the configuration could not be read.
  * @param {() => number} [options.now]
  * @param {(message: string) => void} [options.log]
  * @param {Set<Promise<unknown>>} [options.pending] Receives each running call until it settles.
  */
-export function usageTools({ readStatus, readHistory, readMeasures, measureAccountIds, providers, now = Date.now, log = () => {}, pending }) {
+export function usageTools({ readStatus, readHistory, readMeasures, readHistories, measureAccountIds, providers, now = Date.now, log = () => {}, pending }) {
   const definitions = [
     {
       name: 'usage_status',
@@ -279,14 +281,16 @@ export function usageTools({ readStatus, readHistory, readMeasures, measureAccou
       async handler({ hours = DEFAULT_HOURS, accountId }) {
         const end = now();
         const start = end - hours * HOUR_MS;
-        const series = historyInRange(await readHistory(), start, end, accountId);
-        const measures = readMeasures ? measuresInRange(await readMeasures(), start, end, accountId) : {};
-        const ids = measureAccountIds && Object.keys(measures).length
-          ? await measureAccountIds().then((values) => new Set(values), () => null) : undefined;
+        const ids = await measureAccountIds?.().then((values) => new Set(values), () => null);
+        const [quota, daily] = readHistories ? await readHistories() : [await readHistory(), await readMeasures?.()];
+        const series = historyInRange(quota, start, end, accountId);
+        const measures = daily ? measuresInRange(daily, start, end, accountId) : {};
+        const dailyOmitted = ids === null && Object.keys(measures).length > 0;
         if (ids !== undefined) for (const id of Object.keys(measures)) if (!ids?.has(id)) delete measures[id];
         const structuredContent = { schemaVersion: 1, from: iso(start), to: iso(end), series,
+          ...(quota.localSignInHistoryHidden || daily?.localSignInHistoryHidden ? { localSignInHistoryHidden: true } : {}),
           ...(Object.keys(measures).length ? { measures } : {}) };
-        return { content: [{ type: 'text', text: historyText(series, measures, hours, accountId, ids === null) }], structuredContent };
+        return { content: [{ type: 'text', text: historyText(series, measures, hours, accountId, dailyOmitted) }], structuredContent };
       },
     },
   ];

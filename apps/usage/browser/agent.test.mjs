@@ -59,6 +59,15 @@ test('the local sign-ins text starts at the margin of the page in a wide chat', 
   });
 });
 
+test('the agent view shows the notice after receiving filtered history', { timeout: 16000 }, async () => {
+  await scenario(browser, {}, async ({ page, server }) => {
+    const root = await openAgent(page, server, 'light');
+    await page.evaluate('usageStatus.structuredContent.localSignInsOff = quotaHistory.structuredContent.localSignInHistoryHidden = true');
+    await button(root, 'Refresh').click();
+    await root.getByText('Readings from local sign-ins are hidden while Use local sign-ins is off.').waitFor();
+  });
+});
+
 test('the notice of a failed refresh starts at the margin of the page in a wide chat', { timeout: 16000 }, async () => {
   await scenario(browser, { set: 'states', viewport: { width: 1680, height: 900 } }, async ({ page, server }) => {
     const root = await openAgent(page, server, 'light');

@@ -4,12 +4,13 @@ import { EventEmitter, once } from 'node:events';
 import diagnostics from 'node:diagnostics_channel';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { McpFnTestClient, assertManifestContract, validateMcpFnSchemaPortability } from '@mcpfn/testing';
 import { USAGE_PROVIDERS, createUsageStatus, isUsageStatus, usageText } from '@subset.dev/usage-core';
 import { claudeIdentityPeriod, defineUsageMcpServer, providerProcesses } from '../src/mcp.mjs';
+import { noDevFn, startServe } from './serve-fixture.mjs';
 
 const hostDirectory = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -288,6 +289,212 @@ async function assertDashboardServed(mcp, tools) {
   assert.ok(content.text === html, 'resources/read returned text other than mcp-app/dashboard.html');
 }
 
+test('dashboard, status and MCP stop reading local sign-ins after opt-out', { timeout: 40_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-usage-sign-ins-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const [home, bin, config, data, web] = ['home', 'bin', 'config', 'data', 'web'].map((name) => join(root, name));
+  const claudeConfigDir = join(home, '.claude');
+  const liveClaudeDir = join(home, 'work-claude');
+  const codexHome = join(home, '.codex');
+  const connectedHome = join(data, 'codex-accounts', 'connected');
+  for (const directory of [bin, config, web, claudeConfigDir, liveClaudeDir, codexHome, connectedHome]) await mkdir(directory, { recursive: true });
+  await writeFile(join(web, 'index.html'), '<title>Usage</title>');
+  const calls = join(root, 'calls');
+  await writeFile(calls, '');
+  await writeFile(join(liveClaudeDir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'test-api-token' } }));
+  const preload = join(root, 'fixture.mjs');
+  await writeFile(preload, `
+import child from 'node:child_process';
+import { appendFileSync, existsSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const execFile = child.execFile;
+child.execFile = (file, args, options, done) => {
+  if (file !== '/usr/bin/sqlite3') return execFile(file, args, options, done);
+  const calls = process.env.CALLS;
+  appendFileSync(calls, 'stored-logins\\n');
+  const poll = setInterval(() => {
+    if (existsSync(calls + '.pause')) return;
+    clearInterval(poll);
+    done(null, JSON.stringify({ id: 'fixture', provider: 'anthropic', data: JSON.stringify({ email: 'picker@example.test' }) }));
+  }, 20);
+};
+syncBuiltinESMExports();
+globalThis.fetch = async (url) => {
+  if (String(url) !== 'https://api.anthropic.com/api/oauth/usage') throw new Error('Unexpected fixture request');
+  appendFileSync(process.env.CALLS, 'claude-live\\n');
+  return Response.json({ five_hour: { utilization: 40, resets_at: '2030-01-01T00:00:00Z' }, extra_usage: { used_credits: 120 } });
+};
+`);
+  await writeFile(join(bin, 'claude'), `#!/bin/sh
+echo claude >> "$CALLS"
+if [ "$CLAUDE_CONFIG_DIR" = "$TEST_LIVE_CLAUDE" ]; then
+  echo '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"max","email":"claude-live@example.test"}'
+  exit 0
+fi
+echo '{"loggedIn":true,"authMethod":"api_key","subscriptionType":"max","email":"claude@example.test"}'
+`, { mode: 0o700 });
+  await writeFile(join(bin, 'amp'), `#!/bin/sh
+if [ "$AMP_API_KEY" = test-api-token ]; then id=amp-key; else id=amp-local; fi
+echo "$id" >> "$CALLS"
+if [ "$id" = amp-local ] && [ -f "$CALLS.pause" ]; then
+  while [ -f "$CALLS.pause" ]; do sleep 0.02; done
+  id=amp-late
+fi
+printf 'Signed in as %s@example.test credits: $10 remaining\\n' "$id"
+`, { mode: 0o700 });
+  await writeFile(join(bin, 'codex'), `#!/usr/bin/env node
+const { appendFileSync } = require('node:fs');
+const { createInterface } = require('node:readline');
+const id = process.env.CODEX_HOME === process.env.TEST_CONNECTED_HOME ? 'connected' : 'codex-local';
+appendFileSync(process.env.CALLS, id + '\\n');
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id: requestId, method } = JSON.parse(line);
+  if (requestId === undefined) return;
+  const result = method === 'account/read'
+    ? { account: { type: 'chatgpt', email: id + '@example.test', planType: 'plus' } }
+    : method === 'account/rateLimits/read'
+      ? { rateLimits: { limitName: id + '@example.test', primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1900000000 },
+        credits: { hasCredits: true, balance: '10' } } }
+      : method === 'account/rateLimitResetCredit/consume' ? { outcome: 'reset' } : {};
+  console.log(JSON.stringify({ id: requestId, result }));
+});
+`, { mode: 0o700 });
+  const profilesFile = join(config, 'profiles.json');
+  await writeFile(profilesFile, JSON.stringify([
+    { id: 'existing', label: '', codexHome, managed: true },
+    { id: 'connected', label: 'Connected account', codexHome: connectedHome, managed: true },
+    { id: 'claude_live', label: 'Live Claude', provider: 'claude-code', claudeConfigDir: liveClaudeDir, snapshotFile: join(data, 'usage-snapshots', 'claude_live.json') },
+    { id: 'amp_local', label: '', provider: 'amp' },
+    { id: 'amp_key', label: '', provider: 'amp', credentialEnv: 'AMP_TEST_KEY' },
+  ]));
+  const env = { HOME: home, XDG_CONFIG_HOME: config, PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, CALLS: calls,
+    SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: data, SUBSET_USAGE_WEB_DIR: web,
+    CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, TEST_CONNECTED_HOME: connectedHome, TEST_LIVE_CLAUDE: liveClaudeDir,
+    AMP_TEST_KEY: 'test-api-token', NODE_OPTIONS: '--import=' + preload };
+  const server = await startServe({ ...env, NODE_OPTIONS: noDevFn + ' ' + env.NODE_OPTIONS });
+  const mcp = startMcp(env);
+  try {
+    assert.ok(await server.signIn());
+    await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1.0.0' } });
+    mcp.send({ method: 'notifications/initialized' });
+    const page = async (path) => {
+      const response = await server.request(path);
+      assert.equal(response.status, 200);
+      return await response.json();
+    };
+    const tool = async (name) => {
+      const { result, error } = await mcp.request('tools/call', { name, arguments: {} });
+      assert.equal(error ?? result.isError, undefined);
+      return result.structuredContent;
+    };
+    const reset = { idempotencyKey: '00000000-0000-4000-8000-000000000001' };
+    const offMutations = async () => {
+      for (const [path, body] of [['current'], ['claude-default'], ['existing/reset', reset]]) {
+        const response = await server.request(`/api/profiles/${path}`, 'POST', body);
+        assert.equal(response.status, 400, path);
+        assert.match((await response.json()).error, /local sign-ins in Settings/i);
+      }
+      const response = await server.request('/api/profiles/connected/reset', 'POST', reset);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { outcome: 'reset' });
+      assert.deepEqual(await page('/api/stored-logins'), { pi: [], opencode: [], omp: [], hermes: [] });
+    };
+    const answers = async () => {
+      const cli = spawnSync(process.execPath, ['src/server.mjs', 'status'], { cwd: hostDirectory, env, encoding: 'utf8', timeout: 10_000 });
+      assert.equal(cli.status, 0, cli.stderr);
+      const status = [JSON.parse(cli.stdout), await tool('usage_status'), await page('/api/status')];
+      await page('/api/profiles');
+      return status;
+    };
+    const assertAnswers = async (enabled) => {
+      for (const answer of await answers()) {
+        assert.ok(isUsageStatus(answer));
+        for (const id of ['claude', 'claude-live', 'codex-local', 'amp-local']) {
+          assert.equal(JSON.stringify(answer).includes(id + '@example.test'), enabled, id);
+        }
+        assert.equal(answer.accounts.find(({ id }) => id === 'connected').email, 'connected@example.test');
+        assert.equal(answer.accounts.find(({ id }) => id === 'amp_key').email, 'amp-key@example.test');
+      }
+      const started = (await readFile(calls, 'utf8')).trim().split('\n');
+      for (const id of ['claude', 'claude-live', 'codex-local', 'amp-local']) assert.equal(started.includes(id), enabled, id);
+      assert.ok(started.includes('connected') && started.includes('amp-key'));
+    };
+    await offMutations();
+    await assertAnswers(false);
+    assert.doesNotMatch(await readFile(calls, 'utf8'), /stored-logins/);
+    await writeFile(calls, '');
+    await writeFile(calls + '.pause', '');
+    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: true })).status, 200);
+    const late = page('/api/status');
+    const lateOptions = page('/api/stored-logins');
+    try {
+      let callsStarted = '';
+      for (let tries = 0; !['amp-local', 'stored-logins'].every((name) => callsStarted.includes(name)); tries++) {
+        assert.ok(tries < 200, 'Both fake local reads must start');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        callsStarted = await readFile(calls, 'utf8');
+      }
+      assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: false })).status, 200);
+    } finally { await rm(calls + '.pause'); }
+    assert.doesNotMatch(JSON.stringify(await late), /amp-late@example\.test/);
+    assert.deepEqual(await lateOptions, { pi: [], opencode: [], omp: [], hermes: [] });
+    const measuresFile = join(data, 'usage-measures.json');
+    assert.equal(Object.hasOwn(JSON.parse(await readFile(measuresFile, 'utf8')).series, 'amp_local'), false);
+    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: true })).status, 200);
+    await writeFile(calls, '');
+    await assertAnswers(true);
+    assert.equal((await page('/api/stored-logins')).omp[0].email, 'picker@example.test');
+    assert.match(JSON.stringify(await page('/api/history')), /codex-local@example\.test/);
+    assert.ok((await page('/api/measure-history')).series.claude_live);
+    const quotaFile = join(data, 'usage-history.json');
+    const unknown = 'old\u0000Unknown source';
+    const collected = 'five_hour\u0000Five-hour quota';
+    const result = spawnSync(process.execPath, ['src/server.mjs', 'collect', '--account', 'claude_default'], {
+      cwd: hostDirectory, env, encoding: 'utf8', timeout: 10000,
+      input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 25, resets_at: 1900000000 } } }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: false })).status, 200);
+    await writeFile(calls, '');
+    await page('/api/status');
+    const seeded = JSON.parse(await readFile(quotaFile, 'utf8'));
+    seeded.series.claude_default[unknown] = [[Date.now() - 1000, 10]];
+    await writeFile(quotaFile, JSON.stringify(seeded));
+    await assertAnswers(false);
+    await offMutations();
+    const before = await readFile(quotaFile, 'utf8');
+    for (const result of [await page('/api/history'), await page('/api/measure-history'), await tool('usage_history')]) {
+      assert.doesNotMatch(JSON.stringify(result), /(?:claude(?:-live)?|codex-local|amp-local)@example\.test/);
+      assert.ok(Object.hasOwn(result.series, 'connected'));
+      assert.equal(Object.hasOwn(result.series, 'existing'), false);
+      assert.equal(Object.hasOwn(result.measures ?? {}, 'existing'), false);
+      assert.equal(Object.hasOwn(result.series.claude_default ?? {}, unknown), false);
+      assert.equal(Object.hasOwn(result.series, 'claude_live'), false);
+      assert.equal(Object.hasOwn(result.measures ?? {}, 'claude_live'), false);
+    }
+    const quota = await page('/api/history');
+    assert.equal(quota.series.claude_default[collected].at(-1)[1], 25);
+    assert.equal(quota.localSignInHistoryHidden, true);
+    assert.equal(await readFile(quotaFile, 'utf8'), before);
+    const snapshotFile = join(data, 'usage-snapshots', 'claude_default.json');
+    const snapshot = await readFile(snapshotFile, 'utf8');
+    await writeFile(join(data, 'claude-identities.json'), JSON.stringify({ claude_default: { email: 'next@example.test', since: Date.now() } }));
+    for (const answer of await answers()) {
+      const claude = answer.accounts.find(({ id }) => id === 'claude_default');
+      assert.equal(claude.windows.length, 0);
+      assert.equal(claude.email ?? null, null);
+    }
+    assert.equal(await readFile(snapshotFile, 'utf8'), snapshot);
+    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: true })).status, 200);
+    assert.deepEqual((await page('/api/history')).series.claude_default[unknown], seeded.series.claude_default[unknown]);
+    assert.ok((await tool('usage_history')).series.existing);
+    assert.deepEqual(JSON.parse(await readFile(quotaFile, 'utf8')).series.existing, JSON.parse(before).series.existing);
+  } finally {
+    mcp.child.stdin.end();
+    await Promise.all([mcp.exited, server.stop()]);
+  }
+});
+
 test('subset-usage mcp serves on stdio and the dashboard view, writes nothing, keeps stdout to protocol frames, and exits 0 when stdin closes', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'subset-usage-mcp-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -307,18 +514,24 @@ printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"ma
     { id: 'claude_work', label: 'Work', provider: 'claude-code', managed: false, snapshotFile: join(data, 'usage-snapshots', 'claude_work.json'), claudeConfigDir: workClaude },
     { id: 'gemini', label: 'Gemini', provider: 'antigravity', managed: false, snapshotFile: join(data, 'usage-snapshots', 'gemini.json') },
   ]));
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: data, CLAUDE_CONFIG_DIR: defaultClaude };
-  const collect = (id, payload, extra = {}) => {
-    const result = spawnSync(process.execPath, ['src/server.mjs', 'collect', '--account', id], { cwd: hostDirectory, env: { ...env, ...extra }, input: JSON.stringify(payload), encoding: 'utf8', timeout: 10_000 });
+  await writeFile(join(config, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
+  const childEnv = async () => {
+    const home = await mkdtemp(join(root, 'child-home-'));
+    return { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: data, CLAUDE_CONFIG_DIR: defaultClaude, CODEX_HOME: join(home, '.codex') };
+  };
+  const collect = async (id, payload, extra = {}) => {
+    const result = spawnSync(process.execPath, ['src/server.mjs', 'collect', '--account', id], { cwd: hostDirectory, env: { ...await childEnv(), ...extra }, input: JSON.stringify(payload), encoding: 'utf8', timeout: 10_000 });
     assert.equal(result.status, 0, result.stderr);
   };
-  collect('claude_work', { rate_limits: { five_hour: { used_percentage: 10, resets_at: 1900000000 } } }, { CLAUDE_CONFIG_DIR: workClaude });
-  collect('gemini', { quota: { gemini: { remaining_fraction: 0.4, reset_time: '2027-01-01T00:00:00Z' } } });
+  await collect('claude_work', { rate_limits: { five_hour: { used_percentage: 10, resets_at: 1900000000 } } }, { CLAUDE_CONFIG_DIR: workClaude });
+  await collect('gemini', { quota: { gemini: { remaining_fraction: 0.4, reset_time: '2027-01-01T00:00:00Z' } } });
   const now = Date.now();
   const key = 'five_hour\u00005-hour';
   await writeFile(join(data, 'usage-history.json'), JSON.stringify({ schemaVersion: 1, series: {
     claude_work: { [key]: [[now - 50 * HOUR, 5], [now - 3 * HOUR, 8], [now - 30 * 60_000, 10]] },
   } }));
+  const env = await childEnv();
   const before = await tree(root);
 
   const mcp = startMcp(env);
@@ -408,6 +621,7 @@ async function stalledRead(t, { amp, claude }) {
   }
   const profilesFile = join(config, 'profiles.json');
   await writeFile(profilesFile, JSON.stringify([{ id: 'amp_cli', label: 'Amp', provider: 'amp' }]));
+  await writeFile(join(config, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
   const mcp = startMcp({ ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: data, CLAUDE_CONFIG_DIR: defaultClaude });
   const pids = async (name) => readFile(pidFiles[name], 'utf8').then((text) => text.trim().split(' ').map(Number).filter((pid) => pid > 0), () => []);
   t.after(async () => {
@@ -598,6 +812,7 @@ esac
 printf '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"max","email":"%s@example.com"}\n' "$name"
 `, { mode: 0o700 });
   const profilesFile = join(config, 'profiles.json');
+  await writeFile(join(config, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
   const signIn = (name) => writeFile(profilesFile, JSON.stringify([
     { id: 'claude_work', label: 'Work', provider: 'claude-code', managed: false, snapshotFile: join(data, 'usage-snapshots', 'claude_work.json'), claudeConfigDir: join(root, name) },
   ]));
@@ -989,7 +1204,7 @@ test('MCP lists both sets of providers and leaves hidden accounts out of the tex
   const root = await mkdtemp(join(tmpdir(), 'subset-usage-mcp-marks-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const profiles = join(root, 'profiles.json');
-  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ defaultClaudeDismissed: true }));
+  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ defaultClaudeDismissed: true, localCredentials: true }));
   await writeFile(profiles, JSON.stringify([{ id: 'old', provider: 'claude-code', snapshotFile: join(root, 'missing'), pinned: true }]));
   await writeFile(join(root, 'usage-accounts.json'), JSON.stringify({ schemaVersion: 1, accounts: [
     { id: 'secret_name', label: 'Work account', provider: 'openrouter', credentials: { key: 'OPENROUTER_MISSING' }, hidden: true, pinned: true },

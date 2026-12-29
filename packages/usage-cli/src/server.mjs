@@ -10,12 +10,13 @@ import { createUsageStatus, credentialEnvAllowed, HARNESS_PROVIDERS } from '@sub
 import { catalog } from '@subset.dev/usage-core/providers/catalog';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
 import { claudeBuiltInConfigDir, readClaudeAuthStatus } from '@subset.dev/usage-core/claude';
+import { withConsent } from '@subset.dev/usage-core/local-auth';
 import { listStoredLogins, memoizedStoredLogins, storedLoginAccount } from '@subset.dev/usage-core/stored-logins';
 import { emptyUsageHistory, isUsageHistory, recordUsageHistory, removeHistoryAccount } from '@subset.dev/usage-core/history';
 import { emptyMeasureHistory, isMeasureHistory, recordMeasureHistory, removeMeasureAccount } from '@subset.dev/usage-core/measure-history';
 import { measuresOf } from '@subset.dev/usage-core/measures';
 import { busy, full, marksOf, maxAccounts } from './key-accounts.mjs';
-import { collectorOffAfterFailedRemoval, createAccounts } from './accounts.mjs';
+import { collectorOffAfterFailedRemoval, createAccounts, independentUsage, localSignInsOff } from './accounts.mjs';
 import { claimServe } from './instance.mjs';
 import { createReader, publicAccounts, withFallback } from './reads.mjs';
 import { removeOpeningPages, writeOpeningPage } from './opening-page.mjs';
@@ -34,11 +35,11 @@ const dataDirectory = process.env.SUBSET_USAGE_DATA_DIR ? resolve(process.env.SU
 // `claude auth status` can take seconds; reuse each directory's answer briefly. The live Claude
 // read is throttled to five minutes anyway, so a token refresh by the CLI is never far behind.
 const authCache = new Map();
-/** The directory's sign-in answer, with `at`, when its query started. */
+/** The directory's sign-in answer, with `at`, when its query started. Null is a missing answer; it rejects once local sign-ins are off. */
 function claudeAuthEntry(configDir) {
   const entry = authCache.get(configDir);
   if (entry && Date.now() - entry.at < 60_000) return entry;
-  const value = readClaudeAuthStatus(configDir);
+  const value = readClaudeAuthStatus(configDir).then(async (answer) => { await requireLocal(); return answer; });
   const fresh = { at: Date.now(), value };
   authCache.set(configDir, fresh);
   value.catch(() => authCache.delete(configDir));
@@ -50,7 +51,7 @@ const accounts = createAccounts({ profilesFile, readClaudeAuth: claudeAuth, ...(
   snapshotRoot: resolve(dataDirectory, 'usage-snapshots'),
 } : {}) });
 
-const canReadLocal = async () => (await accounts.usagePreferences()).localCredentials;
+const { canReadLocal, requireLocal } = accounts;
 const dataRoot = dataDirectory ?? resolve(homedir(), '.local/share/subset');
 const logFailure = (what, error) => process.stderr.write(`subset-usage: ${what} failed (${error?.code ?? error?.cause?.code ?? error?.cause?.name ?? error?.name ?? 'unknown'})\n`);
 
@@ -59,16 +60,18 @@ const logFailure = (what, error) => process.stderr.write(`subset-usage: ${what} 
 function historyStore(name, valid, empty, record, remove) {
   const file = resolve(dataRoot, name);
   let queue = Promise.resolve();
-  async function read() {
-    const result = await readStateFile(file, valid);
+  const validStored = ({ independent, ...full } = {}) => valid(full) && (independent === undefined || valid(independent));
+  async function stored() {
+    const result = await readStateFile(file, (value) => value && validStored(value));
     if (result.state === 'ok') return result.value;
     if (result.state === 'missing') return empty();
     throw result.error;
   }
+  const read = async () => (await visibleHistories(await stored()))[0];
   function update(change) {
     const writing = queue.then(async () => {
-      const history = await valueToReplace(file, valid) ?? empty();
-      await writeStateFile(file, JSON.stringify(change(history)));
+      const { independent = empty(), ...history } = await valueToReplace(file, (value) => value && validStored(value)) ?? empty();
+      await writeStateFile(file, JSON.stringify(await change(history, independent)));
     });
     queue = writing.catch((error) => logFailure('saving ' + name, error));
     return writing;
@@ -83,10 +86,13 @@ function historyStore(name, valid, empty, record, remove) {
     return clearing;
   }
   return {
-    read, load: () => read().catch(empty), clear,
+    stored, load: () => read().catch(empty), clear,
     // A history error must not hide current usage. Explicit deletion reports it.
-    record: (current, days) => update((history) => record(history, current, days)).catch(() => {}),
-    remove: (id) => update((history) => remove(history, id)),
+    record: (current, safe, days) => update(async (history, independent) => ({
+      ...record(history, await canReadLocal() ? current : safe, days),
+      independent: record(independent, safe, days),
+    })).catch(() => {}),
+    remove: (id) => update((history, independent) => ({ ...remove(history, id), independent: remove(independent, id) })),
   };
 }
 const quotaHistory = historyStore('usage-history.json', isUsageHistory, emptyUsageHistory,
@@ -94,6 +100,15 @@ const quotaHistory = historyStore('usage-history.json', isUsageHistory, emptyUsa
 const measureHistory = historyStore('usage-measures.json', isMeasureHistory, emptyMeasureHistory,
   (history, current, spendDays) => recordMeasureHistory(history, current, { spendDays }), removeMeasureAccount);
 const histories = [quotaHistory, measureHistory];
+async function visibleHistories(...stored) {
+  const enabled = await canReadLocal();
+  return stored.map(({ independent, ...full }) => {
+    if (enabled) return full;
+    const series = independent?.series ?? {};
+    return { schemaVersion: 1, series,
+      ...(JSON.stringify(series) !== JSON.stringify(full.series) ? { localSignInHistoryHidden: true } : {}) };
+  });
+}
 // A slow status read that began before deletion must not restore deleted points.
 const recording = new Set();
 async function recordedStatus() {
@@ -101,12 +116,15 @@ async function recordedStatus() {
   recording.add(removed);
   try {
     const spendDays = Object.create(null);
-    const current = await status({ spendDays });
+    const localCredentials = await canReadLocal();
+    const independentIds = new Set();
+    const current = await status({ spendDays, localCredentials, independentIds });
     if (recording.has(removed)) {
       const kept = { ...current, accounts: current.accounts.filter(({ id }) => !removed.has(id)) };
-      await Promise.all(histories.map((history) => history.record(kept, spendDays)));
+      const safe = { ...kept, accounts: kept.accounts.filter(({ id }) => independentIds.has(id)) };
+      await Promise.all(histories.map((history) => history.record(kept, safe, spendDays)));
     }
-    return current;
+    return localCredentials && !await canReadLocal() ? status({ localCredentials: false }) : current;
   } finally { recording.delete(removed); }
 }
 
@@ -162,22 +180,23 @@ async function claudeIdentityRecord() {
  * A long-lived reader that does not persist (`mcp`) passes `identitySession`, which keeps the
  * identity periods it observed across reads and decides, when each account is bound, which
  * snapshots show (see `claudeIdentityPeriod` in mcp.mjs).
- * @param {{ persist?: boolean, spendDays?: Record<string, import('@subset.dev/usage-core').SpendDay[]>, identitySession?: ReturnType<typeof import('./mcp.mjs').identitySession> }} [options]
+ * @param {{ persist?: boolean, localCredentials?: boolean, independentIds?: Set<string>, cutoffs?: Record<string, { since?: number }>, spendDays?: Record<string, import('@subset.dev/usage-core').SpendDay[]>, identitySession?: ReturnType<typeof import('./mcp.mjs').identitySession> }} [options]
  */
-async function status({ persist = true, identitySession, spendDays } = {}) {
+async function status({ persist = true, identitySession, spendDays, independentIds, localCredentials = undefined, cutoffs = {} } = {}) {
+  localCredentials ??= await canReadLocal();
   // A missing or failed Claude CLI must not hide the other accounts.
   let configured;
   if (persist) {
-    await accounts.ensureDefaultClaude().catch(() => null);
+    if (localCredentials) await accounts.ensureDefaultClaude().catch(() => null);
     configured = await accounts.profiles();
   } else {
-    const candidate = await accounts.defaultClaudeCandidate().catch(() => null);
+    const candidate = localCredentials && await accounts.defaultClaudeCandidate().catch(() => null);
     configured = await accounts.profiles();
     if (candidate && configured.length < maxAccounts && !configured.some((p) => p.id === candidate.id || p.claudeConfigDir === candidate.claudeConfigDir)) configured.push(candidate);
   }
   configured = configured.slice(0, maxAccounts);
   // A session reads the file as it binds each account, below.
-  const recorded = identitySession ? null : await readStateFile(identitiesFile);
+  const recorded = localCredentials && !identitySession ? await readStateFile(identitiesFile) : null;
   const identities = recorded?.state === 'ok' ? recorded.value : {};
   // Only the entries this read changed are written back; others may have been updated concurrently.
   const changedIdentities = new Set();
@@ -189,12 +208,15 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
     }
   }
   const boundToIdentity = async (profile, snapshot, auth, queriedAt) => {
-    const email = auth?.email?.toLowerCase();
-    if (!email) return snapshot;
+    const email = auth?.email && await canReadLocal() ? auth.email.toLowerCase() : undefined;
     let since;
     let current = true;
     let unknown = false;
-    if (identitySession) {
+    if (!email) {
+      const record = await claudeIdentityRecord();
+      const saved = record && (Object.hasOwn(record, profile.id) ? record[profile.id]?.since : 0);
+      since = Math.max(Number.isFinite(saved) ? saved : Date.now(), identitySession?.since(profile.id) ?? 0, cutoffs[profile.id]?.since ?? 0);
+    } else if (identitySession) {
       // The file is read now, not at the start of the read, so a period the dashboard recorded
       // meanwhile applies; the session applies it and this answer in one synchronous step. A file
       // that cannot be read is unknown, not empty (null), so it never adopts earlier snapshots.
@@ -218,7 +240,6 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
       : 'This Claude account signed in as someone else since the last snapshot. Quota appears after the next response in a CLI session.';
     return { ...snapshot, observedAt: null, state: 'unavailable', windows: [], errors: [{ code: 'claude_identity_changed', message }] };
   };
-  const { localCredentials } = await accounts.usagePreferences();
   // Each tool's login store is read once per status read.
   const entries = memoizedStoredLogins();
   const isStoredLogin = (profile) => HARNESS_PROVIDERS.includes(profile.provider);
@@ -283,15 +304,20 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
     // Atomic and serialized: a torn file would reset identities and re-attribute old snapshots.
     identityQueue = identityQueue.then(async () => {
       const current = await valueToReplace(identitiesFile) ?? {};
-      const updates = Object.fromEntries([...changedIdentities].map((id) => [id, identities[id]]));
-      await writeStateFile(identitiesFile, JSON.stringify({ ...current, ...updates }));
+      // Switched off meanwhile: keep when the account changed, but not who it is now.
+      const enabled = await canReadLocal();
+      const updates = Object.fromEntries([...changedIdentities].filter((id) => enabled || identities[id].since)
+        .map((id) => [id, enabled ? identities[id] : { email: current[id]?.email ?? '', since: identities[id].since }]));
+      if (Object.keys(updates).length) await writeStateFile(identitiesFile, JSON.stringify({ ...current, ...updates }));
     }).catch((error) => logFailure('saving the Claude sign-in record', error));
     await identityQueue;
   }
+  if (localCredentials && !await canReadLocal()) return status({ persist, identitySession, spendDays, independentIds, localCredentials: false, cutoffs: identities });
   const ownersOnly = configured.filter((profile) => !merged.has(profile.id));
   const readings = publicAccounts(ownersOnly.map((profile) => results.get(profile.id)), spendDays);
-  return createUsageStatus(readings.map((account, index) => {
+  const current = createUsageStatus(readings.map((account, index) => {
     const profile = ownersOnly[index];
+    if (independentUsage(profile, account)) independentIds?.add(profile.id);
     // Present readers predate the request helper's echo check. Their only
     // provider-supplied free text with a configured key is the plan and email.
     const name = profile.credentialEnv;
@@ -302,6 +328,7 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
     }
     return { ...account, ...marksOf(profile) };
   }));
+  return localCredentials ? current : { ...current, localSignInsOff: true };
 }
 
 function runStatusLine(command, input) {
@@ -398,7 +425,7 @@ async function attachPlainName(port, signal) {
 }
 
 const publicErrors = new Set([
-  full, busy, collectorOffAfterFailedRemoval, 'The account was removed, but its history could not be cleared.',
+  full, busy, collectorOffAfterFailedRemoval, localSignInsOff, 'The account was removed, but its history could not be cleared.',
   'Expected a JSON request.', 'Request is too large.', 'Invalid JSON request.',
   'The current Codex home is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
   'Enter an account name of at most 80 characters.', 'Finish or cancel the current sign-in first.',
@@ -465,7 +492,8 @@ if (flag('--help') || flag('-h')) {
   // An unreadable history file is an error here.
   const providers = await accounts.profiles().then((profiles) => profiles.map((profile) => profile.provider), () => null);
   const session = identitySession();
-  await serveStdio({ version: await packageVersion(), readStatus: () => status({ persist: false, identitySession: session }), readHistory: quotaHistory.read, readMeasures: measureHistory.read,
+  await serveStdio({ version: await packageVersion(), readStatus: () => status({ persist: false, identitySession: session }),
+    readHistories: async () => visibleHistories(...await Promise.all(histories.map((history) => history.stored()))),
     measureAccountIds: async () => (await accounts.profiles()).map(({ id }) => id), providers, dashboardHtml: dashboardHtmlFile(packageRoot) });
   // serveStdio ended every provider subprocess; a read still waiting on anything else would keep the
   // process alive after the host closed stdin or signalled, and nothing here waits to be written, so exit once stdout has drained.
@@ -595,10 +623,10 @@ if (flag('--help') || flag('-h')) {
       }
       if (path === '/api/stored-logins' && request.method === 'GET') {
         // Names of the logins the tools hold, never their values, and nothing while local sign-ins are off.
-        const { localCredentials } = await accounts.usagePreferences();
+        const localCredentials = await canReadLocal();
         const pairs = await Promise.all(HARNESS_PROVIDERS.map(async (tool) =>
           [tool, localCredentials ? await reader.schedule(async () => await canReadLocal() ? listStoredLogins(tool) : []) : []]));
-        json(response, 200, Object.fromEntries(pairs)); return;
+        json(response, 200, Object.fromEntries(await canReadLocal() ? pairs : pairs.map(([tool]) => [tool, []]))); return;
       }
       if (path === '/api/preferences' && request.method === 'GET') { json(response, 200, await accounts.usagePreferences()); return; }
       if (path === '/api/history' && request.method === 'GET') { json(response, 200, await quotaHistory.load()); return; }
@@ -641,8 +669,9 @@ if (flag('--help') || flag('-h')) {
           if (typeof body?.idempotencyKey !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.idempotencyKey)) throw new Error('Invalid reset request.');
           const profile = (await accounts.profiles()).find((item) => item.id === resetMatch[1] && adapterFor(item.provider)?.reset);
           if (!profile) throw new Error('Account was not found.');
-          try { json(response, 200, { outcome: await adapterFor(profile.provider).reset(profile, { idempotencyKey: body.idempotencyKey }) }); }
-          catch { throw new Error('Codex could not use a reset.'); }
+          await requireLocal(profile);
+          try { json(response, 200, { outcome: await withConsent(() => requireLocal(profile), () => adapterFor(profile.provider).reset(profile, { idempotencyKey: body.idempotencyKey })) }); }
+          catch { await requireLocal(profile); throw new Error('Codex could not use a reset.'); }
           // The windows changed, also when the answer to the reset was lost.
           finally { reader.forget(profile.id); }
           return;

@@ -220,6 +220,20 @@ test('reads personal Cursor usage with the app sign-in and reports credits and o
   assert.equal(signedOut.state, 'unauthorized');
 });
 
+test('stops reading the Cursor sign-in once local sign-ins are off', async () => {
+  const { readCursorLocalProfile } = await import('../dist/cursor-local.js');
+  const { withConsent } = await import('../dist/local-auth.js');
+  const used = [];
+  let on = true;
+  const allowed = async () => { if (!on) throw new Error('Off'); };
+  await withConsent(allowed, () => readCursorLocalProfile({ id: 'cursor_a', label: '', provider: 'cursor-local' }, {
+    readSecret: async () => null,
+    readState: async (key) => { used.push(key); return key === 'cursorAuth/accessToken' ? 'test-api-token' : null; },
+    fetch: async (url) => { used.push(String(url).split('/').at(-1)); on = false; return Response.json({ planUsage: { totalPercentUsed: 10 } }); },
+  }));
+  assert.deepEqual(used, ['cursorAuth/accessToken', 'GetCurrentPeriodUsage']);
+});
+
 test('reports paid Codex credits as a credit count', async () => {
   const { normalizeCodexRead } = await import('../dist/codex.js');
   const account = normalizeCodexRead({ id: 'c', label: '', codexHome: '/x' }, { account: { type: 'chatgpt', planType: 'pro' } }, {
