@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, writeFi
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
+import { isDeepStrictEqual } from 'node:util';
 import { credentialEnvAllowed } from '@subset.dev/usage-core';
 import { cleanLabel } from '@subset.dev/usage-core/measures';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
@@ -220,12 +221,10 @@ export function createAccounts({
       if (!profile) return changeSettings(async (_, keys) => ({ result: await keys.change(id, null) }));
       await changeSettings(async (existing) => {
         if (!existing.some((item) => item.id === id && sourceKey(item) === sourceKey(profile))) throw new Error('Account was not found.');
-        const chain = await readChain(id);
-        const active = chain && (await collectorStatus(profile, chain.command)).state === 'installed';
-        try { await uninstallCollector(id); }
+        let removal;
+        try { removal = await uninstallCollector(id, true); }
         catch { throw new Error('Could not restore the CLI status line for this account. Fix its settings.json, then remove the account again.'); }
-        return { next: existing.filter((item) => item.id !== id),
-          undo: active ? () => installCollector(id, chain.command) : undefined };
+        return { next: existing.filter((item) => item.id !== id), undo: removal.undo };
       });
       await rm(runFile(id), { force: true }).catch(() => {});
       if (profile.claudeConfigDir === defaultClaudeConfigDir) await setDefaultClaudeDismissed(true);
@@ -527,19 +526,25 @@ export function createAccounts({
     return { id, state: 'installed' };
   }
 
-  async function uninstallCollector(id) {
+  async function uninstallCollector(id, captureUndo = false) {
     if (typeof id !== 'string' || !validId.test(id)) throw new Error('Invalid account ID.');
     const chain = await readChain(id);
     if (!chain) return { id, state: 'not-installed' };
     const settings = await readSettings(chain.settingsFile);
+    let undo;
     // Leave settings alone when another tool has since replaced the collector.
     if (object(settings.statusLine)?.command === chain.command) {
       const next = { ...settings };
       if (chain.previous) next.statusLine = chain.previous; else delete next.statusLine;
       await writeSettings(chain.settingsFile, next);
+      if (captureUndo) undo = async () => {
+        if (await readChain(id) || !isDeepStrictEqual(await readSettings(chain.settingsFile), next)) return;
+        await writeChain(id, chain);
+        await writeSettings(chain.settingsFile, settings).catch(async (error) => { await rm(chainFile(id), { force: true }); throw error; });
+      };
     }
     await rm(chainFile(id), { force: true });
-    return { id, state: 'not-installed' };
+    return { id, state: 'not-installed', ...(undo && { undo }) };
   }
 
   /**

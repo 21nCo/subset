@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import fs from 'node:fs/promises';
 import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readSnapshotProfile } from '@subset.dev/usage-core/snapshots';
@@ -626,6 +628,41 @@ test('keeps an account whose collector cannot be removed', async (t) => {
   await assert.rejects(accounts.removeProfile(added.id), /Could not restore the CLI status line/);
   assert.ok((await accounts.list()).some((profile) => profile.id === added.id));
 });
+
+for (const newer of [false, true]) {
+  test(newer ? 'failed removal leaves an intervening status line alone' : 'failed removal restores the exact collector and chain', async (t) => {
+    const { accounts, options, root } = await fixture(t);
+    const configDir = join(root, 'claude');
+    await mkdir(configDir);
+    const settingsFile = join(configDir, 'settings.json');
+    const previous = { command: 'previous-tool', type: 'command', padding: 2 };
+    await writeFile(settingsFile, JSON.stringify({ statusLine: previous }));
+    const added = await accounts.addProvider({ provider: 'claude-code', label: 'Work', claudeConfigDir: configDir });
+    const command = `collect --account ${added.id}`;
+    await accounts.installCollector(added.id, command);
+    const installed = { statusLine: { ...previous, command, padding: 4 } };
+    await writeFile(settingsFile, JSON.stringify(installed));
+    const chainFile = join(options.snapshotRoot, `${added.id}.statusline.json`);
+    const chain = JSON.parse(await readFile(chainFile, 'utf8'));
+    chain.installedAt = '2026-12-01T00:00:00.000Z';
+    await writeFile(chainFile, JSON.stringify(chain));
+    const updated = { statusLine: { ...previous, command: 'another-tool' } };
+    const originalRename = fs.rename;
+    const save = t.mock.method(fs, 'rename', async (source, target) => {
+      if (target !== options.profilesFile) return originalRename(source, target);
+      assert.deepEqual(JSON.parse(await readFile(settingsFile, 'utf8')).statusLine, previous);
+      if (newer) await writeFile(settingsFile, JSON.stringify(updated));
+      throw new Error('profile save failed');
+    });
+    syncBuiltinESMExports();
+    try { await assert.rejects(accounts.removeProfile(added.id), /profile save failed/); }
+    finally { save.mock.restore(); syncBuiltinESMExports(); }
+    assert.deepEqual(JSON.parse(await readFile(settingsFile, 'utf8')), newer ? updated : installed);
+    if (newer) await assert.rejects(readFile(chainFile), { code: 'ENOENT' });
+    else assert.deepEqual(JSON.parse(await readFile(chainFile, 'utf8')), chain);
+    assert.ok((await accounts.list()).some(({ id }) => id === added.id));
+  });
+}
 
 test('a capped Antigravity snapshot stays partial through capture and read', async (t) => {
   const { accounts } = await fixture(t);
