@@ -2,7 +2,7 @@ import { HARNESS_PROVIDERS, type UsageAccount, type UsageProvider, type UsageWin
 import { catalog, type ProviderInfo } from '../providers/catalog.js';
 import { sumSpend, type Base, type Measure as Reading, type MissingMeasure, type MissingReason } from '../measures.js';
 import type { ConnectedProfile } from './client.js';
-import { agoText, compactDuration, paceText, windowPace } from '../present.js';
+import { agoText, compactDuration, paceText, usedTone, windowPace } from '../present.js';
 export type Category = ProviderInfo['category'];
 export type Measure = 'quota' | 'credit' | 'spend' | 'cap' | 'plan';
 export type Method = 'env' | 'signin';
@@ -169,7 +169,11 @@ export const nextTry = (account: Account, now = clock.now) => account.nextReadAt
 export const nameOf = (account: Account) => account.name || account.who || provider(account.provider).name;
 /** A percentage as the setting shows it: used, or left. */
 export const shown = (used: number, percent: 'used' | 'left') => percent === 'used' ? Math.min(100, Math.max(0, used)) : Math.max(0, 100 - used);
-export const tone = (used: number): Tone => used >= 85 ? 'bad' : used >= 60 ? 'warn' : 'good';
+export const tone = usedTone;
+export const percentText = (value: number): string => {
+  const whole = Math.round(value);
+  return value < 100 && whole === 100 ? '>99%' : value > 0 && whole === 0 ? '<1%' : `${whole}%`;
+};
 export const usd = (value: number, round = false) => value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: round ? 0 : 2, maximumFractionDigits: round ? 0 : 2 });
 export const amount = (value: number, unit: Unit) => unit === 'USD' ? usd(value) : `${value.toLocaleString('en-US')} ${unit}`;
 /** A balance below zero is money owed. */
@@ -235,7 +239,7 @@ export const sourceText = (account: Account) => account.credentials ? `Key in ${
 /** Share of a budget used, only when the provider gives both numbers. */
 export const share = (cap: Cap): number | null => cap.limit === undefined || cap.used === undefined ? null : cap.limit === 0 ? 100 : cap.used / cap.limit * 100;
 export const budgetLimit = (value: number) => usd(value, Number.isInteger(value));
-export const capValue = (cap: Cap, percent: 'used' | 'left' = 'used'): string => { const used = share(cap); if (cap.left !== undefined && cap.left <= 0) return 'Used up'; if (used !== null) return `${Math.round(shown(used, percent))}%`; return cap.left !== undefined ? `${usd(cap.left)} left` : cap.limit !== undefined ? budgetLimit(cap.limit) : cap.used !== undefined ? `${usd(cap.used)} used` : 'Unknown'; };
+export const capValue = (cap: Cap, percent: 'used' | 'left' = 'used'): string => { const used = share(cap); if (cap.left !== undefined && cap.left <= 0) return 'Used up'; if (used !== null) return `${percentText(shown(used, percent))}`; return cap.left !== undefined ? `${usd(cap.left)} left` : cap.limit !== undefined ? budgetLimit(cap.limit) : cap.used !== undefined ? `${usd(cap.used)} used` : 'Unknown'; };
 export function capSub(cap: Cap): string {
   const details: string[] = [];
   if (cap.used !== undefined && cap.limit !== undefined) {
@@ -287,7 +291,7 @@ export function eventsFor(accounts: Account[], horizon = 30): UsageEvent[] {
       else if (credit.expiresInD !== undefined && credit.amount > 0) events.push({ key: `${account.id}:${credit.id ?? credit.label}:expiry`, account, credit, kind: 'expiry', days: credit.expiresInD, text: creditEnd(credit), detail: `${balance(credit)} ${credit.label.toLowerCase()}`, tone: endTone(credit.expiresInD), estimate: false });
     }
     const days = lasts(account); if (days !== null) events.push({ key: `${account.id}:credit`, account, kind: 'credit', days, text: about(days), detail: `Estimate: ${usd(dollars(account)!)} at ${usd(daily(account)!)} a day`, tone: endTone(days), estimate: true });
-    for (const window of account.quota ?? []) if (window.used >= 85) events.push({ key: `${account.id}:${window.label}`, account, kind: 'quota', days: (window.resetsInH ?? 0) / 24, text: `${window.label} quota`, detail: `${window.used}% used`, tone: tone(window.used), estimate: false });
+    for (const window of account.quota ?? []) if (window.used >= 85) events.push({ key: `${account.id}:${window.label}`, account, kind: 'quota', days: (window.resetsInH ?? 0) / 24, text: `${window.label} quota`, detail: `${percentText(window.used)} used`, tone: tone(window.used), estimate: false });
   }
   return events.filter((event) => event.days <= horizon).sort((a, b) => Number(b.kind === 'owed') - Number(a.kind === 'owed') || a.days - b.days);
 }
@@ -359,7 +363,7 @@ export function pack<T>(items: T[], cols: number, span: (item: T) => number): T[
 export interface Headline { label: string; value: string; note?: string; tone?: Tone; none?: boolean; }
 /** A provider's headline figures across its accounts: what is most useful to know before reading them one by one. Every provider has at least three; one it cannot give says so. */
 export function headlines(group: Group, percent: 'used' | 'left' = 'used'): Headline[] {
-  const say = (used: number) => `${Math.round(shown(used, percent))}% ${percent}`;
+  const say = (used: number) => `${percentText(shown(used, percent))} ${percent}`;
   const { provider: item, accounts } = group; const live = accounts.filter((account) => !account.hidden && !account.sameAsId && !outdated(account)); const out: Headline[] = []; const one = accounts.length === 1; const lower = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase());
   const of = (count: number) => count < accounts.length ? `${count} of ${accounts.length} accounts` : `${count} accounts`; const coding = item.category === 'coding' || !item.supports.includes('credit') && !item.supports.includes('spend');
   const full = live.filter((account) => account.quota?.length).map((account) => ({ account, window: account.quota!.reduce((a, b) => b.used > a.used ? b : a) })).sort((a, b) => a.window.used - b.window.used);
@@ -394,8 +398,8 @@ export interface Limit { key: string; account: Account; kind: 'cap' | 'quota'; l
 /** Every budget and quota with a known share, fullest first. A quota's `amount` follows the used or left setting. */
 export function limits(accounts: Account[], percent: 'used' | 'left' = 'used'): Limit[] {
   return accounts.filter((account) => !account.hidden && !account.sameAsId && !outdated(account)).flatMap((account): Limit[] => [
-    ...(account.caps ?? []).flatMap((cap): Limit[] => { const used = cap.left !== undefined && cap.left <= 0 ? 100 : share(cap); return used === null ? [] : [{ key: `${account.id}:budget:${cap.id ?? cap.label}`, account, kind: 'cap', label: cap.label, used: Math.round(used), shown: Math.round(shown(used, percent)), amount: cap.used === undefined ? capValue(cap, percent) : percent === 'used' ? usd(cap.used) : `${Math.round(shown(used, percent))}%`, of: cap.limit !== undefined ? percent === 'used' ? `of ${budgetLimit(cap.limit)}` : `left of ${budgetLimit(cap.limit)}` : '', note: capText(cap) }]; }),
-    ...(account.quota ?? []).map((window): Limit => ({ key: `${account.id}:${window.label}`, account, kind: 'quota', label: `${window.label} quota`, used: window.used, shown: shown(window.used, percent), amount: `${shown(window.used, percent)}%`, of: percent, note: window.resetsInH === null ? 'Reset time not reported' : `Resets in ${inTime(window.resetsInH / 24)}` })),
+    ...(account.caps ?? []).flatMap((cap): Limit[] => { const used = cap.left !== undefined && cap.left <= 0 ? 100 : share(cap); return used === null ? [] : [{ key: `${account.id}:budget:${cap.id ?? cap.label}`, account, kind: 'cap', label: cap.label, used, shown: shown(used, percent), amount: cap.used === undefined ? capValue(cap, percent) : percent === 'used' ? usd(cap.used) : `${percentText(shown(used, percent))}`, of: cap.limit !== undefined ? percent === 'used' ? `of ${budgetLimit(cap.limit)}` : `left of ${budgetLimit(cap.limit)}` : '', note: capText(cap) }]; }),
+    ...(account.quota ?? []).map((window): Limit => ({ key: `${account.id}:${window.label}`, account, kind: 'quota', label: `${window.label} quota`, used: window.used, shown: shown(window.used, percent), amount: `${percentText(shown(window.used, percent))}`, of: percent, note: window.resetsInH === null ? 'Reset time not reported' : `Resets in ${inTime(window.resetsInH / 24)}` })),
   ]).sort((a, b) => b.used - a.used);
 }
 /** Why an account's spend is outside the total, or null when it is counted or the provider has none to give. */

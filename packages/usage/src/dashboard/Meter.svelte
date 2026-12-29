@@ -7,7 +7,7 @@
   const fill = $derived(Math.min(100, shown(value, percent))); const on = $derived(fill <= 0 ? 0 : Math.max(1, Math.round(fill / 100 * count)));
 </script>
 
-<span class={`meter ${style} ${place ? `at-${place}` : ''} t-${tone(value)}`} class:track style={`--n:${count};--h:${height}px;--fill:${fill}%`} role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(fill)} aria-label={`${label}, ${Math.round(fill)}% ${percent}`}>
+<span class={`meter ${style} ${place ? `at-${place}` : ''} t-${tone(value)}`} class:track style={`--n:${count};--h:${height}px;--fill:${fill}%`} role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow={fill} aria-label={`${label}, ${Math.round(fill)}% ${percent}`}>
   {#each { length: count } as _, index}<i class:on={index < on}></i>{:else}<b></b>{/each}
 </span>
 

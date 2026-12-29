@@ -12,7 +12,7 @@ test('names an account by its label, else its email, and shows the email once', 
 });
 test('keeps every quota apart, with hours to its reset', () => {
   const [item] = read([account('a', 'antigravity', { windows: [window('gemini-5h', 'gemini-5h', 20, 300, 2), window('3p-5h', '3p-5h', 40.4, 300, null), window('gemini-weekly', 'gemini-weekly', null, 10080, 5)] })]).accounts;
-  assert.deepEqual(item.quota.map(({ label, used, resetsInH }) => [label, used, resetsInH]), [['Gemini 5-hour', 20, 2], ['Third-party 5-hour', 40, null]]);
+  assert.deepEqual(item.quota.map(({ label, used, resetsInH }) => [label, used, resetsInH]), [['Gemini 5-hour', 20, 2], ['Third-party 5-hour', 40.4, null]]);
 });
 test('says when values are old and a quota has started again', () => {
   const [item] = read([account('a', 'antigravity', { source: 'Antigravity CLI status-line snapshot', observedAt: at(-50), windows: [window('gemini-5h', 'gemini-5h', 90, 300, -40)] })]).accounts;

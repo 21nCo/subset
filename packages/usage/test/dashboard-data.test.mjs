@@ -328,3 +328,15 @@ test('reported zero budgets stay in the limits and keep the reported spend', () 
     assert.equal(m.limits([account])[0].of, 'of $0');
   }
 });
+
+test('quota values retain fractional room and use actual thresholds', () => {
+  for (const used of [0.4, 84.6, 99.6, 100]) {
+    const window = { ...raw('current').windows[0], usedPercent: used, remainingPercent: 100 - used };
+    const account = change('current', { windows: [window] });
+    assert.equal(account.quota[0].used, used);
+    assert.equal(m.eventsFor([account]).some((event) => event.kind === 'quota'), used >= 85);
+  }
+  assert.equal(m.percentText(99.6), '>99%');
+  assert.equal(m.percentText(0.4), '<1%');
+  assert.equal(m.percentText(100), '100%');
+});

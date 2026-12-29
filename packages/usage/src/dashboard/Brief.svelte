@@ -1,14 +1,14 @@
 <!-- An account's one main figure for Home, with its state when it isn't fine. The provider page has everything else. -->
 <script lang="ts">
   import Meter from './Meter.svelte'; import Status from './Status.svelte'; import Trace from './Trace.svelte'; import { starts } from './graphs.js';
-  import { about, aged, amount, balance, capValue, creditEnd, endTone, gap, inTime, lasts, mainCap, mainCredit, MEASURES, provider, share, tone, unread, usd, type GraphDay, type Account, type Measure, type Tone, type Unit } from './model.js';
+  import { about, aged, amount, balance, capValue, creditEnd, endTone, gap, inTime, lasts, mainCap, mainCredit, MEASURES, provider, share, tone, unread, usd, type GraphDay, type Account, type Measure, type Tone, type Unit, percentText } from './model.js';
   let { account, percent = 'used', trends = true }: { account: Account; percent?: 'used' | 'left'; trends?: boolean } = $props();
   interface Main { value: string; label: string; tone?: Tone; note?: string; noteTone?: Tone; dim?: boolean; /** What is drawn under the figure: a share used, a balance over eight days, or spend a day. */ meter?: number; past?: Array<number | null>; unit?: Unit; days?: GraphDay[]; bars?: boolean; }
   /** What presses most, else the figure this kind of provider is about: a quota for coding passes, a balance, or spend. */
   const main = $derived.by((): Main | null => {
     if (unread(account)) return null;
     const window = account.quota?.length ? account.quota.reduce((a, b) => b.used > a.used ? b : a) : null; const credit = mainCredit(account); const cap = mainCap(account); const full = cap ? cap.left !== undefined && cap.left <= 0 ? 100 : share(cap) ?? 0 : 0;
-    const quota = (): Main => ({ meter: window!.used, value: `${percent === 'used' ? window!.used : 100 - window!.used}%`, label: `${window!.label} ${percent}`, tone: window!.used >= 85 ? tone(window!.used) : undefined, note: window!.resetsInH === null ? undefined : `Resets in ${inTime(window!.resetsInH / 24)}` });
+    const quota = (): Main => ({ meter: window!.used, value: `${percentText(percent === 'used' ? window!.used : 100 - window!.used)}`, label: `${window!.label} ${percent}`, tone: window!.used >= 85 ? tone(window!.used) : undefined, note: window!.resetsInH === null ? undefined : `Resets in ${inTime(window!.resetsInH / 24)}` });
     if (credit && credit.amount < 0) return { value: balance(credit), label: credit.label, tone: 'bad', past: credit.past, days: credit.days, unit: credit.unit };
     if (window && window.used >= 85) return quota();
     if (cap && full >= 85) return { meter: full, value: capValue(cap, percent), label: `${cap.label}${full < 100 ? ` ${percent}` : ''}`, tone: 'bad', note: cap.resets ? `Resets ${cap.resets}` : undefined };

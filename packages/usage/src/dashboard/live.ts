@@ -46,7 +46,7 @@ function quotas(account: UsageAccount, history: UsageHistory | undefined, now: n
     while (seen.has(label)) label = `${base} ${++count}`;
     seen.add(label);
     const reset = window.resetsAt ? (Date.parse(window.resetsAt) - now) / 3_600_000 : NaN;
-    return [{ ...(group ? { group: group.label } : {}), label, used: Math.round(used), resetsInH: reset > 0 ? reset : null, hours: window.durationMinutes ? window.durationMinutes / 60 : undefined, past: history?.series[account.id]?.[historyWindowKey(window)]?.filter(([time]) => time <= now) }];
+    return [{ ...(group ? { group: group.label } : {}), label, used, resetsInH: reset > 0 ? reset : null, hours: window.durationMinutes ? window.durationMinutes / 60 : undefined, past: history?.series[account.id]?.[historyWindowKey(window)]?.filter(([time]) => time <= now) }];
   });
 }
 
