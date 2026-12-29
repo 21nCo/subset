@@ -308,3 +308,13 @@ test('hidden duplicates show the original account name and never affect the visi
   assert.deepEqual(dashboard.visible.map((account) => account.id), ['router']);
   assert.equal(m.totals(dashboard.visible).spend, 88.1);
 });
+
+test('a filtered view counts one eligible copy when the original is outside the filter', () => {
+  const copy = find('copy');
+  const extra = { ...copy, id: 'extra', usage: { ...copy.usage, id: 'extra' } };
+  const filtered = m.representatives([copy, extra]);
+  assert.equal(m.totals(filtered).spend, 88.1);
+  assert.equal(m.eventsFor(filtered).filter((event) => event.kind === 'credit').length, 1);
+  assert.equal(copy.sameAsId, 'router');
+  assert.equal(m.totals(m.representatives([copy, find('router')])).spend, 88.1);
+});

@@ -310,6 +310,19 @@ export const bySeverity = (a: Account, b: Account) => ORDER.indexOf(a.state) - O
 export const hiddenText = (count: number) => count ? `${count} hidden account${count === 1 ? '' : 's'} not counted` : '';
 export const omittedText = (count: number) => count ? `${count} account${count === 1 ? ' is' : 's are'} not shown` : '';
 export const measuresLeftText = (account: Account) => account.measuresLeftOut ? `${account.measuresLeftOut} measure${account.measuresLeftOut === 1 ? '' : 's'} left out` : '';
+// Live accounts already resolve duplicate identities. A filter can remove that representative.
+export function representatives(accounts: Account[]): Account[] {
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  for (const account of accounts) {
+    const id = account.sameAsId;
+    if (!id) continue;
+    const first = byId.get(id);
+    if (!first || (first.id !== id && outdated(first) && !outdated(account))) byId.set(id, account);
+  }
+  return accounts.map((account) => account.sameAsId && byId.get(account.sameAsId) === account
+    ? { ...account, sameAsId: undefined, usage: { ...account.usage, sameAs: undefined } }
+    : account);
+}
 export interface Totals { leftOut: ReturnType<typeof sumSpend>['leftOut']; spend: number; readers: number; left: string; categories: Array<{ id: Category; name: string; spend: number; accounts: number }>; caps: Array<{ account: Account; cap: Cap; used: number | null }>; attention: Account[]; }
 /** Dollar spend of accounts that give a period, each in its own period. The same account twice counts once. */
 export function totals(accounts: Account[]): Totals {
