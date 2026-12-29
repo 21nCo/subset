@@ -48,15 +48,26 @@ export async function scenario(browser, { set, viewport = sizes[0], mode = 'ligh
     const page = await context.newPage();
     page.setDefaultTimeout(3500);
     page.setDefaultNavigationTimeout(6500);
+    // WebKit refuses a read that the old page starts once its reload has begun, and raises an error for it. The read is never sent.
+    let reloading = false;
+    const sent = new Set();
+    const reload = page.reload.bind(page);
+    page.reload = (...options) => { reloading = true; sent.clear(); return reload(...options); };
+    page.on('request', (request) => sent.add(request.url()));
+    page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) reloading = false; });
+    const neverSent = ({ name, message }) => {
+      // Playwright splits "Fetch API cannot load http://… due to access control checks." after the first colon.
+      const url = `http:/${/^(\/\S+) due to access control checks\.$/.exec(message)?.[1]}`;
+      return reloading && name === 'Fetch API cannot load http' && url.startsWith(`${server.origin}/api/`) && !sent.has(url);
+    };
     page.on('pageerror', (error) => {
+      if (neverSent(error)) return;
       // A notice, not a fault: the browser reports the size it had no time for in the next frame. WebKit raises it as an error.
       if (error.message !== 'ResizeObserver loop completed with undelivered notifications.') errors.push(error.message);
     });
     page.on('console', (message) => {
       if (message.type() !== 'error') return;
       if (allowedFailure(message.location().url) || (allowStatusFailure && /Failed to load resource.*\b503\b/i.test(message.text()))) return;
-      // WebKit reports a read that a reload cut off as an error of its own.
-      if (/^\/?\/?127\.0\.0\.1:\d+\/api\/\S+ due to access control checks\.$/.test(message.text().trim())) return;
       errors.push(message.text());
     });
     await page.clock.setFixedTime(new Date(now));
