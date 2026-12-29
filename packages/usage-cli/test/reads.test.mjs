@@ -119,3 +119,22 @@ test('a Codex logout clears the last account and permits another read immediatel
   assert.equal(result.nextReadAt, null);
   assert.equal((await read(good(50), 30_000)).used, 50);
 });
+
+test('a read queued while local sign-ins were on checks permission again before starting', async () => {
+  const { createReader } = await import('../src/reads.mjs');
+  let enabled = true;
+  let readsWithSignIn = 0;
+  const reader = createReader({ lookup: () => ({ kind: 'present', minIntervalMs: 1, cacheKey: () => null,
+    async read(_profile, context) {
+      if (context.localCredentials) readsWithSignIn++;
+      return good(1);
+    } }) });
+  const hold = Promise.withResolvers();
+  const active = Array.from({ length: 4 }, () => reader.schedule(() => hold.promise));
+  const queued = reader.read({ id: 'a', label: '', provider: 'pi' },
+    { localCredentials: true, canReadLocal: async () => enabled });
+  enabled = false;
+  hold.resolve();
+  await Promise.all([...active, queued]);
+  assert.equal(readsWithSignIn, 0);
+});

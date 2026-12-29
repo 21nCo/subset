@@ -146,7 +146,8 @@ export function createReader({ now = Date.now, env = process.env, fetch, lookup 
           return buildAccount(adapter, profile, result, now(), previous);
         });
       }
-      const ctx = { ...context, now, throttled: cached, forgetLive: () => forget(id) };
+      const localCredentials = context.localCredentials && (!context.canReadLocal || await context.canReadLocal());
+      const ctx = { ...context, localCredentials, now, throttled: cached, forgetLive: () => forget(id) };
       const own = adapter.cacheKey(profile, ctx);
       if (own === null) {
         const pending = adapter.read(profile, ctx).catch(() => unavailable(profile, 'bad_answer'));

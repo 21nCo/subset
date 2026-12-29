@@ -50,6 +50,7 @@ const accounts = createAccounts({ profilesFile, readClaudeAuth: claudeAuth, ...(
   snapshotRoot: resolve(dataDirectory, 'usage-snapshots'),
 } : {}) });
 
+const canReadLocal = async () => (await accounts.usagePreferences()).localCredentials;
 const dataRoot = dataDirectory ?? resolve(homedir(), '.local/share/subset');
 const logFailure = (what, error) => process.stderr.write(`subset-usage: ${what} failed (${error?.code ?? error?.cause?.code ?? error?.cause?.name ?? error?.name ?? 'unknown'})\n`);
 
@@ -225,10 +226,10 @@ async function status({ persist = true, identitySession, spendDays } = {}) {
   // Cached live results are keyed by the stored login's identity hash (account, workspace, and
   // token), so replacing or signing out a login never shows the previous login's usage.
   const logins = new Map(await Promise.all(configured.filter(isStoredLogin).map(async (profile) =>
-    [profile.id, localCredentials ? await reader.schedule(() => storedLoginAccount(profile, entries)).catch(() => null) : null])));
+    [profile.id, localCredentials ? await reader.schedule(async () => await canReadLocal() ? storedLoginAccount(profile, entries) : null).catch(() => null) : null])));
 
   const context = {
-    localCredentials, entries, login: (id) => logins.get(id) ?? null,
+    localCredentials, canReadLocal, entries, login: (id) => logins.get(id) ?? null,
     claudeAuth: claudeAuthEntry, bindClaudeIdentity: boundToIdentity,
   };
   const readInTime = ({ hidden, pinned, ...profile }) => reader.read(profile, context);
@@ -595,7 +596,7 @@ if (flag('--help') || flag('-h')) {
         // Names of the logins the tools hold, never their values, and nothing while local sign-ins are off.
         const { localCredentials } = await accounts.usagePreferences();
         const pairs = await Promise.all(HARNESS_PROVIDERS.map(async (tool) =>
-          [tool, localCredentials ? await reader.schedule(() => listStoredLogins(tool)) : []]));
+          [tool, localCredentials ? await reader.schedule(async () => await canReadLocal() ? listStoredLogins(tool) : []) : []]));
         json(response, 200, Object.fromEntries(pairs)); return;
       }
       if (path === '/api/preferences' && request.method === 'GET') { json(response, 200, await accounts.usagePreferences()); return; }
