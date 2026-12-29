@@ -57,7 +57,7 @@ export function createThrottle({ now = Date.now } = {}) {
       // A suppressed second call reports the same error without extending the original pause.
       for (const slot of result.rejectedSlots ?? []) if (!pauses.has(slot)) pauses.set(slot, time + 10 * minute);
       const normal = (missedDeadline ? time : at) + interval;
-      const until = failed ? time + wait : account.observedAt ? normal : time;
+      const until = failed ? time + wait : account.observedAt ? normal : time + (options.unobservedMs ?? 0);
       if (inFlight.get(key) === shared) cache.set(key, { account, until, pauses });
       return account;
     };

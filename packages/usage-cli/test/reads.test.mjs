@@ -87,3 +87,20 @@ test('fallback quota does not move the timestamp on the primary account’s spen
   assert.equal(result.measures[0].asOf, owner.observedAt);
   assert.equal(result.measures[0].amount, owner.spend.used);
 });
+
+test('a missing Claude sign-in is reused for a minute before prompting for access again', async () => {
+  let now = 0;
+  let calls = 0;
+  const throttle = createThrottle({ now: () => now });
+  const read = () => throttle('claude', 300_000, async () => {
+    calls++;
+    return { observedAt: null, state: 'unavailable', errors: [] };
+  }, { unobservedMs: 60_000 });
+  assert.equal((await read()).observedAt, null);
+  now = 59_999;
+  await read();
+  assert.equal(calls, 1);
+  now++;
+  await read();
+  assert.equal(calls, 2);
+});

@@ -106,7 +106,7 @@ export interface PresentContext {
   claudeAuth(configDir: string): { value: Promise<ClaudeAuthStatus | null>; at: number };
   bindClaudeIdentity(account: ClaudeProfile, snapshot: UsageAccount, auth: ClaudeAuthStatus | null, at: number): Promise<UsageAccount>;
   throttled<T>(key: string, minIntervalMs: number, read: () => Promise<T>, options?: {
-    deadlineMs: number; late: () => T; shortRefusal: boolean;
+    deadlineMs: number; late: () => T; shortRefusal: boolean; unobservedMs: number;
   }): Promise<T>;
   forgetLive(): void;
   now(): number;
