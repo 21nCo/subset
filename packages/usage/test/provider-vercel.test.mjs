@@ -242,3 +242,14 @@ test('hosting passes 429 waits, reset seconds, 503 Retry-After and other server 
     assert.equal(account.failures[0].retryAfterMs, wait);
   }
 });
+
+test('a credit day reduces the total and is absent from the nonnegative daily series', async () => {
+  const account = await read(rows(row, { ...row, ChargePeriodStart: '2026-12-03T08:00:00Z', BilledCost: '-0.02' }));
+  assert.equal(account.measures[0].amount, 0.08);
+  assert.match(account.measures[0].note, /through 2026-12-03/);
+  assert.equal(account.spendDays.length, 1);
+  assert.equal(account.spendDays[0].amount, Number(row.BilledCost));
+  const netCredit = await read(rows({ ...row, BilledCost: '-2' }));
+  assert.deepEqual(netCredit.measures, []);
+  assert.ok(netCredit.missing.some(({ note }) => note === 'billing period has a net credit'));
+});
