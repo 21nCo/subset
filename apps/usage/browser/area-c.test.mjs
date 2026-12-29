@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { at, launchBrowser, open, scenario } from './browser.mjs';
+import { at, button, launchBrowser, open, scenario } from './browser.mjs';
+
+import { detail, rename } from './stories.mjs';
 
 let browser;
 before(async () => { browser = await launchBrowser(); });
@@ -31,5 +33,30 @@ test('phone Home adds the available dollar balances for a provider', { timeout: 
   await scenario(browser, { viewport: { width: 390, height: 844 } }, async ({ page, server }) => {
     await open(page, server);
     await page.getByRole('button', { name: /DigitalOcean.*\$167\.00 left/ }).waitFor();
+  });
+});
+
+test('a merged Pi profile remains manageable without a separate usage status', { timeout: 15000 }, async () => {
+  await scenario(browser, {}, async ({ page, server }) => {
+    const { profiles } = server.snapshot();
+    const profile = { id: 'pi-copy', label: 'Pi connection', provider: 'pi', managed: true, current: false, login: 'chatgpt' };
+    profiles.profiles.push(profile);
+    await page.route('**/api/profiles', (route) => route.fulfill({ json: profiles }));
+    await page.route('**/api/profiles/pi-copy', async (route) => {
+      if (route.request().method() === 'PATCH') Object.assign(profile, route.request().postDataJSON());
+      else if (route.request().method() === 'DELETE') profiles.profiles.pop();
+      await route.fulfill({ json: profile });
+    });
+    await open(page, server);
+    const panel = await detail(page, 'ChatGPT Pi connection');
+    await panel.getByText('No reading', { exact: true }).first().waitFor();
+    await rename(panel);
+    await panel.getByRole('textbox', { name: 'Account name' }).fill('Pi renamed');
+    await button(panel, 'Save').click();
+    await panel.getByRole('button', { name: 'Rename Pi renamed' }).waitFor();
+    await button(panel, 'Remove…').click();
+    await button(panel, 'Remove account').click();
+    await panel.waitFor({ state: 'hidden' });
+    assert.equal(profiles.profiles.some(({ id }) => id === 'pi-copy'), false);
   });
 });

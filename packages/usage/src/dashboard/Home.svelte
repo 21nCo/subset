@@ -53,7 +53,7 @@
   const shown = $derived(store.order === 'default' ? groupByProvider(scope) : grouped(scope)); const shownKinds = $derived(CATEGORIES.map((item) => ({ ...item, groups: shown.filter((entry) => entry.provider.category === item.id), spend: sum.categories.find((entry) => entry.id === item.id)!.spend })).filter((item) => item.groups.length)); const synced = $derived(store.syncedAt);
   /** Goes to an account's card and lights it up for a moment. The agent view has no such page, so it opens the account. */
   const jump = async (account: Account) => { if (agent) return store.open(account.id); const at = provider(account.provider).category; if (place !== at || open || (only && !passes(account))) to(at); await tick(); store.flash = account.id; document.getElementById(`account-${account.id}`)?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion.current ? 'auto' : 'smooth' }); setTimeout(() => { if (store.flash === account.id) store.flash = null; }, 1600); };
-  const dialogAccount = (id: string | null) => (place === 'accounts' && !agent ? store.accounts : store.visible).find((account) => account.id === id);
+  const dialogAccount = (id: string | null) => place === 'accounts' && !agent ? store.find(id) : store.visible.find((account) => account.id === id);
   const detail = $derived(dialogAccount(store.detailId));
   const resets = $derived(dialogAccount(store.resetsId));
   const trend = $derived(dialogAccount(store.trendId));

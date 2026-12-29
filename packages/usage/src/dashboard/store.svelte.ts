@@ -3,7 +3,7 @@ import { emptyUsageHistory } from '../history.js';
 import { emptyMeasureHistory } from '../measure-history.js';
 import { cleanLabel } from '../measures.js';
 import { DashboardError, type UsageClient, type Connection, type ConnectedProfile, type Preferences, type Snapshot, type StoredLogins, type Variables } from './client.js';
-import { liveAccounts } from './live.js';
+import { liveAccount, liveAccounts } from './live.js';
 import { CATEGORIES, clock, nameOf, provider, without, type Account, type Category, type Group } from './model.js';
 import { oldPins, read, recall, refreshMinutes, remember, write } from './look.js';
 import type { BarStyle, CardLook } from './bars.js';
@@ -28,6 +28,15 @@ export class UsageStore {
     this.snapshot.measures ?? emptyMeasureHistory(), this.profiles, this.snapshot.leftOut));
   history = $derived(this.snapshot?.history);
   accounts = $derived(this.mapped?.accounts ?? []);
+  managedAccounts = $derived.by(() => {
+    const observed = new Set(this.accounts.map((account) => account.id));
+    return [...this.accounts, ...this.profiles.filter((profile) => !observed.has(profile.id)).map((profile) => ({
+      ...liveAccount({ id: profile.id, label: profile.label, provider: profile.provider,
+        source: provider(profile.provider).name, state: 'unavailable', plan: null, observedAt: null,
+        windows: [], resetCredits: null, errors: [], hidden: profile.hidden, pinned: profile.pinned }, undefined, this.now, undefined, profile),
+      state: 'no-reading' as const,
+    }))];
+  });
   visible = $derived(this.mapped?.visible ?? []);
   hiddenOnes = $derived(this.mapped?.hiddenOnes ?? 0);
   hidden = $derived(this.mapped?.hidden ?? 0);
@@ -118,7 +127,7 @@ export class UsageStore {
   /** The account a jump has just arrived at; it lights up for a moment. */
   flash = $state<string | null>(null);
   resets(id: string, label = '') { this.resetsFor = label; this.resetsId = id; }
-  find(id: string | null) { return id === null ? null : this.accounts.find((account) => account.id === id) ?? null; }
+  find(id: string | null) { return id === null ? null : this.managedAccounts.find((account) => account.id === id) ?? null; }
   open(id: string) { this.detailId = id; }
   add(id: string | null = null, kind: Category | null = null) { if (this.readonly) return; this.addProvider = id; this.addKind = kind; this.page = 'add'; }
   private toastTimer?: ReturnType<typeof setTimeout>;
@@ -284,6 +293,7 @@ export class UsageStore {
     return this.run(async () => {
       const account = this.find(id);
       await this.client.local!.remove(id);
+      this.profiles = this.profiles.filter((profile) => profile.id !== id);
       this.detailId = null;
       if (this.snapshot) {
         const { status } = this.snapshot;

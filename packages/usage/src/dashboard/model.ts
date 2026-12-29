@@ -6,7 +6,7 @@ import { agoText, compactDuration, paceText, usedTone, windowPace } from '../pre
 export type Category = ProviderInfo['category'];
 export type Measure = 'quota' | 'credit' | 'spend' | 'cap' | 'plan';
 export type Method = 'env' | 'signin';
-export type AccountState = 'loading' | 'ok' | 'partly' | 'older' | 'waiting' | 'blocked' | 'key-missing' | 'key-refused' | 'not-allowed' | 'id-not-found' | 'other-plan' | 'down' | 'newer' | 'signed-out';
+export type AccountState = 'loading' | 'ok' | 'partly' | 'older' | 'waiting' | 'blocked' | 'key-missing' | 'key-refused' | 'not-allowed' | 'id-not-found' | 'other-plan' | 'down' | 'newer' | 'signed-out' | 'no-reading';
 export type Gap = MissingReason;
 export type Tone = 'good' | 'warn' | 'bad' | 'muted';
 
@@ -227,7 +227,7 @@ export const bankedText = (account: Account) => account.banked ? `${account.bank
 export const endTone = (days: number): Tone => days <= 3 ? 'bad' : days <= 10 ? 'warn' : 'good';
 export const dateIn = (days: number) => new Date(clock.now + days * DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 export const STATE: Record<AccountState, { label: string; tone: Tone }> = {
-  loading: { label: 'Reading', tone: 'muted' }, ok: { label: 'Up to date', tone: 'good' }, partly: { label: 'Partly read', tone: 'warn' }, older: { label: 'Older values', tone: 'warn' }, waiting: { label: 'Waiting', tone: 'warn' },
+  loading: { label: 'Reading', tone: 'muted' }, 'no-reading': { label: 'No reading', tone: 'muted' }, ok: { label: 'Up to date', tone: 'good' }, partly: { label: 'Partly read', tone: 'warn' }, older: { label: 'Older values', tone: 'warn' }, waiting: { label: 'Waiting', tone: 'warn' },
   blocked: { label: 'Blocked', tone: 'bad' }, 'key-missing': { label: 'Key missing', tone: 'bad' }, 'key-refused': { label: 'Key refused', tone: 'bad' }, 'id-not-found': { label: 'ID not found', tone: 'bad' }, 'not-allowed': { label: 'Key not allowed', tone: 'bad' }, 'other-plan': { label: 'Needs another plan', tone: 'muted' },
   down: { label: 'No answer', tone: 'warn' }, newer: { label: 'Needs a newer Subset', tone: 'warn' }, 'signed-out': { label: 'Signed out', tone: 'bad' },
 };
