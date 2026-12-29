@@ -7,6 +7,7 @@ import { join } from 'node:path';
 //   1. `npx @subset.dev/<package>` or `npx -y @subset.dev/<package>`, anywhere in a file;
 //   2. a line starting with `subset-<tool>` (optionally after a `$ ` prompt) inside a fenced shell block;
 //   3. `"command": "subset-<tool>"` inside a fenced JSON block.
+//   4. a fenced shell command using the old bin after one or more environment assignments.
 // A line is in a fenced block where CommonMark (as GitHub and markdown-it render it, HTML blocks on) puts it there, so
 // fences are found by CommonMark's block structure: block quotes, list items, lazy paragraph lines, setext headings,
 // HTML blocks and indented code decide which lines open, continue and close a fence.
@@ -39,6 +40,7 @@ const HTML_BLOCKS = [
   [new RegExp(`^${HTML_TAG}\\s*$`), null]
 ];
 const NPX_SCOPED = /\bnpx\s+(?:-y\s+)?@subset\.dev\/[a-z0-9][a-z0-9._-]*/g;
+const ENV_ASSIGNMENTS = /^\s*(?:\$\s+)?(?:[A-Za-z_]\w*=(?:"[^"\\]*"|'[^']*'|[^\s"';|&<>\\]*)\s+)+/;
 /** Whether `text` holds one of an HTML block's end texts (`ends`, lowercase; none for a blank-line end or another leaf). */
 const endsHtmlBlock = (text, ends) => ends?.some((end) => text.toLowerCase().includes(end)) ?? false;
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -206,6 +208,12 @@ export function docCommandProblems(path, text, tools) {
     if (shell) {
       const tool = shell[1].slice('subset-'.length);
       problems.push([index, `${at}: a shell block runs ${shell[1]}; write subset ${tool} (npx -y subset.dev ${tool} in skills)`]);
+    }
+    const assignments = SHELL_LANGUAGES.has(language) && ENV_ASSIGNMENTS.exec(content);
+    const afterAssignments = assignments && shellCommand?.exec(content.slice(assignments[0].length));
+    if (afterAssignments) {
+      const tool = afterAssignments[1].slice('subset-'.length);
+      problems.push([index, `${at}: a shell block runs ${afterAssignments[1]}; write subset ${tool} (npx -y subset.dev ${tool} in skills)`]);
     }
     if (jsonCommand && JSON_LANGUAGES.has(language)) {
       for (const [, command] of content.matchAll(jsonCommand)) {

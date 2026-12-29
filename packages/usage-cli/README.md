@@ -1,47 +1,107 @@
-# @subset.dev/usage
+# Subset Usage CLI
 
-A local dashboard and CLI for AI subscription usage: ChatGPT (Codex), Claude, Cursor, Factory Droid, Amp, Devin, Antigravity, and logins stored by Pi, OpenCode, omp, and Hermes. It runs on your computer, binds only to `127.0.0.1`, and sends nothing to Subset.
-
-> Status: published on npm (`latest`). Live versions are released with a `usage-v<version>` tag; [Use](#use) also shows how to run a build of the repository.
+Track quota, reset times, balances and spend from a dashboard on your computer. Get the same status as JSON or connect a local MCP host. The dashboard listens only on `127.0.0.1`. Usage sends nothing to Subset.
 
 ## Use
 
 Requires Node.js 22 or later.
 
 ```sh
-subset usage                                # open the dashboard
-subset usage status                         # current usage as JSON, read-only
+subset usage
+subset usage status
 ```
 
-`subset` is the Subset command (`npm install -g subset.dev`); `npx subset.dev usage ...` works without installing it. `subset usage` runs the published `@subset.dev/usage` (see [`subset.dev`](../subset-dev/README.md)). To run unreleased changes, use a build from the repository with the same arguments:
+`npx subset.dev usage …` works without installing the launcher. To use the provider support in this checkout, run `npm run build:usage` from the repository root with dependencies installed. Then run one of these commands from the same folder.
 
 ```sh
-npm ci && npm run build                     # at the repository root
+node packages/usage-cli/dist/cli.mjs serve
 node packages/usage-cli/dist/cli.mjs status
 ```
 
-Collectors and status-line chaining use a POSIX shell script, so they are supported on macOS and Linux; reading the Cursor app sign-in is not supported on Windows.
-
 | Command | What it does |
 | --- | --- |
-| `serve` (default) | Starts the dashboard on `127.0.0.1` (port 4174, or the next free port) and opens it at the address it prints, `https://subset-usage.localhost` once [plain addresses](#address) are set up. `--port <n>` requires that port behind the name; `--no-open` skips the browser and prints a one-time link that opens the dashboard. While one runs, `serve` again opens (or, with `--no-open`, prints a new link to) the running dashboard; see [One server at a time](#one-server-at-a-time). Ctrl-C stops it and releases the name. |
-| `status` | Prints the normalized usage status (`@subset.dev/usage-core` contract, schema version 1) and exits. It writes nothing: a signed-in default Claude account is shown without being saved, and no history is recorded. |
-| `mcp` | Runs a read-only MCP server on stdin and stdout for an MCP host, until the host closes stdin. See [MCP server](#mcp-server). |
-| `collect --account <id>` | Saves a quota snapshot from a Claude Code or Antigravity status line. Installed collectors call it through a shim; you rarely run it yourself. |
-| `--help`, `--version` | |
+| `subset usage serve` | Opens the dashboard. Use `--no-open` to print a one-time link instead, or `--port <n>` to pick a port. The default is 4174 or the next free port. Ctrl-C stops it. |
+| `subset usage status` | Prints usage as JSON and exits. It saves neither accounts nor history. |
+| `subset usage mcp` | Runs a read-only MCP server over stdin and stdout. |
+| `subset usage collect --account <id>` | Saves a Claude Code or Antigravity quota snapshot from a status line. Installed collectors call it for you. |
+| `subset usage --help` and `subset usage --version` | Show help and the installed version. |
+
+## Providers
+
+| Provider | What Usage shows | Smallest key or sign-in | Live check |
+| --- | --- | --- | --- |
+| ChatGPT (`codex-chatgpt`) | Quota, reset times and banked resets when reported. | A ChatGPT sign-in in Codex. Use a separate Codex home for each account. | — |
+| Claude Code (`claude-code`) | Pro or Max quota from the status line. The optional live read can also show weekly limits for individual models. | A Claude Code sign-in. Use a separate `CLAUDE_CONFIG_DIR` for each account. | — |
+| Antigravity CLI (`antigravity`) | Quota and reset times by bucket, from the status line. | An Antigravity CLI sign-in. | — |
+| Cursor team (`cursor`) | Current-cycle spend, included usage and any reported cap for one member. | A team Admin API key and the exact member ID. | — |
+| Cursor app (`cursor-local`) | Personal plan, quota, included and bonus usage, on-demand and team spend, and credit grants when reported. | The Cursor app sign-in, with **Use local sign-ins** on. | — |
+| Factory Droid (`factory-droid`) | Five-hour, weekly and monthly limits and any extra usage balance. | A Factory API key or the Droid sign-in, with **Use local sign-ins** on for the latter. | — |
+| Amp (`amp`) | Credit balance and Amp Free left today. | The Amp CLI sign-in or an Amp API key. | — |
+| Devin (`devin`) | Daily and weekly quota. | A Devin API key or the Devin CLI sign-in, with **Use local sign-ins** on for the latter. | — |
+| Pi (`pi`) | ChatGPT or Claude quota from a saved login. | The saved login, with **Use local sign-ins** on. | — |
+| OpenCode (`opencode`) | ChatGPT or Claude quota. For OpenCode Go, rolling, weekly and monthly quota and resets. | The saved login, with **Use local sign-ins** on. | OpenCode Go at `https://opencode.ai/inference/go/v1/usage` is not yet verified live. |
+| omp (`omp`) | ChatGPT or Claude quota from a saved login. | The saved login, with **Use local sign-ins** on. | — |
+| Hermes (`hermes`) | ChatGPT or Claude quota from a saved login. | The saved login, with **Use local sign-ins** on. | — |
+| OpenRouter (`openrouter`) | Calculated credit and grant balances. Spend covers completed UTC days this month. Workspace budgets show limits. An ordinary key can show its own budgets and free-model quota. | A management key with **Billing: Read Only**. Add **Activity: Read Only** for spend and **Budgets: Read Only** plus the workspace ID or short name for budgets. An ordinary key can spend credit. | not yet verified live |
+| Vercel AI Gateway (`vercel-ai-gateway`) | Credit balance and any token-pass allowance and quota. With a second key, active budgets and their reported spend. | An AI Gateway key, which can spend credit. For budgets, add a separate Vercel access token and the team ID. The token can write to the team. Vercel has no read-only token. | not yet verified live |
+| Vercel hosting (`vercel`) | Billed spend for the latest billing period returned, through the last completed day reported in Los Angeles time. | A Vercel team token and team ID. Vercel has no read-only token. The token can write to the team. A project token cannot read billing. | not yet verified live |
+| xAI (`xai`) | Prepaid credit, monthly invoice preview, prepaid portion when reported, and the postpaid spending limit. | A management key and team ID. No read-only key is confirmed. The key can buy credit, change the spending limit, payment method and billing address, and manage API keys. | not yet verified live |
+| Depot (`depot`) | Credit balance. With a full token, estimated current-period spend, amount due after credit, and yearly contract usage when available. | A read-only organization token for credit. Spend and contract usage need a full organization token, which can create, change and delete projects. The organization must be billed through Stripe. | not yet verified live |
+| boat.dev (`boat`) | Wallet balance, included machine hours and list-price spend. A personal account is read by default. | A key with only `account.read`. For an organization, enter its `team_` ID. Organization spend needs an owner or admin. | not yet verified live |
+| Instabox (`instabox`) | Credits and earliest expiry, spend, included usage and any reported budget amount left. | A key with only `images:read` or only `machines:read`. | not yet verified live |
+| DigitalOcean (`digitalocean`) | Prepaid, trial and wallet balances, trial expiry, month-to-date spend and account spend alerts. Alerts send a message. | A token with only `billing:read`. | not yet verified live |
+| Railway (`railway`) | Workspace plan and, when billing access allows it, whether a hard limit has blocked use. Credit, spend and limit amounts are unknown until the units are confirmed. | A workspace token and workspace ID. The token can change everything in the workspace. Railway has no read-only workspace token. | not yet verified live |
+| Gamma (`gamma`) | Credits remaining and plan. | An API key, which can also make documents and use credits. Gamma has no read-only key. | not yet verified live |
+| Manus (`manus`) | Total credits, credit breakdown, monthly Pro credits, current period end, and refresh limit and time when reported. | An API key with full account access. Manus has no read-only key. | not yet verified live |
+
+For Vercel AI Gateway budgets, use a team role that can view budgets. Contributors cannot read them. Vercel hosting charges require Owner, Member, Developer, Security, Billing or Enterprise Viewer. OpenRouter organization keys must be made by an organization admin.
+
+## Add two accounts
+
+1. Set the two keys where Subset runs, for example in `WORK_OPENROUTER_BILLING_KEY` and `PERSONAL_OPENROUTER_BILLING_KEY`. Use a separate key for each account. The variable name must contain the provider word between underscores. Vercel AI Gateway uses `AI_GATEWAY` for its gateway key and `VERCEL` for its separate team token.
+2. Restart Subset after setting or changing a variable. Start it from the environment that has both variables. If you use an MCP host, restart its Usage server too.
+3. In **Accounts**, choose **Add account**, then **OpenRouter**. Give the work account a name and enter `WORK_OPENROUTER_BILLING_KEY` in **Variable name**. For workspace budgets, also enter the workspace ID or short name. Choose **Check and add**.
+4. Repeat with `PERSONAL_OPENROUTER_BILLING_KEY` and a different name. Enter variable names only. Keep the key values in your environment.
+
+You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.json`**. The eleven new providers are saved in `usage-accounts.json` beside `codex-profiles.json` (by default in `~/.config/subset/`). It stores variable names, account names and any required IDs. It has the form `{ "schemaVersion": 1, "accounts": [] }`. When using `SUBSET_USAGE_PROFILES_FILE`, the directory of that file determines where Subset looks for `usage-accounts.json`. Two profiles files in the same directory share one `usage-accounts.json`.
+
+## Refresh and history
+
+A running server reuses a successful read for the provider's normal interval.
+
+| Provider | Normal interval |
+| --- | --- |
+| ChatGPT | 30 seconds |
+| Cursor team, Factory Droid, Amp, Devin | 1 minute |
+| Cursor app, Pi, OpenCode, omp, Hermes | 2 minutes |
+| Claude Code live usage, OpenRouter, Vercel AI Gateway, boat.dev, Manus | 5 minutes |
+| Instabox | 10 minutes |
+| xAI, DigitalOcean, Railway, Gamma | 15 minutes |
+| Depot | 30 minutes |
+| Vercel hosting | 6 hours |
+
+Antigravity and Claude status-line snapshots are loaded from disk on each read. A reading counts as stale after twice its normal interval, with a minimum of five minutes.
+
+- After a rate limit (HTTP 429), Subset waits as long as the provider says, up to 24 hours. It waits five minutes if the reply gives no readable time. A readable `Retry-After` on another failed reply also applies, up to 24 hours.
+- After a refused key, Subset waits ten minutes. It waits one minute for a refused sign-in when it cannot see the sign-in change. This includes Codex, Claude Code and Amp without a key variable. A refused second Vercel AI Gateway key pauses budget checks for ten minutes while gateway reads continue.
+- After any other failure, Subset waits one minute or the normal interval if shorter.
+
+When a read fails, the last good values can stay visible with their original time and an error. Values from a refused key are not current. If you turn off local sign-ins or the account is signed out or missing its key, the earlier figures go away. Refresh respects the wait. The next try is an earliest time, and a read happens when requested. Restarting the server clears the wait. Each `subset usage status` starts with a fresh read.
+
+While the dashboard is open, it records quota percentages in `usage-history.json` and daily balances and spend in `usage-measures.json`. It keeps up to eight days. OpenRouter and Vercel hosting supply daily spend. Other spend is calculated from successive readings when possible. A missing day means there was no reading for it. Hidden accounts are still read and recorded.
 
 ## Address
 
-`serve` asks [DevFn](https://www.npmjs.com/package/@devfn/proxy) for `https://subset-usage.localhost`, using the DevFn proxy already running on the computer or the `@devfn/proxy` package installed with this one. The first time, in a terminal, DevFn lists what it needs (its local proxy Caddy if missing, port 443 of the loopback address, and trust in a certificate authority kept on this computer) and asks once. Nothing is set up without a yes, and without a terminal it never asks. `npx @devfn/cli setup` asks again later.
+`subset usage serve` uses DevFn for `https://subset-usage.localhost`. The first time it runs in a terminal, DevFn may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx @devfn/cli setup`. [DevFn proxy](https://www.npmjs.com/package/@devfn/proxy)
 
-The dashboard starts in every case, and `serve` prints the address with the reason when it is not the plain one:
+Use the address the dashboard prints.
 
 | Address | When |
 | --- | --- |
 | `https://subset-usage.localhost` | DevFn is set up. |
-| `https://subset-usage.localhost:8443` | The name is attached, but port 443 does not reach DevFn's proxy. The port is that proxy's own. |
-| `http://subset-usage.localhost:4174` | DevFn is not set up (not asked yet, not answered, declined or not possible) or its setup is incomplete, such as a missing port 443 forward; the name is held by another process, which is named; or the proxy failed. The port is the dashboard's own. |
-| `http://127.0.0.1:4174` | DevFn cannot be loaded, fails unexpectedly or does not answer within 20 seconds (its setup question in a terminal waits for you). This address always works, also when a browser cannot open the name. |
+| `https://subset-usage.localhost:8443` | DevFn uses its own port because port 443 does not reach its proxy. |
+| `http://subset-usage.localhost:4174` | The plain name is unavailable and DevFn reports the dashboard's port. |
+| `http://127.0.0.1:4174` | The dashboard uses its loopback address when DevFn cannot supply a name. |
 
 The one-time link that opens the dashboard shows the `https` address when there is one, and otherwise `http://127.0.0.1` with the dashboard's port.
 
@@ -49,72 +109,26 @@ The server accepts only these hosts, each with its own origin. Browsers keep the
 
 ## MCP server
 
-`subset usage mcp` is a local MCP server over stdio. It gives any MCP host the same answer as `status`, without the dashboard. Add it to a host as a stdio server whose command is `npx` with the arguments `-y`, `subset.dev`, `usage` and `mcp`, for example in Claude Desktop's `claude_desktop_config.json`:
+Use this stdio configuration in a host that supports MCP.
 
 ```json
 { "mcpServers": { "subset-usage": { "command": "npx", "args": ["-y", "subset.dev", "usage", "mcp"] } } }
 ```
 
-That runs the published package. To run unreleased changes instead, point the host at a build of the repository (`npm ci && npm run build` at its root): the `command` is `node` (its absolute path, from `which node`, if the host's `PATH` lacks it) and the `args` are the absolute path of `packages/usage-cli/dist/cli.mjs` and `mcp`:
+To use this checkout, set the command to `node` and the arguments to the absolute path of `packages/usage-cli/dist/cli.mjs` and `mcp`.
 
-```json
-{ "mcpServers": { "subset-usage": { "command": "node", "args": ["/absolute/path/to/subset/packages/usage-cli/dist/cli.mjs", "mcp"] } } }
-```
+- `usage_status` returns schema-version-1 JSON and a text summary. Pass the provider ID from the table to filter the result. The JSON includes hidden and pinned accounts. The text omits hidden accounts and gives the count.
+- `usage_history` returns quota history and any daily balances and spend saved by the dashboard. Pass `hours` from 1 to 168 (default 48), and optionally an `accountId` from `usage_status`.
+- In hosts with MCP Apps, `usage_status` also offers a read-only dashboard view with manual refresh and history. Host-specific behavior still needs verification.
 
-The server is `@mcpfn/core` (`defineMcpFnServer`, `serveStdio()`; 0.0.7 in this repository, which bundles MCP SDK 1.32.2; the published 0.2.1 bundles 0.0.5 with SDK 1.29.0 until the next release), named `subset-usage` with the package version. Stdout carries only protocol frames; its one log line and any diagnostics go to stderr. It exits 0 when the host closes stdin, after answering the calls it already received. Calls get up to 10 seconds. Then the server stops: it ends the provider subprocesses still running (such as `claude auth status` or `amp usage`), and their calls are answered with that provider's error. On SIGTERM or SIGINT it stops the same way at once, and a second signal skips the grace period. Stopping sends SIGTERM first, so a launcher such as a shell script or Node entrypoint can end the provider it started, then SIGKILL to any subprocess still running a second later. A subprocess a read starts while the server stops is ended as it starts. At 5 seconds, any subprocess still running, including one started just before, gets SIGKILL, and the server waits up to half a second more for it and its call; stopping takes at most 5.5 seconds and exits 0. No subprocess a read started outlives the server, except after SIGKILL of the server, and except a process started by a launcher that does not pass SIGTERM on to it: one that ignores SIGTERM, or that dies of it without forwarding it (a shell script that does not `exec` the provider or trap the signal). Then only the launcher ends.
+## Local files and permissions
 
-| Tool | Input | Result |
-| --- | --- | --- |
-| `usage_status` | `provider` (optional): one of the providers in the usage contract | The usage status (schema version 1) as `structuredContent`, and the plain-text summary `usageText` as text. With `provider`, only that provider's accounts (every account is still read, so the call takes as long as without it): those read through it, harness logins for its subscription, and cards it is also signed in to; `usageText` summarizes just those, and is `No usage accounts are configured.` when the provider has none. |
-| `usage_history` | `hours` (optional, 1–168, default 48), `accountId` (optional, an id from `usage_status`) | The history points the dashboard stored in that range, as `/api/history` returns them (observation time in epoch milliseconds and used percent per account and window, oldest first), with the range as `from` and `to`, and a short text summary per window. The tool declares this envelope as its `outputSchema`, and the server validates each result against it. |
+- `codex-profiles.json` and `usage-preferences.json` live beside `usage-accounts.json`. Use `SUBSET_USAGE_PROFILES_FILE` to select a different profiles file. `SUBSET_CODEX_PROFILES_FILE` is also accepted for older setups.
+- Managed Codex homes, quota snapshots, collector files and history live in `~/.local/share/subset/` by default. Set `SUBSET_USAGE_DATA_DIR` to change it.
+- **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys work independently of this setting.
+- Installing a collector edits the CLI's settings only when you ask. It keeps a backup and continues to run your previous status line. Collectors require macOS or Linux. Reading the Cursor app sign-in is unavailable on Windows.
+- Run `subset usage` again to get a new session link if the dashboard has lost its session. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
 
-- **Read-only:** both tools have `readOnlyHint: true`. Neither writes anything: `usage_status` reads as `status` does (the signed-in default Claude account is shown without being saved, and no history is recorded), and `usage_history` only reads the history file. A Claude sign-in change is kept in the server's memory for the session, never in `claude-identities.json`, from the moment a read first observes it: snapshots collected before the change stay hidden, and those collected after it show on every later read, including reads already running. The session's identity periods only move forward. A later period the dashboard records in `claude-identities.json` applies when a read binds the account, and the session keeps it. A sign-in answer queried before one the session already has, which arrives late, starts no period, and its read does not show the snapshot under that answer's email. Only an account with no recorded sign-in (no `claude-identities.json`, or no entry for it) adopts the snapshots already collected when the session first sees it. If the file cannot be read or parsed, or the account's entry is malformed or starts later than the current time, the session keeps the periods it has; for an account it has none for, the period starts at that read, so the snapshots collected before it stay hidden and those collected after it show. The server never changes the **Use local sign-ins** setting; a read uses whatever the user chose on the dashboard.
-- **Open world:** both tools have `openWorldHint: true`. With local sign-ins on, `usage_status` calls the usage endpoints of the tools signed in on this computer; `usage_history` reads only the history file, whose points came from those reads.
-- **Least data:** results pass through `agentUsageResult`, which removes the host-internal `workspaceId` and `retryAfterMs`. A sign-in email stays in `structuredContent`, as the contract allows, and out of the text.
-- **Descriptions** of both tools say the data is local, list the providers configured when the server started, and say how to read stale (older than the account’s own `staleAfterMs`) and unavailable values; `usage_status` also covers snapshot and estimated values, and `usage_history` says a gap is not zero use.
-- **Errors:** input that does not match a tool's schema returns `isError` with code `invalid_input` and the offending fields. A configuration that cannot be read, or a history file that exists but cannot be read or is not valid, returns `isError` with code `usage_unavailable` and a fixed message; the detail goes to stderr. No history file yet is an empty history. (The dashboard's `/api/history` returns an empty history for an unreadable file, and its next write keeps that file aside.) Because `usage_history` declares an output schema, its errors carry the code and message in the text only (`usage_unavailable: …`); `usage_status` errors also have them in `structuredContent.error`. A provider's failure is not a tool error: it appears in that account's `errors[]`, as in `status`.
-- History exists only for the times the dashboard was open, because the dashboard records it as it reads usage.
+## Superfunctions packages
 
-The MCP server has no write tools and no HTTP transport. Behavior in a specific MCP host has not been verified yet.
-
-## MCP App (SET-105)
-
-In hosts with the MCP Apps extension (`io.modelcontextprotocol/ui`), a `usage_status` result opens the Usage dashboard inside the conversation: accounts, quota windows, reset times, freshness, the 48-hour trend charts and 7-day activity, and a Refresh button. Hosts without the extension ignore the view and get the same text and `structuredContent` as before; no result carries view data. `usage_history` returns no view.
-
-- **Resource:** `ui://subset-usage/dashboard@1`, MIME type `text/html;profile=mcp-app`, made with `@mcpfn/core`'s `createMcpAppResource()` in `src/mcp-app.mjs`. Its `_meta.ui` has `prefersBorder: true` and a CSP with empty `connectDomains`, `resourceDomains` and `frameDomains`: the view loads nothing and reaches the server only through the host. The HTML is `mcp-app/dashboard.html`, which the package ships and the server reads on each `resources/read`. The URI is versioned: a breaking change to the view's props is `dashboard@2`, and `dashboard@1` keeps serving.
-- **Tool metadata:** `mcpAppToolMetadata()` sets `_meta.ui.resourceUri` (visibility `model` and `app`) on `usage_status`, plus the older flat key `_meta["ui/resourceUri"]`, which `@modelcontextprotocol/ext-apps` also sets for hosts that read only that one. mcpfn's `assertMcpAppContracts()` checks the link when the server is declared.
-- **Build:** `apps/usage/mcp-app.html` with `src/mcp-app.ts` is a second Vite entry (`vite.mcp-app.config.ts`) that inlines every script and style into one file, `apps/usage/dist/mcp-app/dashboard.html`, including the lazily loaded ECharts trend chart (`UsageTrend.svelte`): the dynamic import is bundled into the one script, so nothing loads later. The view uses the system font stack, not `@21n/fonts`. This package's build copies the file to `mcp-app/dashboard.html` (and leaves it out of `web/`), and `--check` refuses to pack without it. Measured on 2026-10-29: 817 KB (265 KB gzipped), under the 1.5 MB limit, so trend charts are on by default.
-- **Bridge:** `apps/usage/src/mcp-bridge.ts`, JSON-RPC 2.0 over `postMessage` with the host window (protocol `2026-01-26`), the bridge Timer chose in SET-80: `@modelcontextprotocol/ext-apps` is not used, for the reasons in [Timer's MCP App notes](../timer-cli/README.md#mcp-app-set-80). Messages from any other source are ignored. It sends `ui/initialize` and, once the host answers, `ui/notifications/initialized`; if the host refuses `ui/initialize` or has not answered in 15 seconds, the view stops loading and says so, with a Refresh that sends `ui/initialize` again, and the first answer that comes, however late, connects it. It answers `ping` and `ui/resource-teardown`, and sends `ui/notifications/size-changed` as the content's height changes. The `structuredContent` of `ui/notifications/tool-result` becomes the dashboard's `status` once it passes `isUsageStatus`; an error result, a result that is not a usage status, or `ui/notifications/tool-cancelled` before any status, shows a message with a Refresh button in place of the dashboard until a later result or Refresh succeeds.
-- **History:** once connected, the view calls `usage_history` with `hours: 168`, so the dashboard's 7-day activity and trend ranges have the points the server holds (48 hours is the trend charts' default range), and again after each Refresh that returns a status. A refused, failed or unreadable Refresh reads no history, so a host that asks before each tool call does not ask again right after the user declined. A failed read leaves the trends empty.
-- **Refresh:** only when the user presses Refresh, or the R key it advertises (with no modifier, outside text fields and dialogs, and only while a Refresh button is shown); there is no polling. It calls `usage_status` with the `provider` of the agent's call (from `ui/notifications/tool-input`), so the view keeps showing the same accounts, then reads `usage_history` again. Every call has a deadline, which bounds how long the view waits, not the server: `usage_status` keeps Refresh busy for at most 3 minutes and `usage_history` (one local file) for 15 seconds. At the deadline Refresh works again and a notice says the reply has not come, but the call stays open: a valid status that arrives later, with some accounts read and others failed, is still shown and history is read again. The server stops waiting for one account's read after 90 seconds (75 for Claude's live part, so its snapshot still shows) and reports `read_timed_out`; the read goes on, and a later call shows its result. It reads every account at once and waits for the slowest, and the whole call can still take longer: harnesses signed in to the same account are read one after another as fallbacks for as many profiles as are configured (up to 20), and the host may hold the call for its own approval prompt. Three minutes covers a common slow read (a Claude Code account with a Keychain prompt, then fallback reads through Pi, OpenCode, omp and Hermes), so Refresh does not invite a second read, with a second Keychain prompt, while the first is still running. Replies show in the order their calls began: a late reply is dropped if a tool result the host passed after the call began, or the reply to a later Refresh, was shown first, and an earlier Refresh's failure never replaces what a later one shows. Teardown ends every open call, including those past their deadline. A failed Refresh keeps the dashboard and says why above the accounts.
-- **Local sign-ins:** below the dashboard, the view says that with **Use local sign-ins** on it also shows the accounts signed in to Claude Code, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email, and that those usage endpoints are undocumented, as `AGENTS.md` requires wherever those accounts show. It has no control for the setting, which is changed in the standalone dashboard.
-- **Read-only:** the view passes the dashboard none of its write props (`redeemReset`, `manageAccounts`, `openAccount`, `togglePin`), so it shows no Manage accounts, account menu, Fix or Set up link, or reset redemption. Percent mode is the dashboard's default (used). Sort and trend charts start at their defaults; a change is kept in the iframe's local storage when the host allows it, and otherwise lasts while the view is open.
-- **Theme:** the host context's `theme` (`light` or `dark`, also from `ui/notifications/host-context-changed`) is set as `data-theme` and `color-scheme` on the page's root, which the dashboard and its charts follow; with none, `prefers-color-scheme` decides.
-- **Tests:** `test/mcp-app.test.mjs` reads the resource, runs mcpfn's link validation, scans the built HTML for any `src`, `href` or `url(` that is not inline data or a fragment, `<script src>`, dynamic `import(` and leftover Vite placeholders, and drives the bridge with a fake host on `postMessage` over the real server: the initial render from the fixture status, Refresh calling `usage_status` (by calling the `refresh` handler the page passes the dashboard, by the R key, and from the error state by the R key; the error state's button uses the same handler, but a click on it is checked in a running host in SET-37), history loading (and none after a refused, failed or unreadable Refresh), the `ui/initialize` deadline (withheld, refused, answered late, and teardown while it waits), deadlines that end the wait but still show a later reply (at 241 s and 400 s), replies in the order their calls began, teardown (including calls past their deadline), and no write control in the server-rendered markup, checked against the dashboard's own control labels, with the local sign-ins disclosure shown. `test/mcp.test.mjs` checks the production wiring: `subset-usage mcp` from `src/server.mjs` and from the built `dist/cli.mjs` lists the dashboard, links it from `usage_status`, and returns the text of `mcp-app/dashboard.html` unchanged from `resources/read`, with its MIME type and empty CSP domains.
-- **Excluded:** write controls, account management, clearing history, remote hosting, and ChatGPT's `window.openai` extras. Rendering inside real hosts is checked in SET-107, and visual, keyboard and focus checks in a running host in SET-37; neither is claimed here.
-
-## Data and permissions
-
-- Configuration: `~/.config/subset/codex-profiles.json` (override with `SUBSET_USAGE_PROFILES_FILE`).
-- Data: `~/.local/share/subset/` (override with `SUBSET_USAGE_DATA_DIR`): managed Codex homes, quota snapshots, usage history (times and percentages only), and the collector shim `bin/subset-usage-collect` (`bin/subset-usage-collect-<hash>` for a custom profiles file, so configurations sharing a data directory keep separate collectors). `serve` takes the write rights of other users, and on a Mac what the access list allows, from this directory, its `bin` and its `codex-accounts`, does not start when one of them or a folder in `codex-accounts` belongs to another user, and never gives out a file of the directory over HTTP. Keep the data folder inside a folder that only you can write to.
-- **Use local sign-ins** is off until you choose on the dashboard's first-run question. When on, the CLI reads, without changing or refreshing, the sign-ins Claude Code, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp, and Hermes keep on this computer, and calls the usage endpoints those tools use. Those endpoints are undocumented and may change. Tokens are never stored, logged, or sent to the page.
-- Installing a collector edits that CLI's `settings.json` only when you ask, keeps a backup, and keeps your previous status line running.
-- The local API answers only the dashboard this server opened. `serve` opens the browser on a link whose fragment holds a random one-time code; the page exchanges it at `/api/session` for an `HttpOnly`, `SameSite=Strict` session cookie that lasts until the server or the browser stops, and a key that the page keeps in its own origin's browser storage and sends as `X-Subset-Session`. The key is there because a browser sends a cookie to every port of `127.0.0.1`. Every other `/api/` route returns 401 without both, on top of the Host, Origin and dashboard header checks. The server logs none of them. The link is never in another program's arguments, which other users of the computer can see in the process list: `serve` writes a small page that forwards to it (`usage-open-<id>/open.html` in the data directory, readable only by you) and gives the path of that page to the system's `open` or `xdg-open` command. The page is removed when its code is exchanged, and at the latest when the server stops; the next start removes one left by a server that was killed. The link is printed with `--no-open`, when no browser could be opened, and always on Linux, because some browsers installed as a snap or flatpak cannot read hidden folders and show that the file was not found or access was denied; use the printed link then. On Windows, and when the data directory is in the `--web-dir` folder, whose files the server gives to anyone, no such page is written and no browser is opened: use the printed link. A page without a session says to run `subset usage` again, which opens a new link. Other local pages can frame only the `?embedded=1` view, which calls no API.
-- An API key variable must have the provider's name in its own name (`CURSOR_TEAM_KEY`, `FACTORY_…` or `DROID_…`, `AMP_…`, `DEVIN_…` or `WINDSURF_…`), because its value is sent to that provider. An account saved earlier with another name shows an error until it is added again.
-- Repeated reads are shared within one server: a good result is reused for 30 seconds (ChatGPT) to 5 minutes (Claude), a failure for up to a minute, and after a rate limit nothing is read again until the provider's Retry-After, or 5 minutes, has passed.
-
-### One server at a time
-
-Two servers would overwrite each other's files, so `serve` holds a lock (`usage-serve.lock`) in the data directory and in the configuration directory, and answers other `serve` commands on a socket in the data directory that only you can open. A second `serve` with the same settings opens the running dashboard and exits 0. With another `--port`, `--web-dir` or directory, it names the running one and exits 1. A lock left by a server that was killed is replaced; one that cannot be read is not, and the message says which file to delete.
-
-### Files that cannot be read
-
-`usage-history.json`, `claude-identities.json` and `usage-preferences.json` are never overwritten when they cannot be read: `serve` renames the file to `<name>.unreadable-<time>-<id>` before writing a new one, and says so on stderr. After an unreadable `claude-identities.json`, snapshots collected before then stay hidden, because it is unknown which sign-in they belong to. **Clear history** also deletes unreadable copies of the history. The account list (`codex-profiles.json`) is never replaced; an unreadable one is reported as an error. On start, `serve` deletes the homes of ChatGPT sign-ins that a stopped server left unfinished.
-
-## Development
-
-From the repository root, `npm run build` builds `@subset.dev/usage-core`, the `apps/usage` view, and this package: `dist/` (bundled with rolldown; the one runtime dependency is `@devfn/proxy`, which starts helper programs from its own files and is loaded only by `serve`), `web/` (a copy of `apps/usage/dist`) and `mcp-app/dashboard.html` (the MCP App view). `dist/cli.mjs` loads `dist/mcp-server.mjs`, which holds the MCP server and `@mcpfn/core`, only for `mcp`; code the two share is in `dist/common.mjs`. The build writes the name, version, licence and licence text of every bundled package to `dist/THIRD_PARTY_NOTICES.md`, which the package ships. `npm test --workspace=@subset.dev/usage` runs the CLI tests; `test/mcp.test.mjs` covers the MCP server with `@mcpfn/testing`'s in-memory client and with `subset-usage mcp` as a child process against a temp data directory, from the source and from the built `dist/cli.mjs`, and `test/mcp-app.test.mjs` covers the MCP App view (so run `npm run build` first). `test/serve.test.mjs` covers the session, the lock and unreadable files with a real `serve`. `npm run serve --workspace=@subset.dev/usage` runs the source without bundling.
-
-## Release
-
-Releases are tag-based. Bump `version` here, merge, then push a tag `usage-v<version>`; `.github/workflows/publish-tag.yml` installs, checks, builds, tests, packs, and publishes through the package's npm trusted publisher (OIDC); the workflow has no npm token. A package that has never been on npm needs a one-time manual step first; see [First npm release of a package](../../docs/macos-release.md#first-npm-release-of-a-package). `scripts/resolve-release-tag.mjs` refuses a tag whose version or package name does not match. Verify the published package (`npx subset.dev usage@<version> --version`, then a real `serve`) before listing it as available anywhere.
+Usage uses `@devfn/proxy@0.3.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Usage uses environment variables for those accounts.

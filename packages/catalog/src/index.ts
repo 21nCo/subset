@@ -38,7 +38,7 @@ export const capabilities = [
   {
     id: 'usage',
     name: 'Usage dashboard',
-    summary: 'See supported usage sources, limits, reset times, and freshness in one focused view.',
+    summary: 'See quota, reset times, credit balances, spend, and budgets for configured accounts on your computer.',
     state: 'available',
     proposedSurfaces: ['web', 'embed', 'agent-cli', 'agent-view'],
     // The local CLI and dashboard (`subset usage`), published to npm with provenance from the usage-v0.2.1 tag.
