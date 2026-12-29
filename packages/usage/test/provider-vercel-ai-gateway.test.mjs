@@ -211,3 +211,11 @@ test('gateway results, errors and logs never expose either key or a provider err
   }
   assert.deepEqual(logs, []);
 });
+
+test('an idle Token Pass window reports 100% remaining without a reset time', async () => {
+  const account = await read([team], { ...credits, token_pass: { ...pass,
+    window: { ...pass.window, used: '0', resets_at: null } } });
+  assert.equal(account.state, 'ok');
+  assert.equal(account.windows[0].remainingPercent, 100);
+  assert.equal(account.windows[0].resetsAt, null);
+});

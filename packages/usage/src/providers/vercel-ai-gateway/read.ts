@@ -44,8 +44,9 @@ function credits(json: unknown): ReadPart {
   const limit = amount(window?.limit);
   const used = amount(window?.used);
   const resetsAt = reset(window?.resets_at);
+  const idle = window?.resets_at === null && used === 0;
   if (pass.window === null) missing.push({ measure: 'quota', reason: 'not_offered' });
-  else if (limit === null || limit <= 0 || used === null || used < 0 || !resetsAt) {
+  else if (limit === null || limit <= 0 || used === null || used < 0 || (!resetsAt && !idle)) {
     missing.push({ measure: 'quota', reason: 'unknown' });
   } else {
     const usedPercent = Math.min(100, used / limit * 100);
