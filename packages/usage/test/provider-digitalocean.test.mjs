@@ -178,3 +178,11 @@ test('DigitalOcean keeps an echoed or thrown key out of account results, text an
   assert.doesNotMatch(usageText(status), /test-api-token/);
   assert.deepEqual(logs, []);
 });
+
+test('DigitalOcean reports zero trial credit when there is no active credit or expiry', async () => {
+  const account = await read({ wallets: answer({ ...wallets, trial_credit: { balance: '0.00' } }) });
+  assert.equal(account.state, 'ok');
+  const trial = account.measures.find(({ id }) => id === 'trial');
+  assert.equal(trial.amount, 0);
+  assert.equal(trial.expiresAt, null);
+});

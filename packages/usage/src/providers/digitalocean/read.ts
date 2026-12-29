@@ -50,7 +50,7 @@ function wallets(row: Record<string, unknown>): ReadPart {
 
   const trial = record(row.trial_credit);
   const amount = dollars(trial?.balance);
-  const expiresAt = trial?.expires_at;
+  const expiresAt = trial?.expires_at ?? null;
   if (amount === null || !(expiresAt === null || isTime(expiresAt))) {
     omissions.push({ measure: 'credit', reason: 'unknown', note: 'trial credit not reported' });
   } else {
