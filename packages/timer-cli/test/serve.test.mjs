@@ -542,8 +542,8 @@ const PRINTED = {
 };
 for (const [name, { platform, plain = false, noOpen = false, script = 'exit 0', unwritable = false }] of Object.entries(PRINTED)) {
   test(`serve prints the ${plain ? 'plain address' : 'link with its token'}, and --json always the link: ${name}`, async (t) => {
-    // The stand-in leaves a mark beside itself when it runs.
-    const bin = fakeOpener(t, platform, script === null ? null : `: > "\${0%/*}/ran"\n${script}`);
+    // With --no-open the stand-in would leave a mark beside itself; elsewhere it writes nothing, as it may outlive the test.
+    const bin = fakeOpener(t, platform, noOpen ? ': > "${0%/*}/ran"' : script);
     const dataDir = tempDataDir(t);
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     // A file in the client's data folder's place: no page can be made in it.
