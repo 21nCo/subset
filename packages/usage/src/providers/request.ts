@@ -42,12 +42,71 @@ function errorCode(text: string, path?: string[]): string | null {
   } catch { return null; }
 }
 
+/** Hands rows on while the answer is still arriving, so they count only once the request ends well. */
+async function receiveLines(response: Response, limit: number, signal: AbortSignal, parse: (line: string) => unknown,
+  onLine: NonNullable<ParametersOfCall['onLine']>, bad: (code?: string) => Answer): Promise<Answer> {
+  const length = response.headers.get('content-length');
+  if (response.redirected || response.status === 206 || Number(length) > limit) {
+    void response.body?.cancel().catch(() => {});
+    return bad(Number(length) > limit ? 'too_large' : undefined);
+  }
+  const reader = response.body?.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let size = 0;
+  let tail = '';
+  let previous: unknown;
+  // One row is held back, so a broken line also withholds the row before it.
+  const accept = (line: string) => {
+    const row = parse(line);
+    if (previous !== undefined) onLine(previous);
+    previous = row;
+  };
+  try {
+    while (reader) {
+      const chunk = await reader.read();
+      signal.throwIfAborted();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > limit) return bad('too_large');
+      try {
+        const lines = (tail + decoder.decode(chunk.value, { stream: true })).split('\n');
+        tail = lines.pop()!;
+        for (const line of lines) accept(line.replace(/\r$/, ''));
+      } catch { return bad(); }
+    }
+    if (length !== null && !response.headers.has('content-encoding') && Number(length) !== size) return bad();
+    try {
+      tail += decoder.decode();
+      if (tail) accept(tail);
+      if (previous !== undefined) onLine(previous);
+      return { ok: true, json: null };
+    } catch { return bad(); }
+  } finally {
+    void reader?.cancel().catch(() => {});
+    reader?.releaseLock();
+  }
+}
+
 async function receive(response: Response, call: DeclaredCall, now: number, signal: AbortSignal,
   secrets: string[], onLine?: ParametersOfCall['onLine']): Promise<Answer> {
   const { status } = response;
   const retry = delay(response, call, now);
   const bad = () => failure('bad_answer', status, retry);
   const limit = call.maxBytes ?? 512 * 1024;
+  // A provider might echo the Authorization header, even in a successful response.
+  const echoesKey = (value: string) => secrets.some((key) => value.includes(key));
+  const parse = (raw: string) => {
+    return JSON.parse(raw, (name, value) => {
+      if (echoesKey(name) || (typeof value === 'string' && echoesKey(value))) throw new Error();
+      return value;
+    });
+  };
+  if (call.format === 'lines' && response.ok) return receiveLines(response, limit, signal, (line) => {
+    if (echoesKey(line)) throw new Error();
+    const row = parse(line);
+    if (!record(row)) throw new Error();
+    return row;
+  }, onLine!, (code) => failure('bad_answer', status, retry, code));
   if (response.redirected || Number(response.headers.get('content-length')) > limit) {
     void response.body?.cancel().catch(() => {});
     return bad();
@@ -72,29 +131,11 @@ async function receive(response: Response, call: DeclaredCall, now: number, sign
   }
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
-    // A provider might echo the Authorization header, even in a successful response.
-    const echoesKey = (value: string) => secrets.some((key) => value.includes(key));
     if (!response.ok) {
       const code = errorCode(text, call.errorCodeAt);
       return failure(errorKind(status, usesScope(call)), status, retry, code && !echoesKey(code) ? code : null);
     }
     if (echoesKey(text)) return bad();
-    const parse = (raw: string) => {
-      return JSON.parse(raw, (name, value) => {
-        if (echoesKey(name) || (typeof value === 'string' && echoesKey(value))) throw new Error();
-        return value;
-      });
-    };
-    if (call.format === 'lines') {
-      // Validate the entire bounded response before committing even the first row to a sum.
-      const lines = text ? text.replace(/\r?\n$/, '').split(/\r?\n/) : [];
-      for (const line of lines) {
-        const row = parse(line);
-        if (!record(row)) return bad();
-      }
-      for (const line of lines) onLine!(JSON.parse(line));
-      return { ok: true, json: null };
-    }
     return { ok: true, json: parse(text) };
   } catch { return bad(); }
 }

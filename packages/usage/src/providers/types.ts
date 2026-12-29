@@ -22,6 +22,8 @@ export interface ProviderInfo {
   id: KnownUsageProvider; name: string; mark: string;
   category: 'coding' | 'sandbox' | 'hosting' | 'ai' | 'saas';
   signIn: 'cli' | 'snapshot' | 'local-login' | 'env-key';
+  docs?: string;
+  scopeHelp?: string;
   credentials: Array<{ slot: Slot; label: string; suggestedEnv: string;
                        envWords: string; required: boolean; alsoAllows?: string }>;
   scopeField?: { label: string; pattern: string; required: boolean;

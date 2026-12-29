@@ -186,7 +186,7 @@ interface ReadContext {             // the eleven new readers
   now(): number;
   request(callId: string, options?: {
     query?: Record<string, string>;                     // only names from `openQuery`
-    onLine?: (row: unknown) => void;                    // needed for 'lines', called for each line
+    onLine?: (row: unknown) => void;                    // needed for 'lines', called while the answer arrives; rows count only if the request ends ok
   }): Promise<Answer>;
 }
 
