@@ -278,13 +278,12 @@ export function usageTools({ readStatus, readHistory, readMeasures, measureAccou
         const start = end - hours * HOUR_MS;
         const series = historyInRange(await readHistory(), start, end, accountId);
         const measures = readMeasures ? measuresInRange(await readMeasures(), start, end, accountId) : {};
-        if (measureAccountIds) {
-          const ids = new Set(await measureAccountIds());
-          for (const id of Object.keys(measures)) if (!ids.has(id)) delete measures[id];
-        }
+        const ids = measureAccountIds && Object.keys(measures).length
+          ? await measureAccountIds().then((values) => new Set(values), () => null) : undefined;
+        if (ids !== undefined) for (const id of Object.keys(measures)) if (!ids?.has(id)) delete measures[id];
         const structuredContent = { schemaVersion: 1, from: iso(start), to: iso(end), series,
           ...(Object.keys(measures).length ? { measures } : {}) };
-        return { content: [{ type: 'text', text: historyText(series, measures, hours, accountId) }], structuredContent };
+        return { content: [{ type: 'text', text: historyText(series, measures, hours, accountId) + (ids === null ? '\nAccount configuration could not be read. Daily measure history is unavailable.' : '') }], structuredContent };
       },
     },
   ];

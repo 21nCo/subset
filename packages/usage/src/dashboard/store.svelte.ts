@@ -247,6 +247,7 @@ export class UsageStore {
   }
 
   private updateMark(id: string, pinned: boolean) {
+    this.profiles = this.profiles.map((profile) => profile.id === id ? { ...profile, pinned } : profile);
     if (!this.snapshot) return;
     const { status } = this.snapshot;
     const accounts = status.accounts.map((item) => {

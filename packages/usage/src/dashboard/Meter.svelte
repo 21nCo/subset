@@ -1,13 +1,13 @@
 <!-- How full a limit is, in the bar style chosen in Appearance. It fills with what is used or with what is left, as the setting says; its colour always follows what is used. Dots and ticks keep their size and sit close together, so they never stretch over a card. -->
 <script lang="ts">
-  import { chosenBars, placeOf, type BarStyle } from './bars.js'; import { shown, tone } from './model.js';
+  import { chosenBars, placeOf, type BarStyle } from './bars.js'; import { percentText, shown, tone } from './model.js';
   let { value, label, percent = 'used', height = 10, bars, coarse = false, track = false }: { /** Percent used. */ value: number; label: string; percent?: 'used' | 'left'; height?: number; /** Draws this style instead of the chosen one, for the picker's samples. */ bars?: BarStyle; /** Half the marks, for a short bar. */ coarse?: boolean; /** A limit on a card: segments sit wider apart, and the small styles take their own place. */ track?: boolean } = $props();
   const chosen = chosenBars(); const style = $derived(bars ?? chosen?.style ?? 'segments'); const place = $derived(track ? placeOf(style) : null);
   const count = $derived(style === 'segments' ? (coarse ? 10 : 20) : style === 'dots' ? (coarse ? 10 : 20) : style === 'ticks' ? (coarse || place === 'inline' ? 20 : 40) : 0);
   const fill = $derived(Math.min(100, shown(value, percent))); const on = $derived(fill <= 0 ? 0 : Math.max(1, Math.round(fill / 100 * count)));
 </script>
 
-<span class={`meter ${style} ${place ? `at-${place}` : ''} t-${tone(value)}`} class:track style={`--n:${count};--h:${height}px;--fill:${fill}%`} role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow={fill} aria-label={`${label}, ${Math.round(fill)}% ${percent}`}>
+<span class={`meter ${style} ${place ? `at-${place}` : ''} t-${tone(value)}`} class:track style={`--n:${count};--h:${height}px;--fill:${fill}%`} role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow={fill} aria-label={label} aria-valuetext={`${percentText(fill)} ${percent}`}>
   {#each { length: count } as _, index}<i class:on={index < on}></i>{:else}<b></b>{/each}
 </span>
 

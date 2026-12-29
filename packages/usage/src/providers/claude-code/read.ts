@@ -8,7 +8,7 @@ import { info } from './info.js';
 const interval = 300_000;
 
 export function newestUsage(snapshot: UsageAccount, live: UsageAccount): UsageAccount {
-  if (live.observedAt && !live.errors.length && !snapshot.windows.length) return { ...live, plan: live.plan ?? snapshot.plan };
+  if (live.observedAt && !snapshot.windows.length && live.errors.every(({ code }) => code === 'missing_quota')) return { ...live, plan: live.plan ?? snapshot.plan };
   const newer = live.windows.length && (!snapshot.windows.length || !snapshot.observedAt
     || (live.observedAt && Date.parse(live.observedAt) >= Date.parse(snapshot.observedAt)));
   if (newer) return { ...live, plan: live.plan ?? snapshot.plan };

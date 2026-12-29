@@ -145,8 +145,8 @@ export function measuresOf(account: Pick<UsageAccount, 'measures' | 'spend' | 'b
   if (spend) {
     const label = spend.label ?? 'On-demand spend';
     const { periodStart, periodEnd, used, limit, includedUsed } = spend;
-    if (used !== null) measures.push({ id: 'spend', label, basis, type: 'spend', unit: 'USD', amount: used, periodStart, periodEnd });
-    if (limit !== null) measures.push({ id: 'budget', label, basis, type: 'budget', unit: 'USD', limit, used, remaining: null,
+    if (used !== null && !(account.provider === 'cursor-local' && label === 'Included usage')) measures.push({ id: 'spend', label, basis, type: 'spend', unit: 'USD', amount: used, periodStart, periodEnd });
+    if (limit !== null || (used !== null && account.provider === 'cursor-local' && label === 'Included usage')) measures.push({ id: 'budget', label, basis, type: 'budget', unit: 'USD', limit, used, remaining: null,
       period: 'unknown', resetsAt: periodEnd, covers: label, atLimit: 'unknown' });
     if (includedUsed !== null) {
       const included = { id: 'included', label: 'Included usage', basis: 'calculated', unit: 'USD' } as const;

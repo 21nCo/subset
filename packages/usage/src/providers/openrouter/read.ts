@@ -146,11 +146,13 @@ const read: KeyAdapter['read'] = async (account, ctx) => {
   const balance = await ctx.request('credits');
   let creditPart = balance.ok ? credits(balance.json) : failed('credits', ['credit'], balance);
   let keyPart = missing('key', 'quota', 'not_offered');
+  let keyAccepted = false;
   // Billing permission alone cannot identify the key: owner keys can read credits,
   // and workspace management keys can be denied account-wide billing data.
   {
     const key = await ctx.request('key');
     const details = key.ok ? record(data(key.json)) : null;
+    keyAccepted = details !== null;
     const ordinary = details && details.is_management_key !== true && (details.is_management_key === false
       || (Array.isArray(details.budgets) && details.budgets.length > 0) || details.free_model_daily_requests != null);
     if (ordinary && key.ok) return { parts: [
@@ -170,7 +172,7 @@ const read: KeyAdapter['read'] = async (account, ctx) => {
 
   const activityAnswer = today === start ? null : await ctx.request('activity');
   const workspace = account.scope === undefined ? null : await ctx.request('budgets');
-  const authorized = balance.ok || activityAnswer?.ok || workspace?.ok;
+  const authorized = keyAccepted || balance.ok || activityAnswer?.ok || workspace?.ok;
   function managementFailure(callId: string, measure: MeasureKind, answer: Failure): ReadPart {
     if (!denied(answer)) return failed(callId, [measure], answer);
     if (authorized) return optionalPermission(callId, measure);

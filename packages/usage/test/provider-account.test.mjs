@@ -141,6 +141,6 @@ test('Claude live spend is retained when neither source has quota windows', asyn
   const { newestUsage } = await import('../dist/providers/claude-code/read.js');
   const snapshot = { observedAt: null, state: 'unavailable', windows: [], errors: [], plan: null };
   const spend = { used: 12, limit: null, includedUsed: null, periodStart: null, periodEnd: null };
-  const live = { ...snapshot, observedAt: '2026-12-01T12:00:00Z', state: 'ok', spend };
+  const live = { ...snapshot, observedAt: '2026-12-01T12:00:00Z', state: 'partial', spend, errors: [{ code: 'missing_quota' }] };
   assert.deepEqual(newestUsage(snapshot, live).spend, spend);
 });

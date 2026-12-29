@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { cleanLabel } from '@subset.dev/usage-core/measures';
@@ -66,6 +66,11 @@ async function release(lock, owner) {
 const run = promisify(execFile);
 async function birthOf(pid) {
   try {
+    if (process.platform === 'linux') {
+      const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
+      const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      return /^\d+$/.test(ticks) ? `linux-${ticks}` : null;
+    }
     const { stdout } = await run('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], {
       timeout: 2_000, env: { LC_ALL: 'C', TZ: 'UTC0' },
     });
@@ -85,7 +90,7 @@ async function recover(lock) {
   try { process.kill(Number(match[1]), 0); }
   catch (error) { if (error.code === 'ESRCH') { await release(lock, owner); return; } }
   const birth = match[2] && await birthOf(Number(match[1]));
-  if (birth && birth !== match[2]) await release(lock, owner);
+  if (birth && birth.startsWith('linux-') === match[2].startsWith('linux-') && birth !== match[2]) await release(lock, owner);
 }
 
 // Publish an exclusive lock file and its PID together. Unlike the server's
