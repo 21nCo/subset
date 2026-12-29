@@ -26,7 +26,7 @@ export const serveCommands = {
   serve: {
     options: { port: { type: 'string' }, 'no-open': { type: 'boolean' } },
     positionals: [0, 0],
-    async run({ client, values, packageRoot, print, openUrl, untilStopped = untilInterrupted }) {
+    async run({ client, values, packageRoot, print, openUrl, untilStopped = untilInterrupted, cli }) {
       const port = parsePort(values.port);
       const page = openingPage(client.paths.dataDir);
       const webDir = join(packageRoot, 'web');
@@ -42,7 +42,7 @@ export const serveCommands = {
       }
       // A failure after the host is up still closes it, so the port and the process are let go.
       try {
-        const announce = (address) => print({ json: { url: host.url, port: host.port }, text: `Timer is at ${address}\nPress Ctrl-C to stop.` });
+        const announce = (address, hint = '') => print({ json: { url: host.url, port: host.port }, text: `Timer is at ${address}\n${hint}Press Ctrl-C to stop.` });
         // On macOS `open` says whether it worked, so the link with its token is printed only when it did not.
         // `xdg-open` can fail without a message, and --json always gives the link at once.
         const waits = process.platform === 'darwin' && !values['no-open'] && !values.json;
@@ -52,7 +52,9 @@ export const serveCommands = {
         const stopped = untilStopped();
         if (waits) {
           const outcome = await Promise.race([opening, stopped.then(() => 'stopped')]);
-          if (outcome !== 'stopped') announce(outcome === true ? `http://127.0.0.1:${host.port}/` : host.url);
+          // `open` also succeeds when it hands the page to a program that is not a browser, hence the hint.
+          if (outcome === true) announce(`http://127.0.0.1:${host.port}/`, `If the board did not open, run ${cli} serve --no-open for a link.\n`);
+          else if (outcome !== 'stopped') announce(host.url);
         }
         await stopped;
       } finally {

@@ -545,9 +545,10 @@ for (const [name, { platform, plain = false, noOpen = false, script = 'exit 0', 
     // The stand-in leaves a mark beside itself when it runs.
     const bin = fakeOpener(t, platform, script === null ? null : `: > "\${0%/*}/ran"\n${script}`);
     const dataDir = tempDataDir(t);
-    const client = createClient({ dataDir, spawn: refuseSpawn });
-    // A file in the data folder's place: no page can be made in it.
-    if (unwritable) writeFileSync(dataDir, '');
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    // A file in the client's data folder's place: no page can be made in it.
+    if (unwritable) writeFileSync(join(dataDir, 'file'), '');
+    const client = createClient({ dataDir: unwritable ? join(dataDir, 'file') : dataDir, spawn: refuseSpawn });
     for (const json of [false, true]) {
       const port = await freePort();
       let stdout = '';
@@ -563,7 +564,8 @@ for (const [name, { platform, plain = false, noOpen = false, script = 'exit 0', 
         assert.equal(BOARD_URL.exec(url)?.[1], String(port));
         continue;
       }
-      const [, address] = /^Timer is at (\S+)\nPress Ctrl-C to stop\.\n$/.exec(stdout) ?? assert.fail(stdout);
+      const [, address, hint] = /^Timer is at (\S+)\n(If the board did not open, run .* serve --no-open for a link\.\n)?Press Ctrl-C to stop\.\n$/.exec(stdout) ?? assert.fail(stdout);
+      assert.equal(Boolean(hint), plain);
       if (plain) assert.equal(address, `http://127.0.0.1:${port}/`);
       else assert.equal(BOARD_URL.exec(address)?.[1], String(port));
       if (noOpen) assert.ok(!existsSync(join(bin, 'ran')), 'no browser is opened');
