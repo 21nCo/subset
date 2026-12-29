@@ -11,7 +11,7 @@
   <ul>{#each rows as event (event.key)}<li><ListButton onclick={() => store.open(event.account.id)}>
     <span class="who"><Mark id={event.account.provider} size={16} /><span>{provider(event.account.provider).name} <em>{nameOf(event.account)}</em></span></span>
     <span class="track"><i class={`t-${event.tone}`} class:estimate={event.estimate} style={`width:${Math.max(1.5, event.days / 28 * 100)}%`}></i></span>
-    <span class="what"><b>{event.text}</b><small>{#if event.kind === 'owed' && event.credit}{event.credit.label} · {/if}{event.detail}</small></span></ListButton></li>{:else}<li class="none">No credits run out in the next four weeks.</li>{/each}</ul>
+    <span class="what"><b>{event.text}</b><small>{event.detail}</small></span></ListButton></li>{:else}<li class="none">No credits run out in the next four weeks.</li>{/each}</ul>
   <Balances accounts={store.visible} horizon={28} limit={full ? Infinity : compact ? 4 : 6} open={(id) => store.open(id)} />
   {#if !full && (events.length > rows.length || more)}<Button size="sm" variant="ghost" onclick={() => { more = !more; }}>{more ? 'Show fewer' : `Show all ${events.length}`}</Button>{/if}</section>
 

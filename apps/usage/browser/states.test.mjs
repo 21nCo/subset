@@ -44,12 +44,12 @@ for (const [viewport, mode] of [[sizes[0], 'light'], [sizes[1], 'dark']]) {
       assert.doesNotMatch(await refused.innerText(), /Up to date/);
       const retained = await detail(page, 'Vercel Personal');
       await text(retained, '$7.70').waitFor();
-      await text(retained, /Next try not before 12:05 PM/).waitFor();
+      await text(retained, /Next try 12:05 PM/).waitFor();
       await text(retained, /Values from Dec 16/).waitFor();
       await page.keyboard.press('Escape');
       await at(page, 'ai', 'AI platforms');
       const waiting = await detail(page, 'xAI Studio');
-      await text(waiting, /Next try not before Dec 19, 12:00 PM/).waitFor();
+      await text(waiting, /Next try tomorrow, 12:00 PM/).waitFor();
       await page.keyboard.press('Escape');
       await at(page, 'saas', 'Other SaaS');
       const newer = page.locator('#account-future');
@@ -61,11 +61,11 @@ for (const [viewport, mode] of [[sizes[0], 'light'], [sizes[1], 'dark']]) {
 }
 
 const gaps = [
-  ['ai', 'AI platforms', 'no-days', 'OpenRouter First day', 'no completed day yet'],
-  ['hosting', 'Hosting and cloud', 'no-charges', 'Vercel Lab', 'no charges yet'],
-  ['sandbox', 'Sandboxes and CI', 'no-bill', 'Depot Northwind', 'no open bill yet'],
-  ['sandbox', 'Sandboxes and CI', 'unlimited', 'boat.dev Studio', 'unlimited account, no wallet'],
-  ['sandbox', 'Sandboxes and CI', 'lab', 'Instabox Lab', 'no limit set'],
+  ['ai', 'AI platforms', 'no-days', 'OpenRouter First day', 'No completed day yet'],
+  ['hosting', 'Hosting and cloud', 'no-charges', 'Vercel Lab', 'No charges yet'],
+  ['sandbox', 'Sandboxes and CI', 'no-bill', 'Depot Northwind', 'No open bill yet'],
+  ['sandbox', 'Sandboxes and CI', 'unlimited', 'boat.dev Studio', 'Unlimited account, no wallet'],
+  ['sandbox', 'Sandboxes and CI', 'lab', 'Instabox Lab', 'No limit set'],
 ];
 
 test('no-figure wording, OpenRouter columns, parts, currency, budget cut and run-out estimates', { timeout: 35000 }, async () => {
@@ -107,9 +107,10 @@ test('no-figure wording, OpenRouter columns, parts, currency, budget cut and run
     for (const row of await estimates.all()) assert.match(await row.locator('..').innerText(), /OpenRouter (?:Personal|Studio)/);
     assert.doesNotMatch(await page.locator('.runway').innerText(), /Grant|Amount due|Unlisted workspace/);
     await at(page, 'spend', 'Spend');
-    await text(page, '$828.60').waitFor();
+    await text(page, '$820.90').waitFor();
     assert.doesNotMatch(await page.locator('main').innerText(), /Amount due|Unlisted workspace/);
     await text(page, /each in its own billing period|periods differ|different billing periods/i).waitFor();
+    await page.getByRole('button').filter({ hasText: /Vercel Personal.*\$7\.70 from before the key stopped working/ }).waitFor();
     const uncounted = page.getByRole('button').filter({ hasText: /DigitalOcean Studio.*No period given/ });
     await uncounted.waitFor();
   });

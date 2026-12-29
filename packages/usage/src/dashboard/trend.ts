@@ -3,7 +3,7 @@ import { clipSeries, DEFAULT_TREND_RANGE, historyResets, TREND_RANGES, trendRang
 import { graphText, starts } from './graphs.js'; import { clock, DAY, quotasIn, shortLabel, type Account, type Credit, type Spend, type GraphDay, type Unit } from './model.js';
 
 export type Point = [time: number, value: number | null];
-export interface Trend { days?: GraphDay[]; text?: string; kind: 'percent' | 'line' | 'bars'; label: string; series: Array<{ name: string; points: Point[] }>; start: number; end: number; unit: Unit | '%'; marks: Array<{ at: number; text: string }>; }
+export interface Trend { /** How the days were obtained, and whose days they are, where there is room to say it. */ source?: string; days?: GraphDay[]; text?: string; kind: 'percent' | 'line' | 'bars'; label: string; series: Array<{ name: string; points: Point[] }>; start: number; end: number; unit: Unit | '%'; marks: Array<{ at: number; text: string }>; }
 export { DEFAULT_TREND_RANGE, TREND_RANGES, type TrendRangeId };
 const instant = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -32,8 +32,8 @@ function moneyTrend(figure: Spend | Credit | undefined): Trend | null {
     const before = index ? points[index - 1][1] : null;
     return value !== null && before !== null && value > before ? [{ at, text: 'Top-up' }] : [];
   });
-  return { kind: bars ? 'bars' : 'line', unit, days, text: graphText(days, unit),
-    label: bars ? `Spend by day · last 8 days · ${first.basis} · ${first.timeZone}` : `${label} · last 8 days`,
+  return { kind: bars ? 'bars' : 'line', unit, days, text: graphText(days, unit), ...(bars ? { source: `${first.basis === 'calculated' ? 'Calculated' : 'Reported'} by day, days in ${first.timeZone === 'UTC' ? 'UTC' : 'Los Angeles time (America/Los_Angeles)'}.` } : {}),
+    label: bars ? `Spend by day · last 8 days${first.basis === 'calculated' ? ' · calculated' : ''}` : `${label} · last 8 days`,
     series: [{ name: label, points }], start: points[0][0] - DAY / 2, end: points.at(-1)![0] + DAY / 2, marks };
 }
 

@@ -1,10 +1,10 @@
 <!-- What was spent: the total by kind, then each account inside its kind, then what the total leaves out and why. -->
 <script lang="ts">
   import ListButton from '@subset.dev/ui/components/ListButton.svelte';
-  import Mark from './Mark.svelte'; import SpendBar from './SpendBar.svelte'; import { aged, hiddenText, nameOf, provider, spendText, stamp, STATE, totals, uncounted, usd, type Account } from './model.js'; import type { UsageStore } from './store.svelte.js';
+  import Mark from './Mark.svelte'; import SpendBar from './SpendBar.svelte'; import { hiddenText, nameOf, outdated, provider, spendText, totals, uncounted, usd, type Account } from './model.js'; import type { UsageStore } from './store.svelte.js';
   let { store }: { store: UsageStore } = $props();
   const sum = $derived(totals(store.visible));
-  const counted = $derived(store.visible.flatMap((account) => account.sameAsId ? [] :
+  const counted = $derived(store.visible.flatMap((account) => account.sameAsId || outdated(account) ? [] :
     (account.spends ?? []).filter((spend) => spend.periodStart && spend.periodEnd).map((spend) => ({ account, spend })))
     .sort((a, b) => b.spend.amount - a.spend.amount));
   const out = $derived(store.visible.flatMap((account) => {
@@ -22,7 +22,7 @@
 
 <section class="card sum"><div><p class="big">{sum.readers ? usd(sum.spend) : 'Not reported'}</p>{#if store.hiddenOnes}<p class="fine">{hiddenText(store.hiddenOnes)}</p>{/if}<p class="fine">{sum.readers === 1 ? '1 account' : `${sum.readers} accounts, each in its own billing period`}. Subscription fees aren’t included.</p></div><SpendBar totals={sum} legend={false} height={12} /><ul class="legend">{#each kinds as kind (kind.id)}<li><i style={`background:var(--ui-usage-${kind.id})`}></i>{kind.name}<b>{part(kind.spend)}</b></li>{/each}</ul></section>
 {#if kinds.length}<section class="card table"><div class="head" aria-hidden="true"><span></span><span>Account</span><span>Period</span><span>Share of the total</span><span></span><span class="num">Amount</span></div>{#each kinds as kind (kind.id)}<h2><i style={`background:var(--ui-usage-${kind.id})`}></i>{kind.name}<b>{usd(kind.spend)}</b></h2>
-  <ul>{#each kind.accounts as { account, spend } (JSON.stringify([account.id, spend.id]))}<li><ListButton onclick={() => store.open(account.id)}>{@render who(account)}<span class="period">{spend.label} · {spendText(spend)}{#if account.state !== 'ok'} · {STATE[account.state].label}{/if}{#if spend.asOf && (aged(account) || spend.asOf !== account.observedAt)} · Values from {stamp(Date.parse(spend.asOf))}{/if}</span><span class="bar" aria-hidden="true"><i style={`width:${spend.amount ? Math.max(1, spend.amount / sum.spend * 100) : 0}%;background:var(--ui-usage-${kind.id})`}></i></span><span class="part">{part(spend.amount)}</span><b>{usd(spend.amount)}</b></ListButton></li>{/each}</ul>{/each}<p class="total">Total<b>{usd(sum.spend)}</b></p></section>{/if}
+  <ul>{#each kind.accounts as { account, spend } (JSON.stringify([account.id, spend.id]))}<li><ListButton onclick={() => store.open(account.id)}>{@render who(account)}<span class="period">{(account.spends?.length ?? 0) > 1 ? `${spend.label} · ` : ''}{spendText(spend)}</span><span class="bar" aria-hidden="true"><i style={`width:${spend.amount ? Math.max(1, spend.amount / sum.spend * 100) : 0}%;background:var(--ui-usage-${kind.id})`}></i></span><span class="part">{part(spend.amount)}</span><b>{usd(spend.amount)}</b></ListButton></li>{/each}</ul>{/each}<p class="total">Total<b>{usd(sum.spend)}</b></p></section>{/if}
 {#if out.length}<section class="card"><h2 class="out">Not in the total</h2><ul>{#each out as { account, why }, index (index)}<li><ListButton onclick={() => store.open(account.id)}>{@render who(account)}<span class="why">{why}</span></ListButton></li>{/each}</ul></section>{/if}
 
 <style>

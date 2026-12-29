@@ -1,12 +1,12 @@
 <!-- These details stay with their whole, in both the card and the comparison table. -->
 <script lang="ts">
   import type { Measure } from '../measures.js';
-  import { amount, balance, basisText, stamp, type Account, type Cap, type Credit, type PlanAmount, type Spend } from './model.js';
-  let { account, figure }: { account: Account; figure: Credit | Spend | Cap | PlanAmount } = $props();
+  import { amount, balance, basisText, stamp, upper, type Account, type Cap, type Credit, type PlanAmount, type Spend } from './model.js';
+  let { account, figure, full = false }: { account: Account; /** Everything the provider said, for the account's own window. */ full?: boolean; figure: Credit | Spend | Cap | PlanAmount } = $props();
   const details = (item: typeof figure | Measure, spend = false) => [
-    !(spend && item.basis === 'calculated') && basisText(item),
-    !spend && item.note,
-    item.asOf && item.asOf !== account.observedAt && `As of ${stamp(Date.parse(item.asOf))}`,
+    (full || item.basis === 'calculated') && !(spend && item.basis === 'calculated') && basisText(item),
+    !spend && item.note && upper(item.note),
+    !spend && item.asOf && item.asOf !== account.observedAt && `As of ${stamp(Date.parse(item.asOf))}`,
   ].filter(Boolean).join(' · ');
   const note = $derived(details(figure, 'periodStart' in figure));
   function value(part: Measure) {
@@ -21,7 +21,7 @@
 
 {#if note}<small>{note}</small>{/if}
 {#each figure.parts ?? [] as part (part.id)}
-  <small class="part">{part.label} · {value(part)} · {details(part)}</small>
+  <small class="part">{[part.label, value(part), details(part)].filter(Boolean).join(' · ')}</small>
 {/each}
 
 <style>

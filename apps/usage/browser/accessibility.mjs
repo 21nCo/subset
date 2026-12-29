@@ -34,8 +34,8 @@ export async function keyClick(page, target, key = 'Enter') {
 export async function checkTabOrder(page, panel) {
   const expected = await panel.evaluate((scope) => {
     const groups = new Set();
-    const controls = [...scope.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')].filter((node) => {
-      if (node.tabIndex < 0 || node.matches(':disabled, [aria-disabled="true"]') || !node.getClientRects().length ||
+    const controls = [...scope.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]')].filter((node) => {
+      if (node.tabIndex < 0 || node.matches(':disabled, [aria-disabled="true"]') || !node.getClientRects().length || node.closest('details:not([open]) > :not(summary)') ||
           getComputedStyle(node).visibility !== 'visible') return false;
       if (node.type !== 'radio' || !node.name) return true;
       if (!node.checked || groups.has(node.name)) return false;

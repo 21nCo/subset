@@ -1,8 +1,7 @@
 <!-- The logos of the other tools signed in to this account. The tool's name shows on hover. -->
 <script lang="ts">
-  import Mark from './Mark.svelte'; import { provider } from './model.js';
+  import Mark from './Mark.svelte'; import { toolName as name } from './model.js';
   let { ids }: { ids: string[] } = $props();
-  const name = (id: string) => provider(id).name;
 </script>
 
 {#each ids as id (id)}<span class="tool" role="img" aria-label={`Also used in ${name(id)}`}><span class="logo"><Mark {id} size={13} /></span><span class="tip">Also in {name(id)}</span></span>{/each}

@@ -8,7 +8,7 @@
 
 <Dialog title={`${nameOf(account)} trend`} width="55rem" open onclose={() => { store.trendId = null; }}>{#snippet lead()}<Mark id={account.provider} size={30} tile />{/snippet}
   <div class="all">{#if hasQuota}<div class="range"><Select label="Range" options={TREND_RANGES.map((item) => ({ value: item.id, label: item.label }))} bind:value={range} /></div>{#if quota}<TrendBlock trend={quota} {name} height={280} />{:else}<p>A trend needs three readings across at least 30 minutes of this range.</p>{/if}{/if}
-    {#each money as trend, index (index)}<TrendBlock {trend} {name} showSpendName={severalSpends} height={hasQuota || money.length > 1 ? 180 : 280} />{/each}{#if note}<p>{note}</p>{/if}</div></Dialog>
+    {#each money as trend, index (index)}<TrendBlock {trend} {name} notes showSpendName={severalSpends} height={hasQuota || money.length > 1 ? 180 : 280} />{/each}{#if note}<p>{note}</p>{/if}</div></Dialog>
 
 <style>
   .all { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-5); } .range { justify-self: start; max-width: 100%; } p { font-size: var(--ui-font-size-sm); color: var(--ui-color-text-muted); }

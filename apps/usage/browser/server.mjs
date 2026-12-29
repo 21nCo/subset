@@ -8,6 +8,7 @@ import { cleanLabel, measuresOf } from '@subset.dev/usage-core/measures';
 import { catalog } from '@subset.dev/usage-core/providers/catalog';
 import { createSession } from '../../../packages/usage-cli/src/session.mjs';
 import { dashboardAccounts } from '../../../packages/usage/test/fixtures/dashboard-accounts.mjs';
+import { signedOffAccounts } from '../../../packages/usage/test/fixtures/signed-off-accounts.mjs';
 
 const sets = ['everyday', 'states', 'many', 'first-run', 'loading', 'offline', 'limits', 'legacy-limit'];
 const excludedPorts = [4174, 5273, 5274, 7377, 7460, 7461, 7462, 7463];
@@ -22,12 +23,12 @@ const options = {
   xai: { management: ['XAI_PREVIEW_KEY'] },
 };
 
-function dataFor(set, now) {
-  const data = dashboardAccounts(now, { many: set === 'many', future: ['states', 'limits'].includes(set), omitted: set === 'states' ? 2 : 0 });
+function dataFor(set, now, signedOff) {
+  const data = signedOff ? signedOffAccounts(now, { many: set === 'many' })
+    : dashboardAccounts(now, { many: set === 'many', future: ['states', 'limits'].includes(set), omitted: set === 'states' ? 2 : 0 });
   const accounts = data.status.accounts;
-  accounts.find(({ id }) => id === 'hidden').label = 'Unlisted workspace';
-  data.profiles.profiles.find(({ id }) => id === 'hidden').label = 'Unlisted workspace';
-  if (['everyday', 'offline'].includes(set)) {
+  for (const item of [...accounts, ...data.profiles.profiles]) if (item.id === 'hidden') item.label = 'Unlisted workspace';
+  if (['everyday', 'offline'].includes(set) && !signedOff) {
     const diagnostics = new Set(['no_permission', 'wrong_scope', 'plan_required', 'provider_down', 'timeout', 'bad_answer']);
     data.status.accounts = accounts.filter(({ id }) => !diagnostics.has(id));
     data.profiles.profiles = data.profiles.profiles.filter(({ id }) => !diagnostics.has(id));
@@ -118,11 +119,12 @@ frame.src = '/mcp-app/dashboard.html';
 </script></html>`;
 }
 
-export async function startServer({ set = 'everyday', port = 0, now = Date.now(), signIn = 'waiting' } = {}) {
+/** `signedOff` serves the accounts of the signed-off pictures in place of the ones the checks use. */
+export async function startServer({ set = 'everyday', port = 0, now = Date.now(), signIn = 'waiting', signedOff = false } = {}) {
   if (!sets.includes(set) || !['waiting', 'failed', 'works'].includes(signIn)) throw new Error('Unknown fixture set or sign-in outcome.');
   if (!Number.isInteger(port) || port < 0 || port > 65535 || excludedPorts.includes(port)) throw new Error('Choose a fixture port.');
   const dist = await realpath(fileURLToPath(new URL('../dist/', import.meta.url)));
-  const data = dataFor(set, now);
+  const data = dataFor(set, now, signedOff);
   const profiles = data.profiles.profiles;
   const history = [data.history, data.measures];
   const session = createSession(() => `subset_usage_fixture_${server.address().port}`);
@@ -373,8 +375,9 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const [set, port, signIn] = process.argv.slice(2);
-  const server = await startServer({ set, port: port === undefined ? 0 : Number(port), signIn });
+  const [name, port, signIn] = process.argv.slice(2);
+  const signedOff = name === 'signed-off';
+  const server = await startServer({ set: signedOff ? undefined : name, signedOff, port: port === undefined ? 0 : Number(port), signIn });
   console.log(`${server.origin}/open\n${server.origin}/agent?theme=light\n${server.origin}/agent?theme=dark`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => void server.close());
 }

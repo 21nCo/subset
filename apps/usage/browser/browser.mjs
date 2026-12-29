@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, firefox, webkit } from 'playwright-core';
 import { previewTime } from '../../../packages/usage/test/fixtures/dashboard-accounts.mjs';
+import { signedOffTime } from '../../../packages/usage/test/fixtures/signed-off-accounts.mjs';
 import { startServer } from './server.mjs';
 
 export const sizes = [{ width: 1440, height: 1000 }, { width: 390, height: 844 }];
@@ -17,8 +18,9 @@ export function launchBrowser() {
 }
 
 export async function scenario(browser, { set, viewport = sizes[0], mode = 'light', storage = {}, signIn,
-  allowStatusFailure = false } = {}, run) {
-  const server = await startServer({ set, now: previewTime, signIn });
+  allowStatusFailure = false, signedOff = false } = {}, run) {
+  const now = signedOff ? signedOffTime : previewTime;
+  const server = await startServer({ set, now, signIn, signedOff });
   let context;
   try {
     context = await browser.newContext({ viewport, colorScheme: mode, locale: 'en-US', timezoneId: 'UTC',
@@ -57,7 +59,7 @@ export async function scenario(browser, { set, viewport = sizes[0], mode = 'ligh
       if (/^\/?\/?127\.0\.0\.1:\d+\/api\/\S+ due to access control checks\.$/.test(message.text().trim())) return;
       errors.push(message.text());
     });
-    await page.clock.setFixedTime(new Date(previewTime));
+    await page.clock.setFixedTime(new Date(now));
     if (Object.keys(storage).length) await page.addInitScript((values) => {
       // New documents on reload use what the app saved, even if a test plants an older preference.
       try {

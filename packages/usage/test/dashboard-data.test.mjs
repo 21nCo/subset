@@ -7,6 +7,7 @@ import { isUsageHistory } from '../dist/history.js';
 import { isMeasureHistory } from '../dist/measure-history.js';
 import { catalog } from '../dist/providers/catalog.js';
 import { dashboardAccounts, previewTime as now } from './fixtures/dashboard-accounts.mjs';
+import { signedOffAccounts, signedOffTime } from './fixtures/signed-off-accounts.mjs';
 
 const load = async (file) => (await runnerImport(fileURLToPath(new URL('../src/dashboard/' + file + '.ts', import.meta.url)), { configFile: false })).module;
 const { liveAccount, readDashboard } = await load('live');
@@ -30,10 +31,11 @@ test('fixture uses both wire histories, catalog fields, and a tolerant frame for
   assert.equal(m.hiddenText(result.hiddenOnes), '1 hidden account not counted');
   assert.equal(find('hidden').pinned, true);
   assert.ok(!m.groupByProvider(result.accounts).flatMap((g) => g.accounts).includes(find('hidden')));
-  assert.deepEqual(m.PROVIDERS.map((p) => p.id), Object.keys(catalog));
+  assert.deepEqual(m.PROVIDERS.map((p) => p.id).sort(), Object.keys(catalog).sort());
   for (const p of m.PROVIDERS) {
     const original = catalog[p.id];
-    for (const key of ['name', 'category', 'credentials', 'scopeField']) assert.deepEqual(p[key], original[key]);
+    assert.equal(p.name, p.id === 'opencode' ? 'OpenCode Go' : original.name);
+    for (const key of ['category', 'credentials', 'scopeField']) assert.deepEqual(p[key], original[key]);
     if (p.credentials.some((field) => field.alsoAllows)) assert.match(p.docs, /^https:/);
   }
   assert.equal(m.provider('future-provider').id, 'unknown');
@@ -68,8 +70,8 @@ test('the ten missing reasons have words and each empty figure stays a sentence 
   const seen = new Set(result.accounts.flatMap((a) => a.missing.map((item) => item.reason)));
   assert.deepEqual(seen, new Set(Object.keys(words)));
   for (const reason of seen) assert.equal(m.missingText({ measure: 'spend', reason }), words[reason]);
-  for (const [id, kind, text] of [['no-days', 'spend', 'no completed day yet'], ['no-charges', 'spend', 'no charges yet'],
-    ['no-bill', 'spend', 'no open bill yet'], ['lab', 'cap', 'no limit set'], ['unlimited', 'credit', 'unlimited account, no wallet']]) {
+  for (const [id, kind, text] of [['no-days', 'spend', 'No completed day yet'], ['no-charges', 'spend', 'No charges yet'],
+    ['no-bill', 'spend', 'No open bill yet'], ['lab', 'cap', 'No limit set'], ['unlimited', 'credit', 'Unlimited account, no wallet']]) {
     const account = find(id);
     assert.equal(account.state, 'ok');
     assert.equal(m.gap(account, kind).short, text);
@@ -92,8 +94,9 @@ test('the refresh threshold and the older state differ, and next try uses the lo
   assert.equal(age(hour).state, 'older');
   const noon = new Date(2026, 11, 18, 12).getTime();
   const next = (hours) => m.nextTry({ nextReadAt: new Date(noon + hours * hour).toISOString() }, noon);
-  assert.match(next(1), /^Next try not before 1:00/);
-  assert.match(next(24), /Dec 19.*12:00/);
+  assert.match(next(1), /^Next try 1:00/);
+  assert.match(next(24), /^Next try tomorrow, 12:00/);
+  assert.match(next(48), /^Next try Dec 20, 12:00/);
   assert.equal(m.nextTry(find('current')), '');
 });
 
@@ -226,4 +229,44 @@ test('two whole spends keep separate labels, times and periods, and a negative b
   assert.match(m.capSub(item.caps[0]), /-\$1.00 left/);
   assert.equal(m.eventsFor([item]).length, 0);
   assert.match(item.problem, /Requests are refused/);
+});
+
+test('the accounts of the signed-off pictures pass the status check and say in a few words what is wrong', () => {
+  const picture = signedOffAccounts();
+  const { accounts, leftOut } = readDashboard(picture.status, picture.history, signedOffTime, picture.measures, picture.profiles.profiles);
+  assert.deepEqual([accounts.length, leftOut], [36, 2]);
+  const states = Object.fromEntries(accounts.filter((item) => item.state !== 'ok').map((item) => [item.id, [item.state, item.why]]));
+  assert.deepEqual(states, {
+    side: ['blocked', 'limit reached'], research: ['signed-out', 'sign in again'], field: ['waiting', 'collector not installed'],
+    older: ['older', 'Depot doesn’t answer'], 'no-bill': ['partly', 'credits not given'], boat: ['blocked', 'can’t start sandboxes'],
+    refused: ['key-refused', 'make a new key'], currency: ['partly', 'spend in another currency'], rail: ['partly', 'unit not given'],
+    'rail-team': ['blocked', 'over its limit'], 'rail-refused': ['key-refused', 'make a new key'],
+    'router-team': ['partly', 'key can’t see spend'], 'gateway-lab': ['partly', 'quota not read'],
+    waiting: ['waiting', undefined], missing: ['key-missing', undefined], 'gamma-lab': ['partly', 'credits not given'],
+  });
+  const spent = (id) => m.spendText(accounts.find((item) => item.id === id).spend);
+  assert.equal(spent('boat'), 'Dec 1 to today, machine time at list price');
+  assert.equal(spent('router'), 'Dec 1 to Dec 17');
+  assert.equal(spent('hosting'), 'Dec 1 to Dec 17');
+  assert.match(spent('insta'), /^Dec 1 to Dec 18, 1:00\sPM$/);
+});
+
+test('an amount from before a key stopped working is not in the total, and the copy whose key works counts instead', () => {
+  const picture = signedOffAccounts();
+  const see = (status) => readDashboard(status, picture.history, signedOffTime, picture.measures, picture.profiles.profiles).visible;
+  const all = see(picture.status);
+  const refused = all.find((item) => item.id === 'refused');
+  assert.equal(m.uncounted(refused), '$7.70 from before the key stopped working');
+  const sum = m.totals(all);
+  assert.equal(sum.spend, m.totals(all.filter((item) => item.id !== 'refused')).spend);
+  assert.equal(sum.readers, 11);
+  assert.match(sum.left, /1 whose key was refused/);
+  assert.equal(sum.categories.find((item) => item.id === 'hosting').spend, 184.6);
+
+  const status = { ...picture.status, accounts: picture.status.accounts.map((item) => item.id === 'refused' ? { ...item, sameAs: 'hosting' }
+    : item.id === 'hosting' ? { ...item, state: 'unauthorized', errors: refused.usage.errors } : item) };
+  const swapped = see({ ...status, accounts: status.accounts.map((item) => item.id === 'refused' ? { ...item, state: 'ok', errors: [], nextReadAt: null } : item) });
+  const [copy, original] = ['refused', 'hosting'].map((id) => swapped.find((item) => item.id === id));
+  assert.deepEqual([copy.sameAsId, original.sameAsId, original.sameAs], [undefined, 'refused', 'Personal']);
+  assert.equal(m.totals([copy, original]).spend, 7.7);
 });

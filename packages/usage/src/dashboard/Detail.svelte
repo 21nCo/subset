@@ -5,7 +5,7 @@
   import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
   import Button from '@subset.dev/ui/components/Button.svelte'; import TextField from '@subset.dev/ui/components/TextField.svelte'; import AlsoIn from './AlsoIn.svelte';
   import Mark from './Mark.svelte'; import Measures from './Measures.svelte'; import Problem from './Problem.svelte'; import Status from './Status.svelte'; import Text from './Text.svelte'; import TrendBlock from './TrendBlock.svelte'; import { cardTrend, moneyTrends, trendLater } from './trend.js';
-  import { bankedText, collectorHint, nextTry, removalDetail, stale, statusLineJson, wrapperScript, exact, readAt, nameOf, provider, sourceText, unavailableText, type Account } from './model.js';
+  import { bankedText, collectorHint, dayStamp, upper, removalDetail, stale, statusLineJson, wrapperScript, exact, readAt, nameOf, provider, sourceText, unavailableText, type Account } from './model.js';
   import type { UsageStore } from './store.svelte.js';
   let { account, store, wide = false, head = true, readonly = false }: { account: Account; store: UsageStore; wide?: boolean; head?: boolean; readonly?: boolean } = $props();
   const look = $derived(store.lookOf(provider(account.provider).category)); provideBars({ get style() { return look.bars; } });
@@ -38,22 +38,22 @@
       {#if account.scope}<div><dt>{provider(account.provider).scopeField?.label ?? 'ID'}</dt><dd>{account.scope}</dd></div>{/if}
       <div><dt>Last read</dt><dd class:stale={stale(account)}>{readAt(account) === null ? 'Not read yet' : exact(readAt(account)!)}</dd></div>
       {#if collector}<div><dt>Collector</dt><dd>{collectorHint(account, store.visible)}
-        {#if collector.chained} The previous status line still runs.{/if}
+        {#if collector.chained}{' '}The previous status line still runs.{/if}
         {#if !locked && changeable}<span class="do"><Button size="sm" variant={collector.state === 'installed' ? 'secondary' : 'primary'} disabled={busy || store.actionBusy} onclick={() => void install()}>{busy ? 'Working…' : collector.state === 'installed' ? 'Uninstall' : 'Install collector'}</Button></span>{/if}
       </dd></div>{/if}
       {#if profile && !locked}
         {#if profile.claudeLaunchCommand || profile.factoryLaunchCommand}<div><dt>Launch</dt><dd>{@render command('launch command', profile.claudeLaunchCommand ?? profile.factoryLaunchCommand!)}</dd></div>{/if}
-        {#if profile.collectCommand}<div><dt>Manual setup</dt><dd>
+        {#if profile.collectCommand}<div><dt>Manual setup</dt><dd><details><summary>Show the steps</summary>
           {#if collector?.settingsFile || profile.claudeSettingsFile}<code>{collector?.settingsFile ?? profile.claudeSettingsFile}</code>{/if}
           {@render command('status line JSON', statusLineJson(profile.collectCommand))}
           {@render command('collector command', profile.collectCommand)}
           <p>To keep another status line, replace its path in this example before using it.</p>
           {@render command('wrapper script', wrapperScript(profile.collectCommand))}
-        </dd></div>{/if}
+        </details></dd></div>{/if}
       {/if}
-      {#if account.nextReadAt}<div><dt>Next try</dt><dd>{nextTry(account)}. Refresh doesn’t change that.</dd></div>{/if}
+      {#if account.nextReadAt}<div><dt>Next try</dt><dd>{upper(dayStamp(Date.parse(account.nextReadAt)))}, not sooner. Refresh doesn’t change that.</dd></div>{/if}
       {#if account.sameAs}<div><dt>Same account</dt><dd>Also connected as {account.sameAs}. Totals count it once.</dd></div>{/if}
-      {#if unavailableText(account.provider)}<div><dt>Not offered</dt><dd>{unavailableText(account.provider)}</dd></div>{/if}
+      {#if unavailableText(account.provider, [account])}<div><dt>Not offered</dt><dd>{unavailableText(account.provider, [account])}</dd></div>{/if}
     </dl></div>
   {#if profile && !locked}<div class="foot">
     {#if removing}<p>Subset forgets this account and its history. {removalDetail(profile)}</p><Button size="sm" onclick={() => { removing = false; }}>Keep</Button><Button size="sm" variant="danger" disabled={store.actionBusy} onclick={async () => { if (await store.remove(account.id)) removing = false; }}>Remove account</Button>
@@ -66,6 +66,7 @@
   .stale { color: var(--ui-usage-warn-text); }
   code { display: block; font-family: var(--ui-usage-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
   dd p, .later { font-size: var(--ui-font-size-xs); color: var(--ui-color-text-muted); }
+  summary { width: fit-content; cursor: pointer; border-radius: var(--ui-radius-control); } summary:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
   dd p { margin-top: var(--ui-space-2); }
   .detail { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: var(--ui-space-4); }
   .head > :global(.wrap) { max-width: 50%; } .head { display: flex; align-items: center; gap: var(--ui-space-3); } .head div { flex: 1; min-width: 0; } .head p, dt { color: var(--ui-color-text-muted); font-size: var(--ui-font-size-sm); }

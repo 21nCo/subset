@@ -5,14 +5,14 @@
   let { accounts, horizon, limit = 6, open }: { accounts: Account[]; horizon: number; limit?: number; open: (id: string) => void } = $props();
   let all = $state(false);
   const later = $derived(endsLater(accounts, horizon));
-  const none = $derived(undated(accounts).flatMap((account) => account.credits.map((credit) => ({ account, credit })))); const shown = $derived(all ? none : none.slice(0, limit));
+  const none = $derived(undated(accounts).flatMap((account) => account.credits.map((credit) => ({ account, credit, named: account.credits.length > 1 })))); const shown = $derived(all ? none : none.slice(0, limit));
 </script>
 
 {#snippet item(account: Account, text: string)}<li><ListButton onclick={() => open(account.id)}><Mark id={account.provider} size={14} /><span>{provider(account.provider).name} <em>{nameOf(account)}</em></span><b>{text}</b></ListButton></li>{/snippet}
 
 {#if later.length || none.length}<div class="balances">
-  {#if later.length}<h3>Ends later</h3><ul>{#each later as event (event.key)}{@render item(event.account, event.estimate ? `${event.text}, estimate` : `${event.credit!.label} · ${balance(event.credit!)}, ${event.text.replace(/^./, (first) => first.toLowerCase())}`)}{/each}</ul>{/if}
-  {#if none.length}<h3>No known end</h3><ul>{#each shown as { account, credit } (JSON.stringify([account.id, credit.id ?? credit.label]))}{@render item(account, `${credit.label} · ${balance(credit)}`)}{/each}
+  {#if later.length}<h3>Ends later</h3><ul>{#each later as event (event.key)}{@render item(event.account, event.estimate ? `${event.text}, estimate` : `${balance(event.credit!)}, ${event.text.replace(/^./, (first) => first.toLowerCase())}`)}{/each}</ul>{/if}
+  {#if none.length}<h3>No known end</h3><ul>{#each shown as { account, credit, named } (JSON.stringify([account.id, credit.id ?? credit.label]))}{@render item(account, `${named ? `${credit.label} · ` : ''}${balance(credit)}`)}{/each}
     {#if none.length > limit}<li class="more"><Button size="sm" variant="ghost" onclick={() => { all = !all; }}>{all ? 'Show fewer' : `${none.length - limit} more`}</Button></li>{/if}</ul>{/if}
 </div>{/if}
 

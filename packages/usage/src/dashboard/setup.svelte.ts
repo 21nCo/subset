@@ -2,7 +2,7 @@ import { credentialEnvAllowed, HARNESS_PROVIDERS, type KnownUsageProvider } from
 import { cleanLabel, isErrorKind } from '../measures.js';
 import { DashboardError, validAddition, type Addition } from './client.js';
 import { errorText } from './live.js';
-import { loginName, loginOptions, loginService, provider, type Method } from './model.js';
+import { loginName, loginOptions, loginService, provider, toolName, type Method } from './model.js';
 import type { UsageStore } from './store.svelte.js';
 
 export interface Draft {
@@ -11,7 +11,7 @@ export interface Draft {
 }
 export type Check = { state: 'idle' | 'checking' | 'ok' | 'missing' | 'refused'; text: string; gives?: string[] };
 interface Option {
-  value: string; text: string; usedBy?: string; ask?: 'browser' | 'folder';
+  value: string; text: string; /** Where the sign-in is kept, and what adding it leaves as it is. */ from?: string; note?: string; usedBy?: string; ask?: 'browser' | 'folder';
   stored?: { provider: KnownUsageProvider; login: string; entryId?: string };
 }
 const initial = (): Draft => ({ provider: '', name: '', method: 'env', credentials: {}, scope: '', value: '', folder: '', install: true });
@@ -46,12 +46,12 @@ export class SetupForm {
   get signins() {
     const id = this.item?.id;
     const options: Option[] = [];
-    const usedBy = (which: 'current' | 'defaultClaude') => this.siblings.find((item) => item.profile?.[which])?.name;
+    const used = (which: 'current' | 'defaultClaude') => { const account = this.siblings.find((item) => item.profile?.[which]); return { usedBy: account?.name, from: account?.source.value }; };
     if (id === 'codex-chatgpt') options.push(
-      { value: 'current', text: loginOptions.current, usedBy: usedBy('current') },
-      { value: 'browser', text: loginOptions.browser, ask: 'browser' });
+      { value: 'current', text: loginOptions.current, ...used('current') },
+      { value: 'browser', text: loginOptions.browser, ask: 'browser', note: 'Codex stays signed in as it is.' });
     if (id === 'claude-code') options.push(
-      { value: 'claude-default', text: loginOptions['claude-default'], usedBy: usedBy('defaultClaude') },
+      { value: 'claude-default', text: loginOptions['claude-default'], ...used('defaultClaude') },
       { value: 'folder', text: loginOptions.folder, ask: 'folder' });
     if (this.store.localSignIns && id) {
       for (const tool of HARNESS_PROVIDERS) {
@@ -59,7 +59,7 @@ export class SetupForm {
         for (const { kind, entryId, email } of this.store.storedLogins[tool] ?? []) {
           if (!loginService.has(kind) || (loginService.get(kind) !== id && tool !== id)
             || (id === 'opencode' && kind !== 'opencode-go')) continue;
-          options.push({ value: JSON.stringify([tool, kind, entryId]), text: `${email ? cleanLabel(email) : loginName(kind)}, from ${provider(tool).name}`,
+          options.push({ value: JSON.stringify([tool, kind, entryId]), text: `${email ? cleanLabel(email) : loginName(kind)}, from ${toolName(tool)}`, from: `${toolName(tool)} login`,
             stored: { provider: tool, login: kind, ...(entryId ? { entryId } : {}) } });
         }
       }
@@ -158,7 +158,7 @@ export class SetupForm {
           const names = this.found(slot);
           // The list ends at 20 names; a name beyond it is for the server to check.
           if (names.length < 20 && !names.some((option) => option.value === variable)) {
-            this.check = { state: 'missing', text: `This variable isn’t set where Subset runs. ${this.restart}` };
+            this.check = { state: 'missing', text: `${variable} isn’t set where Subset runs. Set it, then restart Subset.` };
             return false;
           }
         }

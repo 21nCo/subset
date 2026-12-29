@@ -2,19 +2,21 @@
 <script lang="ts">
   import MeasureNotes from './MeasureNotes.svelte';
   import TextLink from '@subset.dev/ui/components/TextLink.svelte'; import type { Snippet } from 'svelte'; import Meter from './Meter.svelte'; import { chosenBars } from './bars.js'; import ArrowCounterClockwiseIcon from 'phosphor-svelte/lib/ArrowCounterClockwiseIcon'; import Icon from '@subset.dev/ui/components/Icon.svelte'; import TrendUpIcon from 'phosphor-svelte/lib/TrendUpIcon'; import { compactDuration } from '../present.js';
-  import { about, aged, clock, DAY, exact, provider, quotasIn, shortLabel, amount, daily, lasts, noEstimate, endTone, paceOf, balance, budgetHelp, capSub, capText, capValue, creditEnd, measureKind, measuresLeftText, missingText, MEASURES, share, spendText, tone, usd, type Account, type Measure } from './model.js';
+  import { about, aged, clock, DAY, exact, provider, quotasIn, shortLabel, amount, daily, lasts, noEstimate, endTone, paceOf, balance, budgetLimit, capFull, endDay, capSub, capText, capValue, creditEnd, measureKind, measuresLeftText, missingText, MEASURES, share, spendText, tone, upper, usd, type Account, type Measure } from './model.js';
   let { account, percent = 'used', full = false, resets, chart, group, money = true }: { /** The tab whose limits show, on an account whose limits come in groups. */ group?: string; /** Off leaves out credits and extra usage where there are limits to show instead. */ money?: boolean; account: Account; percent?: 'used' | 'left'; full?: boolean; /** Opens when each quota starts again. */ resets?: (label: string) => void; /** The quota chart, between the quotas and the money. */ chart?: Snippet } = $props();
   const cut = <T,>(list: T[] | null | undefined, count: number) => full || account.state === 'blocked' ? list ?? [] : (list ?? []).slice(0, count);
   const quotas = $derived(full ? account.quota ?? [] : quotasIn(account, group)); const pass = $derived(!full && quotas.length > 0 && provider(account.provider).category === 'coding'); const rest = $derived(full || account.state === 'blocked' || money || !pass);
   const bars = chosenBars(); const pairs = $derived(!full && bars?.style === 'ring' && quotas.length > 0);
   /** The pace in as few words as it takes, where the figure stands beside it. */ const brief = (text: string) => text.replace('On pace · ', '').replace('Runs out', 'Out');
+  /** A card says a reason that several measures share once. */
+  const said = (entry: Account['missing'][number]) => account.missing.find((item) => item.note === entry.note) === entry;
   const more = $derived(full || account.state === 'blocked' || !rest ? 0 : (rest ? Math.max(0, (account.credits?.length ?? 0) - 2) + Math.max(0, (account.caps?.length ?? 0) - 2) : 0) + Math.max(0, (account.includes?.length ?? 0) - 1));
 </script>
 
 {#snippet missing(measure: Measure)}
   {#each account.missing.filter((entry) => measureKind(entry.measure) === measure) as entry}
     <div class="m"><span class="k">{MEASURES[measure]}</span><span class="v none">{missingText(entry)}</span>
-      {#if entry.note && entry.note !== missingText(entry)}<span class="n">{entry.note}</span>{/if}</div>
+      {#if entry.note && upper(entry.note) !== missingText(entry) && (full || said(entry))}<span class="n">{entry.note}</span>{/if}</div>
   {/each}
 {/snippet}
 
@@ -33,23 +35,24 @@
     <div class="m"><span class="k">{credit.label}</span><b class="v" class:owed={credit.amount < 0}>{balance(credit)}</b>
       {#if full}{#if credit.expiresInD !== undefined}<span class={`n t-${endTone(credit.expiresInD)}`} class:urgent={credit.expiresInD <= 10}>{creditEnd(credit)}</span>{:else}<span class="n">No expiry reported</span>{/if}
         {#if credit === account.credits?.[0]}{#if lasts(account) !== null}<span class={`n t-${endTone(lasts(account)!)}`} class:urgent={lasts(account)! <= 10}>{about(lasts(account)!)} left, estimated at {usd(daily(account)!)} a day</span>{:else if noEstimate(account)}<span class="n">{noEstimate(account)}</span>{/if}{/if}
-      {:else}{@const ends = credit === account.credits?.[0] ? lasts(account) : null}{#if ends !== null || credit.expiresInD !== undefined}<span class="meta">{#if ends !== null}<span class={`t-${endTone(ends)}`} class:urgent={ends <= 10} data-ui-tip={`Estimated at ${usd(daily(account)!)} a day`}>{about(ends)} left, estimate</span>{/if}{#if credit.expiresInD !== undefined}<span class={`end t-${endTone(credit.expiresInD)}`} class:urgent={credit.expiresInD <= 10}>{creditEnd(credit)}</span>{/if}</span>{/if}{/if}
-      <span class="n"><MeasureNotes {account} figure={credit} /></span></div>
+      {:else}{@const ends = credit === account.credits?.[0] ? lasts(account) : null}{#if ends !== null || credit.expiresInD !== undefined}<span class="meta">{#if ends !== null}<span class={`t-${endTone(ends)}`} class:urgent={ends <= 10} data-ui-tip={`Estimated at ${usd(daily(account)!)} a day`}>{about(ends)} left</span>{/if}{#if credit.expiresInD !== undefined}<span class={`end t-${endTone(credit.expiresInD)}`} class:urgent={credit.expiresInD <= 10}>{creditEnd(credit)}</span>{/if}</span>{/if}{/if}
+      {#if full}<span class="n"><MeasureNotes {account} figure={credit} full /></span>{:else if credit.price}<span class="n">{credit.price}</span>{/if}</div>
   {/each}{@render missing('credit')}
   {#each account.spends ?? [] as spend (spend.id)}
-    <div class="m total"><span class="k">{spend.label}</span><b class="v">{usd(spend.amount)}</b><span class="n">{spendText(spend)}<MeasureNotes {account} figure={spend} /></span></div>
+    <div class="m total"><span class="k">{full || (account.spends?.length ?? 0) > 1 ? spend.label : 'Spend'}</span><b class="v">{usd(spend.amount)}</b><span class="n">{spendText(spend, full)}{#if full}<MeasureNotes {account} figure={spend} full />{/if}</span></div>
   {/each}{@render missing('spend')}
   {#each cut(account.caps, 2) as cap (cap.id ?? cap.label)}{@const used = share(cap)}
-    <div class="m"><span class="k">{cap.label}</span><b class={used === null ? 'v' : `v t-${tone(used)}`} class:hot={used !== null && used >= 85} class:owed={cap.left !== undefined && cap.left <= 0}>{capValue(cap, percent)}{#if used !== null}<small>{percent} of {usd(cap.limit!)}</small>{/if}</b>
+    <div class="m"><span class="k">{cap.label}</span><b class={used === null ? 'v' : `v t-${tone(used)}`} class:hot={used !== null && used >= 85} class:owed={cap.left !== undefined && cap.left <= 0}>{capValue(cap, percent)}{#if used !== null}<small>{percent} of {budgetLimit(cap.limit!)}</small>{/if}</b>
       {#if used !== null}<Meter track value={used} {percent} label={cap.label} />{/if}
-      <span class="n">{capSub(cap)}. {cap.covers !== cap.label ? `${cap.covers}. ` : ''}{capText(cap)} {budgetHelp(account.provider)}<MeasureNotes {account} figure={cap} /></span></div>
+      {#if full}<span class="n">{capSub(cap)}. {capFull(cap, account.provider)}<MeasureNotes {account} figure={cap} full /></span>
+      {:else}{#if used === null}<span class="n">{cap.limit === undefined ? 'Limit not reported' : 'Used amount not reported'}</span>{/if}<span class="n">{used !== null ? `${usd(cap.used!)} used. ` : ''}{capText(cap)}</span>{/if}</div>
   {/each}{#if account.caps === null}<div class="m"><span class="k">Budget</span><span class="v none">None set</span></div>{/if}{@render missing('cap')}
   {#each cut(account.includes, 1) as item (item.id ?? item.label)}
     {@const gone = item.included !== undefined && item.left !== undefined ? item.included - item.left : undefined}
     {@const value = gone !== undefined && percent === 'used' ? gone : item.left ?? item.included}
-    <div class="m"><span class="k">{item.label}</span><b class="v">{value === undefined ? 'Unknown' : amount(value, item.unit)}{#if item.left !== undefined}<small>{gone !== undefined ? `of ${item.unit === 'USD' ? usd(item.included!) : item.included!.toLocaleString('en-US')} ${percent}` : 'left'}</small>{/if}</b>
+    <div class="m"><span class="k">{item.label}</span><b class="v">{value === undefined ? 'Unknown' : amount(value, item.unit)}{#if item.left !== undefined}<small>{gone !== undefined ? `of ${item.unit === 'USD' ? budgetLimit(item.included!) : item.included!.toLocaleString('en-US')} ${percent}` : 'left'}</small>{/if}</b>
       {#if gone !== undefined && item.included && item.included > 0}<Meter track value={gone / item.included * 100} {percent} label={item.label} />{/if}
-      <span class="n">{gone !== undefined ? `${percent === 'used' ? `${amount(item.left!, item.unit)} left` : `${amount(gone, item.unit)} used`}. ` : ''}Included in the plan{item.renews ? `, renews ${item.renews}` : ''}{item.endsOn ? `, contract ends ${item.endsOn}` : ''}<MeasureNotes {account} figure={item} /></span></div>
+      <span class="n">{gone !== undefined ? `${percent === 'used' ? item.left! < 0 ? 'Used up' : `${amount(item.left!, item.unit)} left` : `${amount(gone, item.unit)} used`}. ` : ''}Included in the plan{item.renews ? `, renews ${item.renews}` : ''}{item.endsOn ? `, contract ends ${endDay(item.endsOn)}` : ''}{#if full}<MeasureNotes {account} figure={item} full />{/if}</span></div>
   {/each}{@render missing('plan')}
   </div>{/if}{#if account.measuresLeftOut}<span class="n">{measuresLeftText(account)}</span>{/if}{#if more}<span class="n">{more} more in the account’s details</span>{/if}
 </div>

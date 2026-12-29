@@ -6,6 +6,7 @@
   echarts.use([CustomChart, LineChart, GridComponent, MarkLineComponent, TooltipComponent, SVGRenderer]);
   let { trend, name, height = 104 }: { trend: Trend; /** Whose trend, for a screen reader. */ name: string; height?: number } = $props();
   let element: HTMLDivElement | undefined = $state(); let chart: echarts.ECharts | undefined; let theme = $state(0);
+  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
   const COLOURS = ['--ui-usage-s1', '--ui-usage-s2', '--ui-usage-s3', '--ui-usage-s4'];
   /** The kit's colours as the browser resolves them, since the chart can't read a variable. */
   const colours = (node: HTMLElement) => {
@@ -57,10 +58,9 @@
   function render() {
     if (!element?.clientWidth) return;
     chart ??= echarts.init(element, undefined, { renderer: 'svg' }); const c = colours(element); const percent = trend.kind === 'percent'; const bars = trend.kind === 'bars'; const days = trend.days;
-    const label = (at: number) => {
-      const index = trend.series[0].points.findIndex(([time]) => time === at);
-      const day = days?.[index];
-      return day?.today ? 'Today so far' : day ? dayLabel(day.date) : '';
+    const label = (at: number, short = false) => {
+      const day = days?.[trend.series[0].points.findIndex(([time]) => time === at)];
+      return !day ? '' : short ? weekday.format(Date.parse(day.date)) : dayLabel(day.date);
     };
     const tip = (params: { dataIndex: number }[]) => {
       if (!params.length) return '';
@@ -72,7 +72,7 @@
     chart.setOption({
       animation: false, color: c.lines, grid: { left: percent ? 30 : 38, right: 6, top: 8, bottom: 20 },
       tooltip: { trigger: 'axis', confine: true, formatter: percent ? undefined : tip, transitionDuration: 0, backgroundColor: c.surface, borderColor: c.line, textStyle: { color: c.ink, fontSize: 12, fontFamily: 'inherit' }, valueFormatter: (input: unknown) => typeof input === 'number' ? value(input) : 'No reading', axisPointer: { type: bars ? 'none' : 'line', lineStyle: { color: c.line }, label: percent ? undefined : { formatter: ({ value: at }: { value: unknown }) => label(Number(at)) } } },
-      xAxis: { type: 'time', min: trend.start, max: trend.end, minInterval: percent ? undefined : 86_400_000, axisLine: { onZero: false, lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.text, fontSize: 10, hideOverlap: true, showMaxLabel: percent ? undefined : true, alignMaxLabel: percent ? undefined : 'right', customValues: percent ? undefined : trend.series[0].points.map(([at]) => at), formatter: percent ? { day: '{ee}', hour: '{HH}:{mm}' } : label }, splitLine: { show: false } },
+      xAxis: { type: 'time', min: trend.start, max: trend.end, minInterval: percent ? undefined : 86_400_000, axisLine: { onZero: false, lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.text, fontSize: 10, hideOverlap: true, customValues: percent ? undefined : trend.series[0].points.map(([at]) => at), formatter: percent ? { day: '{ee}', hour: '{HH}:{mm}' } : (at: number) => label(at, true) }, splitLine: { show: false } },
       yAxis: { type: 'value', ...(percent ? { min: 0, max: 100, interval: 50 } : { min: below < 0 ? undefined : 0, splitNumber: 2 }), axisLabel: { color: c.text, fontSize: 10, formatter: axis, hideOverlap: true }, splitLine: { lineStyle: { color: c.line, type: 'dashed' } } },
       series: bars ? [spendBars(c)] : trend.series.map((item, index) => ({
         name: item.name, type: 'line', data: below < 0 ? item.points.map(([at, input]) => ({ value: [at, input], itemStyle: { color: input !== null && input < 0 ? c.bad : c.lines[0] } })) : item.points, showSymbol: item.points.length < 9, symbol: 'circle', symbolSize: 4, connectNulls: false,

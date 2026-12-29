@@ -36,7 +36,7 @@ test('setup checks a variable and scope before saving, rejects a pasted key, and
 
     await variable(page).fill('OPENROUTER_MISSING_KEY');
     await submit(page).click();
-    await message(page, /variable isn.t set/i);
+    await message(page, /_[A-Z]+ isn.t set where Subset runs/);
     assert.equal(posted(server, 'POST /api/profiles/check'), 1);
     const fake = ['test', 'api', 'token'].join('-');
     assert.equal(await paste(variable(page), fake), false);

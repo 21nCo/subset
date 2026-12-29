@@ -5,22 +5,22 @@
 <script lang="ts">
   import { dayText } from './graphs.js';
   import ArrowsOutSimpleIcon from 'phosphor-svelte/lib/ArrowsOutSimpleIcon'; import IconButton from '@subset.dev/ui/components/IconButton.svelte'; import type { Trend } from './trend.js';
-  let { trend, name, height = 104, open, showSpendName = false }: { trend: Trend; showSpendName?: boolean; name: string; height?: number; open?: () => void } = $props();
+  let { trend, name, height = 104, open, notes = false, showSpendName = false }: { trend: Trend; /** Says under the chart how its days were obtained. */ notes?: boolean; showSpendName?: boolean; name: string; height?: number; open?: () => void } = $props();
 </script>
 
-<div class="trend"><div class="top"><span>{#if showSpendName && trend.kind === 'bars'}{trend.series[0].name} · {/if}{trend.label}{#if trend.unit === 'credits'} · credits{/if}</span>{#if open}<IconButton icon={ArrowsOutSimpleIcon} size="sm" variant="ghost" class="expand" label={`Expand trend chart of ${name}`} hint="Expand trend chart" onclick={open} />{/if}</div>
+<div class="trend"><div class="top"><span>{#if showSpendName && trend.kind === 'bars'}{trend.series[0].name} · {/if}{trend.label}{#if trend.unit === 'credits' && !/credits/i.test(trend.label)}{' · '}credits{/if}</span>{#if open}<IconButton icon={ArrowsOutSimpleIcon} size="sm" variant="ghost" class="expand" label={`Expand trend chart of ${name}`} hint="Expand trend chart" onclick={open} />{/if}</div>
   <figure>
     <div class="room" style:height={`${height}px`}>
       {#await load() then { default: TrendChart }}<TrendChart {trend} {name} {height} />
       {:catch}<p>The chart could not be loaded. {trend.text}</p>{/await}
     </div>
     {#if trend.series.length > 1}<figcaption>{#each trend.series as item, index (index)}<span><i style={`background:var(--ui-usage-s${index + 1})`}></i>{item.name}</span>{/each}</figcaption>{/if}
-    {#each trend.days ?? [] as day (day.date)}
+    {#if notes}{#if trend.source}<p>{trend.source}</p>{/if}{#each trend.days ?? [] as day (day.date)}
       {#if day.amount !== null && day.fromDate}<p>{dayText(day)}</p>
       {:else if trend.kind === 'bars' && day.today && day.amount !== null}
         <p>{day.amount === 0 ? dayText(day) : 'The lighter bar is today so far.'}</p>
       {/if}
-    {/each}
+    {/each}{/if}
   </figure>
 </div>
 

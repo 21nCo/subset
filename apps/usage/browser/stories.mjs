@@ -120,7 +120,7 @@ export const surfaces = [
   ['41-loading', async ({ page }) => page.getByRole('status', { name: 'Loading accounts' }).waitFor(), { set: 'loading' }],
   ['42-refresh-failed', async ({ page }) => {
     await button(page, 'Refresh').click();
-    await page.getByRole('alert').filter({ hasText: /Could not refresh usage.*last values it read/ }).waitFor();
+    await page.getByRole('alert').filter({ hasText: /Could not refresh usage\. These are the last values it read/ }).waitFor();
     await page.getByRole('heading', { name: 'Spend this period' }).waitFor();
   }, { set: 'offline', allowStatusFailure: true }],
   ['43-many-accounts', async ({ page }) => {

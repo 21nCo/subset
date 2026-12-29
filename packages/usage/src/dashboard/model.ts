@@ -39,6 +39,13 @@ const dailySpend: Partial<Record<UsageProvider, { zone: 'UTC' | 'America/Los_Ang
 };
 export const spendZone = (id: UsageProvider) => dailySpend[id]?.zone ?? 'UTC';
 
+/** These give the name of the plan without a measure of what it includes. */
+const PLAN_NAMES = new Set<string>(['codex-chatgpt', 'claude-code', 'cursor-local', 'devin', 'opencode']);
+/** How Subset reads an account, where the tool behind it has a name of its own. */
+const READS: Partial<Record<UsageProvider, string>> = {
+  'codex-chatgpt': 'the Codex CLI sign-in', 'claude-code': 'the Claude Code status line', antigravity: 'the Antigravity CLI status line',
+};
+
 function describe(info: ProviderInfo): Provider {
   const { id, offers, credentials, signIn } = info;
   const supports: Measure[] = [];
@@ -48,17 +55,25 @@ function describe(info: ProviderInfo): Provider {
     if (offers[type] !== 'no') supports.push(kind);
     if (offers[type] === 'part') needs[kind] = 'Some accounts';
   }
+  if (PLAN_NAMES.has(id) && !supports.includes('plan')) supports.push('plan');
   if (id === 'railway') Object.assign(needs, { credit: 'Not yet', spend: 'Not yet', cap: 'Not yet' });
   if (id === 'openrouter') needs.spend = 'Activity permission';
   if (id === 'depot') Object.assign(needs, { spend: 'Full token', plan: 'Yearly contract' });
   if (credentials.length > 1) needs.cap = 'Second key';
   const methods: Method[] = credentials.length ? ['env'] : [];
   if (signIn !== 'env-key') methods.push('signin');
-  const reads = { 'env-key': 'the usage API', 'local-login': 'the local sign-in', cli: 'the CLI sign-in', snapshot: 'the CLI status line' }[signIn];
-  return { ...info, supports, methods, needs, reads, reportsDays: !!dailySpend[id], estimates: dailySpend[id]?.estimates ?? false };
+  const reads = READS[id] ?? { 'env-key': `the ${info.name} usage API`, 'local-login': 'the local sign-in', cli: 'the CLI sign-in', snapshot: 'the CLI status line' }[signIn];
+  // The tool keeps its own name; what has a quota is its Go plan.
+  return { ...info, name: id === 'opencode' ? loginName('opencode-go') : info.name, supports, methods, needs, reads, reportsDays: !!dailySpend[id], estimates: dailySpend[id]?.estimates ?? false };
 }
 
-export const PROVIDERS = Object.values(catalog).map(describe);
+/** The order of the cards, the filters and the lists. */
+const PLACE: UsageProvider[] = ['codex-chatgpt', 'claude-code', 'cursor-local', 'antigravity', 'factory-droid', 'amp', 'devin', 'opencode',
+  'depot', 'boat', 'instabox', 'vercel', 'railway', 'digitalocean', 'openrouter', 'vercel-ai-gateway', 'xai', 'gamma', 'manus'];
+const placeOf = (id: UsageProvider) => PLACE.includes(id) ? PLACE.indexOf(id) : PLACE.length;
+export const PROVIDERS = Object.values(catalog).map(describe).sort((a, b) => placeOf(a.id) - placeOf(b.id));
+/** A tool that keeps logins, by its own name. */
+export const toolName = (id: string) => (catalog as Record<string, ProviderInfo | undefined>)[id]?.name ?? id;
 // Stored logins belong under their service. Only OpenCode also has a plan of its own.
 export const hasPage = (id: UsageProvider) => !HARNESS_PROVIDERS.includes(id) || id === 'opencode';
 export const setupProviders = PROVIDERS.filter((item) => hasPage(item.id));
@@ -70,7 +85,7 @@ const unknown: Provider = {
 const byId = new Map<string, Provider>(PROVIDERS.map((item) => [item.id, item]));
 export const provider = (id: string): Provider => byId.get(id) ?? unknown;
 export const loginService = new Map<string, UsageProvider>([['chatgpt', 'codex-chatgpt'], ['claude', 'claude-code'], ['opencode-go', 'opencode']]);
-export const loginName = (kind: string) => kind === 'opencode-go' ? 'OpenCode Go' : provider(loginService.get(kind) ?? '').name;
+export function loginName(kind: string): string { return kind === 'opencode-go' ? 'OpenCode Go' : provider(loginService.get(kind) ?? '').name; }
 export const loginOptions = {
   current: 'The current Codex sign-in', browser: 'Another ChatGPT account, in the browser',
   'claude-default': 'The default Claude Code sign-in', folder: 'Another Claude Code folder',
@@ -91,7 +106,7 @@ interface Figure extends Partial<Base> {
   label: string; worked?: boolean; parts?: Reading[];
 }
 export interface Credit extends Figure, MoneyHistory {
-  amount: number; unit: 'USD' | 'credits'; expiresInD?: number; expiresAt?: string | null; earliest?: boolean;
+  amount: number; unit: 'USD' | 'credits'; price?: string; expiresInD?: number; expiresAt?: string | null; earliest?: boolean;
 }
 export interface Spend extends Figure, MoneyHistory {
   amount: number; from: string | null; to?: string; periodStart: string | null; periodEnd: string | null;
@@ -126,9 +141,9 @@ export const DAY = 86_400_000;
 export const supports = (account: Account, measure: Measure) => provider(account.provider).supports.includes(measure);
 const NOUN: Record<Measure, string> = { quota: 'quotas', credit: 'credit balances', spend: 'spend', cap: 'budgets', plan: 'a plan' };
 /** What a provider has no way to report. Said once per provider, never as an error. */
-export const unavailableText = (id: string) => {
+export const unavailableText = (id: string, accounts: Account[] = []) => {
   if (provider(id).id === 'unknown') return '';
-  const names = (['quota', 'credit', 'spend', 'cap', 'plan'] as Measure[]).filter((measure) => !provider(id).supports.includes(measure)).map((measure) => NOUN[measure]);
+  const names = (['quota', 'credit', 'spend', 'cap', 'plan'] as Measure[]).filter((measure) => !provider(id).supports.includes(measure) && !(measure === 'plan' && accounts.some((account) => account.plan))).map((measure) => NOUN[measure]);
   return names.length ? `${provider(id).name} doesn’t report ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]}.` : '';
 };
 const GAP: Record<Gap, string> = {
@@ -137,7 +152,8 @@ const GAP: Record<Gap, string> = {
   no_permission: 'Not allowed for this key', failed: 'Could not be read', other_currency: 'In another currency', unknown: 'Unknown',
 };
 export const basisText = (item: Pick<Figure, 'basis'>) => item.basis === 'calculated' ? 'Worked out by Subset' : 'Reported';
-export const missingText = (item: MissingMeasure) => item.reason === 'no_figure' && item.note ? item.note : GAP[item.reason];
+export const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const missingText = (item: MissingMeasure) => item.reason === 'no_figure' && item.note ? upper(item.note) : GAP[item.reason];
 export function gap(account: Account, measure: Measure) {
   const reason = account.gaps?.[measure];
   if (!reason) return null;
@@ -149,7 +165,7 @@ export function gap(account: Account, measure: Measure) {
 }
 export const absent = (account: Account, measure: Measure) => gap(account, measure)?.short ??
   (['signed-out', 'key-refused', 'down', 'key-missing', 'id-not-found'].includes(account.state) ? 'Not read' : 'Not reported');
-export const nextTry = (account: Account, now = clock.now) => account.nextReadAt ? `Next try not before ${stamp(Date.parse(account.nextReadAt), now)}` : '';
+export const nextTry = (account: Account, now = clock.now) => account.nextReadAt ? `Next try ${dayStamp(Date.parse(account.nextReadAt), now)}` : '';
 export const nameOf = (account: Account) => account.name || account.who || provider(account.provider).name;
 /** A percentage as the setting shows it: used, or left. */
 export const shown = (used: number, percent: 'used' | 'left') => percent === 'used' ? Math.min(100, Math.max(0, used)) : Math.max(0, 100 - used);
@@ -163,6 +179,8 @@ export const ago = (minutes: number | null) => minutes === null ? 'Never read' :
 export const readAt = (account: Pick<Account, 'observedAt'>) => account.observedAt ? Date.parse(account.observedAt) : null;
 const same = (time: number, now: number) => new Date(time).toDateString() === new Date(now).toDateString();
 export const stamp = (time: number | null, now = clock.now) => time === null ? 'Never' : new Date(time).toLocaleString('en-US', same(time, now) ? { timeStyle: 'short' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+/** The time alone today, the word tomorrow for the next day, and the date after that. */
+export const dayStamp = (time: number, now = clock.now) => same(time, new Date(now).setDate(new Date(now).getDate() + 1)) ? `tomorrow, ${new Date(time).toLocaleString('en-US', { timeStyle: 'short' })}` : stamp(time, now);
 export const exact = (time: number) => new Date(time).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
 export const stale = (account: Account) => account.stale;
@@ -216,7 +234,7 @@ export const sourceText = (account: Account) => account.credentials ? `Key in ${
 
 /** Share of a budget used, only when the provider gives both numbers. */
 export const share = (cap: Cap): number | null => cap.limit && cap.used !== undefined ? cap.used / cap.limit * 100 : null;
-const budgetLimit = (value: number) => usd(value, Number.isInteger(value));
+export const budgetLimit = (value: number) => usd(value, Number.isInteger(value));
 export const capValue = (cap: Cap, percent: 'used' | 'left' = 'used'): string => { const used = share(cap); if (cap.left !== undefined && cap.left <= 0) return 'Used up'; if (used !== null) return `${Math.round(shown(used, percent))}%`; return cap.left !== undefined ? `${usd(cap.left)} left` : cap.limit !== undefined ? budgetLimit(cap.limit) : cap.used !== undefined ? `${usd(cap.used)} used` : 'Unknown'; };
 export function capSub(cap: Cap): string {
   const details: string[] = [];
@@ -231,13 +249,17 @@ export function capSub(cap: Cap): string {
   return details.join(' · ');
 }
 export const capText = (cap: Cap): string => `${{ stops: 'Stops usage', message: 'Sends a message', unknown: 'Effect not reported' }[cap.stops]}${cap.resets ? `, resets ${cap.resets.replace(' ', '\u00a0')}` : `, ${cap.period.toLowerCase()}`}`;
+/** The same with what the budget covers and what its end means, where there is room to say it. */
+export const capFull = (cap: Cap, id: string): string => [cap.covers !== cap.label && cap.covers !== 'Account' ? cap.covers : '', capText(cap), budgetHelp(id).replace(/\.$/, '')].filter(Boolean).join('. ');
+/** The last day of a contract. The year shows once the day alone could be taken for another. */
+export const endDay = (day: string) => new Date(day).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', ...(Date.parse(day) - clock.now > 330 * DAY ? { year: 'numeric' } : {}) });
 /** The budget that matters most: used up, then the fullest, then one with only an amount left. */
 export const mainCap = (account: Account): Cap | null => account.caps?.length ? [...account.caps].sort((a, b) => (share(b) ?? (b.left !== undefined && b.left <= 0 ? 100 : 0)) - (share(a) ?? (a.left !== undefined && a.left <= 0 ? 100 : 0)))[0] : null;
 export const creditEnd = (credit: Credit) => credit.expiresInD === undefined ? '' : `${credit.earliest ? 'First part expires' : 'Expires'} ${dateIn(credit.expiresInD)}`;
 export const mainCredit = (account: Account): Credit | null => account.credits?.length ? account.credits.find((credit) => credit.amount < 0) ?? account.credits[0] : null;
-export const spendText = (spend: Spend) => [
+export const spendText = (spend: Spend, full = false) => [
   spend.from && spend.to ? `${spend.from} to ${spend.to}` : spend.from ? `From ${spend.from}` : spend.to ? `Until ${spend.to}` : 'No period given',
-  spend.note, spend.worked && 'worked out by Subset',
+  spend.note, full && spend.worked && 'worked out by Subset',
 ].filter(Boolean).join(', ');
 /** Dollar balances together, or null when any is unknown, owed or in another unit. */
 export const dollars = (account: Account): number | null => account.credits?.length && account.credits.every((credit) => credit.unit === 'USD' && credit.amount >= 0) ? account.credits.reduce((total, credit) => total + credit.amount, 0) : null;
@@ -291,20 +313,24 @@ export const measuresLeftText = (account: Account) => account.measuresLeftOut ? 
 export interface Totals { leftOut: ReturnType<typeof sumSpend>['leftOut']; spend: number; readers: number; left: string; categories: Array<{ id: Category; name: string; spend: number; accounts: number }>; caps: Array<{ account: Account; cap: Cap; used: number | null }>; attention: Account[]; }
 /** Dollar spend of accounts that give a period, each in its own period. The same account twice counts once. */
 export function totals(accounts: Account[]): Totals {
+  // Values from before a key stopped working are never part of a current total.
+  const old = (item: Account) => outdated(item) && !item.hidden && !item.sameAsId && !!item.spends;
+  const late = accounts.filter(old);
   const sum = (list: Account[]) => sumSpend(list.map((item) => item.usage));
-  const { total, leftOut } = sum(accounts);
+  const { total, leftOut } = sum(accounts.filter((item) => !old(item)));
   const omitted = new Map(leftOut.map((item) => [item.accountId, item.reason]));
   const visible = accounts.filter((item) => !item.hidden);
   const count = (reason: Totals['leftOut'][number]['reason']) => leftOut.filter((item) => item.reason === reason).length;
   const other = visible.filter((item) => omitted.get(item.id) === 'no_spend' && item.gaps?.spend === 'other_currency').length;
   const unreadSpend = visible.filter((item) => omitted.get(item.id) === 'no_spend' && supports(item, 'spend') && item.gaps?.spend !== 'other_currency').length;
-  return { spend: total, leftOut, readers: accounts.length - leftOut.length,
+  return { spend: total, leftOut, readers: accounts.length - late.length - leftOut.length,
     left: ['subscription fees', unreadSpend ? `${unreadSpend} ${unreadSpend === 1 ? 'account' : 'accounts'} whose spend wasn’t read` : '',
+      late.length ? `${late.length} ${late.every((item) => item.state === 'key-refused') ? 'whose key was refused' : 'signed out'}` : '',
       other ? `${other} in another currency` : '', count('unknown_period') ? `${count('unknown_period')} without a period` : '',
       count('partOf') ? `${count('partOf')} already included` : '', count('sameAs') ? `${count('sameAs')} connected twice` : ''].filter(Boolean).join(', '),
     categories: CATEGORIES.map((category) => {
       const inside = visible.filter((account) => provider(account.provider).category === category.id);
-      return { id: category.id, name: category.name, accounts: inside.length, spend: sum(inside).total };
+      return { id: category.id, name: category.name, accounts: inside.length, spend: sum(inside.filter((item) => !old(item))).total };
     }),
     caps: visible.filter((account) => !account.sameAsId).flatMap((account) => (account.caps ?? []).map((cap) => ({ account, cap, used: cap.left !== undefined && cap.left <= 0 ? 100 : share(cap) }))).filter((item) => item.used !== null && item.used >= 60).sort((a, b) => b.used! - a.used!),
     attention: visible.filter((account) => !['ok', 'loading'].includes(account.state)).sort(bySeverity) };
@@ -361,6 +387,7 @@ export function limits(accounts: Account[], percent: 'used' | 'left' = 'used'): 
 }
 /** Why an account's spend is outside the total, or null when it is counted or the provider has none to give. */
 export function uncounted(account: Account): string | null {
+  if (outdated(account) && account.spend && !account.sameAsId) return `${usd(account.spend.amount)} from before the ${account.state === 'key-refused' ? 'key stopped working' : 'sign-in ended'}`;
   const reason = sumSpend([account.usage]).leftOut[0]?.reason;
   if (!reason || reason === 'hidden') return null;
   if (reason === 'sameAs') return `Same account as ${account.sameAs}, counted there`;
