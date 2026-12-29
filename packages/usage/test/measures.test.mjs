@@ -190,3 +190,11 @@ test('agent structured content keeps marks but drops internal fields, and text c
   assert.match(result.text, /Personal.*\n1 account hidden\.$/);
   assert.equal(agentUsageResult(createUsageStatus([hidden, { ...hidden, id: 'b' }])).text, '2 accounts hidden.');
 });
+
+test('text keeps the observation time but marks amounts kept after a refused key', () => {
+  const result = text({ state: 'unauthorized', measures: [credit],
+    errors: [{ code: 'key_rejected', kind: 'key_rejected', message: 'Key refused.' }] });
+  assert.match(result, /observed .*; Key refused\)/);
+  assert.match(result, /USD /);
+  assert.doesNotMatch(result, /Current/);
+});

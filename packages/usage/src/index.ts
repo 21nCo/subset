@@ -362,7 +362,9 @@ export function usageText(status: UsageStatus, now = new Date()): string {
     const errors = account.errors.map((error) => `${error.code}${error.kind && error.kind !== error.code ? ` (${error.kind})` : ''}: ${error.message}`);
     const permission = account.ordinaryUsageAllowed === undefined ? '' : `ordinary included usage ${account.ordinaryUsageAllowed === null ? 'permission unavailable' : account.ordinaryUsageAllowed ? 'allowed by provider' : 'blocked by provider (quota percentages do not override this denial)'}`;
     const limits = (account.limitAccess ?? []).map((limit) => `${limit.label}: reached-limit reason ${limit.rateLimitReachedType ?? 'unavailable'}; spend control ${limit.spendControlReached === null ? 'unavailable' : limit.spendControlReached ? 'reached' : 'not reached'}`);
-    const freshness = usageFreshness(account.observedAt, now.getTime(), account.staleAfterMs);
+    const freshness = account.observedAt && account.state === 'unauthorized'
+      ? account.errors.some(({ code, kind }) => code === 'key_rejected' || kind === 'key_rejected') ? 'Key refused' : 'Last known'
+      : usageFreshness(account.observedAt, now.getTime(), account.staleAfterMs);
     const stale = freshness === 'Stale' ? ` (older than ${ageText(account.staleAfterMs)})` : '';
     const snapshot = /status-line snapshot/.test(account.source) ? '; last collected CLI snapshot, not a live provider read' : '';
     const missing = (account.missing ?? []).map(({ measure, reason, note }) => `${measure}: ${note ?? reason.replaceAll('_', ' ')}`);
