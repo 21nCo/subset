@@ -307,6 +307,10 @@ echo '{"loggedIn":true,"authMethod":"api_key","subscriptionType":"max","email":"
   await writeFile(join(bin, 'amp'), `#!/bin/sh
 if [ "$AMP_API_KEY" = test-api-token ]; then id=amp-key; else id=amp-local; fi
 echo "$id" >> "$CALLS"
+if [ "$id" = amp-local ] && [ -f "$CALLS.pause" ]; then
+  while [ -f "$CALLS.pause" ]; do sleep 0.02; done
+  id=amp-late
+fi
 printf 'Signed in as %s@example.test credits: $10 remaining\\n' "$id"
 `, { mode: 0o700 });
   await writeFile(join(bin, 'codex'), `#!/usr/bin/env node
@@ -322,13 +326,13 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     : method === 'account/rateLimits/read'
       ? { rateLimits: { limitName: id + '@example.test', primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1900000000 },
         credits: { hasCredits: true, balance: '10' } } }
-      : {};
+      : method === 'account/rateLimitResetCredit/consume' ? { outcome: 'reset' } : {};
   console.log(JSON.stringify({ id: requestId, result }));
 });
 `, { mode: 0o700 });
   const profilesFile = join(config, 'profiles.json');
   await writeFile(profilesFile, JSON.stringify([
-    { id: 'existing', label: '', codexHome },
+    { id: 'existing', label: '', codexHome, managed: true },
     { id: 'connected', label: 'Connected account', codexHome: connectedHome, managed: true },
     { id: 'amp_local', label: '', provider: 'amp' },
     { id: 'amp_key', label: '', provider: 'amp', credentialEnv: 'AMP_TEST_KEY' },
@@ -352,6 +356,18 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       assert.equal(error ?? result.isError, undefined);
       return result.structuredContent;
     };
+    const reset = { idempotencyKey: '00000000-0000-4000-8000-000000000001' };
+    const offMutations = async () => {
+      for (const [path, body] of [['current'], ['claude-default'], ['existing/reset', reset]]) {
+        const response = await server.request(`/api/profiles/${path}`, 'POST', body);
+        assert.equal(response.status, 400, path);
+        assert.match((await response.json()).error, /local sign-ins in Settings/i);
+      }
+      const response = await server.request('/api/profiles/connected/reset', 'POST', reset);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { outcome: 'reset' });
+      assert.deepEqual(await page('/api/stored-logins'), { pi: [], opencode: [], omp: [], hermes: [] });
+    };
     const answers = async () => {
       const cli = spawnSync(process.execPath, ['src/server.mjs', 'status'], { cwd: hostDirectory, env, encoding: 'utf8', timeout: 10_000 });
       assert.equal(cli.status, 0, cli.stderr);
@@ -372,20 +388,66 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       for (const id of ['claude', 'codex-local', 'amp-local']) assert.equal(started.includes(id), enabled, id);
       assert.ok(started.includes('connected') && started.includes('amp-key'));
     };
+    await offMutations();
     await assertAnswers(false);
+    await writeFile(calls, '');
+    await writeFile(calls + '.pause', '');
+    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: true })).status, 200);
+    const late = page('/api/status');
+    try {
+      for (let tries = 0; !(await readFile(calls, 'utf8')).includes('amp-local'); tries++) {
+        assert.ok(tries < 200, 'The fake local Amp read did not start');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: false })).status, 200);
+    } finally { await rm(calls + '.pause'); }
+    assert.doesNotMatch(JSON.stringify(await late), /amp-late@example\.test/);
+    const measuresFile = join(data, 'usage-measures.json');
+    assert.equal(Object.hasOwn(JSON.parse(await readFile(measuresFile, 'utf8')).series, 'amp_local'), false);
     assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: true })).status, 200);
     await writeFile(calls, '');
     await assertAnswers(true);
     assert.match(JSON.stringify(await page('/api/history')), /codex-local@example\.test/);
+    const quotaFile = join(data, 'usage-history.json');
+    const unknown = 'old\u0000Unknown source';
+    const collected = 'five_hour\u0000Five-hour quota';
+    const result = spawnSync(process.execPath, ['src/server.mjs', 'collect', '--account', 'claude_default'], {
+      cwd: hostDirectory, env, encoding: 'utf8', timeout: 10000,
+      input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 25, resets_at: 1900000000 } } }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    await page('/api/status');
+    const seeded = JSON.parse(await readFile(quotaFile, 'utf8'));
+    seeded.series.claude_default[unknown] = [[Date.now() - 1000, 10]];
+    await writeFile(quotaFile, JSON.stringify(seeded));
     assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: false })).status, 200);
     await writeFile(calls, '');
     await assertAnswers(false);
+    await offMutations();
+    const before = await readFile(quotaFile, 'utf8');
     for (const result of [await page('/api/history'), await page('/api/measure-history'), await tool('usage_history')]) {
       assert.doesNotMatch(JSON.stringify(result), /(?:claude|codex-local|amp-local)@example\.test/);
       assert.ok(Object.hasOwn(result.series, 'connected'));
       assert.equal(Object.hasOwn(result.series, 'existing'), false);
       assert.equal(Object.hasOwn(result.measures ?? {}, 'existing'), false);
+      assert.equal(Object.hasOwn(result.series.claude_default ?? {}, unknown), false);
     }
+    const quota = await page('/api/history');
+    assert.equal(quota.series.claude_default[collected].at(-1)[1], 25);
+    assert.equal(quota.localSignInHistoryHidden, true);
+    const snapshotFile = join(data, 'usage-snapshots', 'claude_default.json');
+    const snapshot = await readFile(snapshotFile, 'utf8');
+    await writeFile(join(data, 'claude-identities.json'), JSON.stringify({ claude_default: { email: 'next@example.test', since: Date.now() } }));
+    for (const answer of await answers()) {
+      const claude = answer.accounts.find(({ id }) => id === 'claude_default');
+      assert.equal(claude.windows.length, 0);
+      assert.equal(claude.email ?? null, null);
+    }
+    assert.equal(await readFile(snapshotFile, 'utf8'), snapshot);
+    assert.equal((await server.request('/api/preferences', 'PUT', { localCredentials: true })).status, 200);
+    assert.deepEqual((await page('/api/history')).series.claude_default[unknown], seeded.series.claude_default[unknown]);
+    assert.ok((await tool('usage_history')).series.existing);
+    assert.deepEqual(JSON.parse(await readFile(quotaFile, 'utf8')).series.existing, JSON.parse(before).series.existing);
   } finally {
     mcp.child.stdin.end();
     await Promise.all([mcp.exited, server.stop()]);
@@ -412,7 +474,10 @@ printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"ma
     { id: 'gemini', label: 'Gemini', provider: 'antigravity', managed: false, snapshotFile: join(data, 'usage-snapshots', 'gemini.json') },
   ]));
   await writeFile(join(config, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: data, CLAUDE_CONFIG_DIR: defaultClaude };
+  const home = join(root, 'home');
+  await mkdir(home);
+  const env = { HOME: home, XDG_CONFIG_HOME: config, PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
+    SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: data, CLAUDE_CONFIG_DIR: defaultClaude, CODEX_HOME: join(home, '.codex') };
   const collect = (id, payload, extra = {}) => {
     const result = spawnSync(process.execPath, ['src/server.mjs', 'collect', '--account', id], { cwd: hostDirectory, env: { ...env, ...extra }, input: JSON.stringify(payload), encoding: 'utf8', timeout: 10_000 });
     assert.equal(result.status, 0, result.stderr);

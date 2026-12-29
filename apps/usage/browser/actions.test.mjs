@@ -23,6 +23,15 @@ async function paste(input, text) {
   }, text);
 }
 
+test('the dashboard explains why local sign-in history is hidden', { timeout: 15000 }, async () => {
+  await scenario(browser, {}, async ({ page, server }) => {
+    const history = server.snapshot().history;
+    await page.route('**/api/history', (route) => route.fulfill({ json: { ...history, localSignInHistoryHidden: true } }));
+    await open(page, server);
+    await page.getByText('Readings from local sign-ins are hidden while Use local sign-ins is off.').waitFor();
+  });
+});
+
 test('a failed account removal shows the retained account with its collector off', { timeout: 15000 }, async () => {
   const error = 'The account was not removed. Its collector is off. Turn it on again or remove the account once more.';
   const allowFailure = (url, status, origin) => url === `${origin}/api/profiles/default` && (status === undefined || status === 500);

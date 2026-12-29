@@ -143,6 +143,19 @@ test('clearing both histories wins over in-flight reads and the clock advances f
   assert.equal(store.find('current').state, 'older');
 });
 
+test('opting out drops old usage even when the status fetch fails', async (t) => {
+  storage(t);
+  const store = make({ preferences: async () => ({ localCredentials: true, localCredentialsChosen: true }) });
+  await store.load();
+  assert.ok(store.localSignIns && store.find('current') && store.history.series.current);
+  store.client.status = async () => { throw new Error('network error'); };
+  await store.answer(false);
+  assert.equal(store.localSignIns, false);
+  assert.equal(store.find('current'), null);
+  assert.equal(store.history?.series.current, undefined);
+  assert.equal(store.error, 'Status service is unavailable.');
+});
+
 test('local actions use real IDs and retry a lost reset response with the same request ID', async (t) => {
   storage(t);
   const calls = [], requests = [];
