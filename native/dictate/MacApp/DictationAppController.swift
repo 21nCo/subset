@@ -11,15 +11,13 @@ final class DictationAppController: ObservableObject {
     /// Whether the current fn press started a session. Only that press's release inserts,
     /// so a press during finalization or during a window-started session does nothing.
     private var pressStartedSession = false
-    /// Runs only while a permission is missing, to notice when it is granted in System Settings.
-    private var permissionTimer: Timer?
 
     init(manager: DictationManager = DictationManager()) {
         self.manager = manager
         startHotkeyMonitoring()
         observeRecordingState()
         observeAccessibility()
-        observePermissions()
+        watchPermissions()
     }
 
     deinit {
@@ -69,22 +67,13 @@ final class DictationAppController: ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// Keeps the status right when a permission is given while the window is closed.
-    private func observePermissions() {
-        manager.$isAccessibilityTrusted
-            .combineLatest(manager.$microphonePermission)
-            .map { isTrusted, microphone in isTrusted && microphone == "Granted" }
-            .removeDuplicates()
-            .sink { [weak self] allGranted in
-                guard let self else { return }
-                permissionTimer?.invalidate()
-                permissionTimer = nil
-                guard !allGranted else { return }
-                permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.manager.refreshPermissionStatus() }
-                }
-            }
-            .store(in: &cancellables)
+    /// Permissions are given and removed in System Settings without telling the app, also while the window is
+    /// closed, so they are re-read for as long as the app runs. Only a change is published.
+    private func watchPermissions() {
+        let timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.manager.refreshPermissionStatus() }
+        }
+        timer.tolerance = 0.5
     }
 
     private func observeRecordingState() {
