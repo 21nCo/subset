@@ -280,3 +280,16 @@ test('an invalid date in a spend note stays plain text and does not interrupt th
   assert.equal(dashboard.accounts[0].spend.note, note);
   assert.equal(dashboard.accounts[1].id, 'ocean');
 });
+
+test('a failed provider call keeps the specific blocked or partial explanation', () => {
+  const boat = liveAccount({ ...raw('boat'), errors: [{ code: 'waiting', kind: 'rate_limited', message: 'Wait' }] },
+    undefined, now, undefined, data.profiles.profiles.find((profile) => profile.id === 'boat'));
+  assert.match(boat.problem, /^boat.dev says this account can’t start or run sandboxes/);
+  assert.doesNotMatch(boat.problem, /last values/);
+  const xai = liveAccount({ ...raw('xai'), state: 'partial',
+    errors: [{ code: 'denied', kind: 'no_permission', message: 'Denied' }],
+    missing: [{ measure: 'budget', reason: 'no_permission' }] },
+  undefined, now, undefined, data.profiles.profiles.find((profile) => profile.id === 'xai'));
+  assert.match(xai.problem, /^Budget: not allowed for this key/i);
+  assert.doesNotMatch(xai.problem, /isn’t allowed to read usage/);
+});

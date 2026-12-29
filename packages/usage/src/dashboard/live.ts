@@ -83,7 +83,7 @@ function keyText(kind: ErrorKind, service: string, variable: string, values: boo
 /** What an account that was read in part is missing. */
 const partText = (missing: MissingMeasure[]) => {
   const parts = missing.filter((entry) => missingMakesPartial(entry));
-  return parts.length ? `${parts.map((item) => `${MEASURES[measureKind(item.measure)]}: ${(item.reason === 'unknown' && item.note || missingText(item)).replace(/\.$/, '').toLowerCase()}`).join('. ')}. The rest is current.` : '';
+  return parts.length ? `${parts.map((item) => `${MEASURES[measureKind(item.measure)]}: ${(item.reason === 'unknown' && item.note || missingText(item)).replace(/\.$/, '').toLowerCase()}`).join('. ')}.` : '';
 };
 const blocked: Record<string, string> = {
   openrouter: 'A budget is used up. Requests are refused.',
@@ -190,7 +190,7 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
     reasons.unshift(`${isSnapshotAccount(account) ? 'These are the values from the last time the tool ran' : 'These are the last values Subset read'}, ${ago(readMinAgo)}.${started ? ' Some of these quotas have started again since.' : ''}`);
   }
   const failed = account.errors.find((error) => error.kind)?.kind;
-  const says = failed && variables.length === 1 && !newer ? keyText(failed, provider(id).name, variables[0], !!account.observedAt) : undefined;
+  const says = failed && state === errors[failed][0] && variables.length === 1 ? keyText(failed, provider(id).name, variables[0], !!account.observedAt) : undefined;
   if (says) reasons.splice(0, reasons.length, says);
   else if (state === 'older' && account.state !== 'ok') reasons.push('These are its last values.');
   const quota = newer ? [] : quotas(account, history, now);
@@ -198,6 +198,7 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
   const missing: MissingMeasure[] = newer ? [] : [...(account.missing ?? [])];
   const unknownQuota = !quota.length && state === 'partly' && !missing.length && !readings.length && provider(id).supports.includes('quota');
   if (unknownQuota) missing.push({ measure: 'quota', reason: 'unknown' });
+  const problem = state === 'partly' ? partText(missing) || reasons.join(' ') : reasons.join(' ') || partText(missing);
   const gaps = Object.fromEntries(missing.map((item) => [measureKind(item.measure), item.reason]));
   const defaultLogin = profile ? profile.current || profile.defaultClaude : account.id === 'current' || account.id === 'claude_default';
   const banked = newer ? null : account.resetCredits;
@@ -214,7 +215,7 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
     collector: newer ? undefined : profile?.collector,
     source: { method: env ? 'env' : 'signin', value: newer ? '' : variables.join(', ') || account.source },
     credentials: !newer && variables.length ? credentials : undefined, scope: newer ? undefined : profile?.scope,
-    problem: state === 'ok' || newer ? undefined : reasons.join(' ') || partText(missing) || undefined,
+    problem: state === 'ok' || newer ? undefined : problem || undefined,
     why: state === 'ok' || newer ? undefined : shortWhy(account, state, id, missing, profile),
     banked: banked?.availableCount || undefined, bankedUntil: banked?.earliestExpiry ? day(banked.earliestExpiry) : undefined,
     bankedList: banked?.credits?.map((credit, index) => ({ name: cleanLabel(credit.title || `Reset ${index + 1}`),
