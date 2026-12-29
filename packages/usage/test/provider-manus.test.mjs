@@ -43,7 +43,7 @@ test('Manus reports its total, five named parts, monthly credits and next refres
     { ...credit, id: 'event_credits', label: 'Event credits', amount: 3, partOf: 'total_credits' },
     { ...credit, id: 'refresh_credits', label: 'Refresh credits', amount: 2, partOf: 'total_credits' },
     { ...entitlement, id: 'pro_monthly_credits', label: 'Monthly Pro credits', included: 100,
-      renewsAt: null, note: `Current period ends ${periodEnd}` },
+      renewsAt: null, note: `Current period ends ${periodEnd.slice(0, 10)}` },
     { ...entitlement, id: 'max_refresh_credits', label: 'Refresh credit limit', included: 8, renewsAt: nextRefresh },
   ]);
   assert.ok(isUsageStatus(statusOf(account)));

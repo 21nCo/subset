@@ -302,7 +302,7 @@ function measureText(measure: Measure): string {
   switch (measure.type) {
     case 'credit':
       details.push(creditText(measure.amount, measure.unit));
-      if (measure.expiresAt) details.push(`${measure.expiryCovers === 'earliest' ? 'earliest expiry' : 'expires'} ${measure.expiresAt}`);
+      if (measure.expiresAt) details.push(`${measure.expiryCovers === 'earliest' ? 'the earliest credits expire on' : 'expires'} ${measure.expiresAt}`);
       break;
     case 'spend':
       details.push(`${amount(measure.amount)} spent`);

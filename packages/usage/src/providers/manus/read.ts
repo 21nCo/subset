@@ -62,7 +62,7 @@ const read: KeyAdapter['read'] = async (_account, ctx) => {
   if (monthly !== undefined) {
     // The provider gives the end of the period, without promising a renewal.
     measures.push({ ...entitlement, id: 'pro_monthly_credits', label: 'Monthly Pro credits', included: monthly,
-      renewsAt: null, ...(periodEnd ? { note: `Current period ends ${periodEnd}` } : {}) });
+      renewsAt: null, ...(periodEnd ? { note: `Current period ends ${periodEnd.slice(0, 10)}` } : {}) });
   }
   if (monthly === undefined || periodEnd === undefined) {
     missing.push({ measure: 'entitlement', reason: 'unknown',
