@@ -656,9 +656,10 @@ for (const [change, description] of [
     });
     syncBuiltinESMExports();
     try {
-      await assert.rejects(accounts.removeProfile(added.id), {
-        message: 'The account was not removed. Its collector is off. Turn it on again or remove the account once more.',
-        cause: { message: 'profile save failed' },
+      await assert.rejects(accounts.removeProfile(added.id), (error) => {
+        assert.equal(error.message, 'The account was not removed. Its collector is off. Turn it on again or remove the account once more.');
+        assert.equal(error.cause?.message, 'profile save failed');
+        return true;
       });
     }
     finally { save.mock.restore(); syncBuiltinESMExports(); }

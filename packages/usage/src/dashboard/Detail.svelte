@@ -15,6 +15,7 @@
   const collector = $derived(account.collector);
   const changeable = $derived(collector && ['installed', 'not-installed', 'replaced'].includes(collector.state));
   let renameError = $state('');
+  let removalError = $state('');
   async function rename(event: SubmitEvent) {
     event.preventDefault();
     renameError = '';
@@ -58,8 +59,8 @@
       {#if unavailableText(account.provider, [account])}<div><dt>Not offered</dt><dd>{unavailableText(account.provider, [account])}</dd></div>{/if}
     </dl></div>
   {#if profile && !locked}<div class="foot">
-    {#if removing}<p>Subset forgets this account and its history. {removalDetail(profile)}</p><Button size="sm" onclick={() => { removing = false; }}>Keep</Button><Button size="sm" variant="danger" disabled={store.actionBusy} onclick={async () => { if (await store.remove(account.id)) removing = false; }}>Remove account</Button>
-    {:else}<Button size="sm" icon={PushPinIcon} disabled={store.actionBusy} onclick={() => store.pin(account.id)}>{account.pinned ? 'Unpin' : 'Pin'}</Button><Button size="sm" icon={TrashIcon} disabled={store.actionBusy} onclick={() => { removing = true; }}>Remove…</Button>{/if}
+    {#if removing}<p>Subset forgets this account and its history. {removalDetail(profile)}</p>{#if removalError}<p class="t-bad" role="alert">{removalError}</p>{/if}<Button size="sm" onclick={() => { removing = false; }}>Keep</Button><Button size="sm" variant="danger" disabled={store.actionBusy} onclick={async () => { removalError = ''; if (await store.remove(account.id, (text) => { removalError = text; })) removing = false; }}>Remove account</Button>
+    {:else}<Button size="sm" icon={PushPinIcon} disabled={store.actionBusy} onclick={() => store.pin(account.id)}>{account.pinned ? 'Unpin' : 'Pin'}</Button><Button size="sm" icon={TrashIcon} disabled={store.actionBusy} onclick={() => { removalError = ''; removing = true; }}>Remove…</Button>{/if}
   </div>{/if}
   {/if}
 </div>

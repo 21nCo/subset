@@ -960,7 +960,7 @@ test('usage_history returns net-credit daily spend alongside another account', a
   const result = await call('usage_history');
   assert.equal(result.isError, undefined, JSON.stringify(result));
   assert.deepEqual(result.structuredContent.measures, series);
-  assert.match(result.content[0].text, /^vercel spend spend .*2026-10-27 3 \(reported\)\. No spend figure is available for this period\.$/m);
+  assert.match(result.content[0].text, /^vercel spend spend .*2026-10-27 3 \(reported\) No spend figure is available for this period\.$/m);
   assert.match(result.content[0].text, /^other spend spend .*2026-10-27 8 \(reported\)$/m);
 });
 

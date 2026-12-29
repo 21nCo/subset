@@ -26,7 +26,7 @@ async function paste(input, text) {
 test('a failed account removal shows the retained account with its collector off', { timeout: 15000 }, async () => {
   const error = 'The account was not removed. Its collector is off. Turn it on again or remove the account once more.';
   const allowFailure = (url, status, origin) => url === `${origin}/api/profiles/default` && (status === undefined || status === 500);
-  await scenario(browser, { allowFailure }, async ({ page, server }) => {
+  await scenario(browser, { allowFailure, allowStatusFailure: true }, async ({ page, server }) => {
     const { profiles } = server.snapshot();
     const profile = profiles.profiles.find(({ id }) => id === 'default');
     await page.route('**/api/profiles', (route) => route.fulfill({ json: profiles }));
@@ -37,9 +37,10 @@ test('a failed account removal shows the retained account with its collector off
     await open(page, server);
     const panel = await detail(page, 'Claude Personal');
     await button(panel, 'Uninstall').waitFor();
+    await page.route('**/api/status', (route) => route.fulfill({ status: 503, json: { error: 'Usage readings unavailable.' } }));
     await remove(panel);
     await button(panel, 'Remove account').click();
-    await message(page, error);
+    await panel.getByRole('alert').filter({ hasText: error }).waitFor();
     await button(panel, 'Install collector').waitFor();
     await panel.press('Escape');
     await accountButton(page, 'Claude Personal').waitFor();

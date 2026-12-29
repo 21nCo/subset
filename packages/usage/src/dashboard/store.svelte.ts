@@ -22,6 +22,7 @@ export class UsageStore {
   readonly client: UsageClient;
   readonly readonly: boolean;
   private snapshot = $state.raw<Snapshot | null>(null);
+  private profileRevision = 0;
   profiles = $state.raw<ConnectedProfile[]>([]);
   now = $state(Date.now());
   private mapped = $derived(this.snapshot && liveAccounts(this.snapshot.status, this.snapshot.history, this.now,
@@ -203,6 +204,7 @@ export class UsageStore {
   async refresh() {
     const order = ++this.orderRead;
     const historyChange = this.historyChange;
+    const profileRevision = this.profileRevision;
     this.busy = true;
     const local = this.client.local;
     const profiles = local?.profiles().catch((cause) => {
@@ -220,7 +222,7 @@ export class UsageStore {
       if (historyChange === this.historyChange) {
         this.snapshot = { ...current, history: quota ?? current.history, measures: measures ?? current.measures };
       }
-      if (connected) {
+      if (connected && profileRevision === this.profileRevision) {
         this.profiles = connected;
         if (!this.movingPins) this.movingPins = this.movePins(connected).finally(() => { this.movingPins = undefined; });
         await this.movingPins;
@@ -270,11 +272,11 @@ export class UsageStore {
     if (!this.error && item?.state === 'signed-out') this.say(`${provider(item.provider).name} is still signed out.`);
   }
 
-  private async run(action: () => Promise<void>, fallback: string, onError = (text: string) => this.say(text, true)) {
+  private async run(action: () => Promise<void>, fallback: string, onError: (text: string) => void | Promise<void> = (text) => this.say(text, true)) {
     if (this.readonly || this.actionBusy) return false;
     this.actionBusy = true;
     try { await action(); return true; }
-    catch (cause) { onError(message(cause, fallback)); return false; }
+    catch (cause) { await onError(message(cause, fallback)); return false; }
     finally { this.actionBusy = false; }
   }
 
@@ -294,11 +296,10 @@ export class UsageStore {
       this.say(label ? 'Account renamed.' : 'Name cleared.');
     }, 'Could not rename this account.', onError);
   }
-  remove(id: string) {
+  remove(id: string, onError: (text: string) => void) {
     return this.run(async () => {
       const account = this.find(id);
-      try { await this.client.local!.remove(id); }
-      catch (cause) { await this.refresh(); throw cause; }
+      await this.client.local!.remove(id);
       this.profiles = this.profiles.filter((profile) => profile.id !== id);
       this.detailId = null;
       if (this.snapshot) {
@@ -307,7 +308,14 @@ export class UsageStore {
       }
       await this.refresh();
       if (account) this.say(`${nameOf(account)} removed.`);
-    }, 'Could not remove this account.');
+    }, 'Could not remove this account.', async (text) => {
+      onError(text);
+      const profiles = await this.client.local!.profiles().catch(() => undefined);
+      if (profiles) {
+        this.profileRevision++;
+        this.profiles = profiles;
+      }
+    });
   }
   install(id: string) {
     return this.run(async () => {
