@@ -29,7 +29,9 @@ export const HARNESS_PROVIDERS: readonly UsageProvider[] = ['pi', 'opencode', 'o
 export function credentialEnvAllowed(provider: UsageProvider, name: unknown, slot?: string): boolean {
   if (provider === 'unknown' || !Object.hasOwn(catalog, provider)) return false;
   const fields = catalog[provider].credentials;
-  const words = (slot === undefined ? fields[0] : fields.find((field) => field.slot === slot))?.envWords;
+  const field = slot === undefined ? fields[0] : fields.find((field) => field.slot === slot);
+  const words = field?.envWords;
+  if (field?.slot === 'team' && typeof name === 'string' && /(^|_)AI_GATEWAY(_|$)/i.test(name)) return false;
   return !!words && typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) && new RegExp(`(^|_)(${words})(_|$)`, 'i').test(name);
 }
 

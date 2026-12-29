@@ -147,3 +147,17 @@ test('status mapping, fixed body and short provider codes only', async () => {
     assert.equal(sent[0].headers['Connect-Protocol-Version'], '1');
   }
 });
+
+test('a gateway-named variable cannot authorize either Vercel team endpoint', async () => {
+  const name = 'VERCEL_AI_GATEWAY_API_KEY';
+  for (const adapter of [registry.vercel, registry['vercel-ai-gateway']]) {
+    const candidates = fixture(adapter, { scope: 'team_A', credentials: { gateway: 'AI_GATEWAY_API_KEY', team: name } });
+    if (adapter === registry.vercel) delete candidates.profile.credentials.gateway;
+    candidates.env[name] = 'test-gateway-key';
+    assert.equal(adapter.parseAccount(candidates.profile), null);
+    const answer = await candidates.prepare().context.request(adapter === registry.vercel ? 'charges' : 'budgets',
+      adapter === registry.vercel ? { onLine() {} } : {});
+    assert.equal(answer.kind, 'missing_key');
+    assert.equal(candidates.sent.length, 0);
+  }
+});
