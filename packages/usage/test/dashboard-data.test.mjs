@@ -352,3 +352,15 @@ test('a retained spend cannot forecast current credit exhaustion', () => {
   assert.equal(m.lasts(item), null);
   assert.ok(!m.eventsFor([item]).some((event) => event.estimate));
 });
+
+test('recent order finds the latest increase even when that window is absent from the current response', async () => {
+  const { sorted } = await load('order');
+  const first = change('current', { windows: [] });
+  const second = find('side');
+  const points = (end) => [[end - 60_000, 5], [end, 8]];
+  const history = { series: {
+    [first.id]: { disappeared: points(now - 300_000) },
+    [second.id]: { other: points(now - 3_600_000) },
+  } };
+  assert.deepEqual(sorted([second, first], 'recent', history, now).map(({ id }) => id), [first.id, second.id]);
+});

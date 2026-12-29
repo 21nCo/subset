@@ -26,6 +26,7 @@ export class UsageStore {
   now = $state(Date.now());
   private mapped = $derived(this.snapshot && liveAccounts(this.snapshot.status, this.snapshot.history, this.now,
     this.snapshot.measures ?? emptyMeasureHistory(), this.profiles, this.snapshot.leftOut));
+  history = $derived(this.snapshot?.history);
   accounts = $derived(this.mapped?.accounts ?? []);
   visible = $derived(this.mapped?.visible ?? []);
   hiddenOnes = $derived(this.mapped?.hiddenOnes ?? 0);
