@@ -25,7 +25,8 @@ export async function openBrowser(directory, prefix, link, web, signal) {
         if (!opened) removeOpeningPages(directory, prefix, link.split('#session=')[1]);
         resolve(opened);
       };
-      const timeout = setTimeout(() => done(false), 5_000).unref();
+      // A browser that is still starting may read the page after we print the fallback link.
+      const timeout = setTimeout(() => resolve(false), 5_000).unref();
       child.once('error', () => done(false));
       child.once('exit', (code) => done(code === 0));
       child.unref();
