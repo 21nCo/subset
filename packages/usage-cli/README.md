@@ -7,11 +7,14 @@ Track quota, reset times, balances and spend from a dashboard on your computer. 
 Requires Node.js 22 or later.
 
 ```sh
+npm install -g subset.dev
 subset usage
 subset usage status
 ```
 
-`npx subset.dev usage …` works without installing the launcher. To use the provider support in this checkout, run `npm run build:usage` from the repository root with dependencies installed. Then run one of these commands from the same folder.
+`npx subset.dev usage …` works without installing the launcher. If you installed `@subset.dev/usage` itself, its command is `subset-usage`: run that wherever this page says `subset usage`.
+
+To use the provider support in this checkout, run `npm run build:usage` from the repository root with dependencies installed. Then run one of these commands from the same folder.
 
 ```sh
 node packages/usage-cli/dist/cli.mjs serve
@@ -231,7 +234,7 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 - Managed Codex homes, quota snapshots, collector files and history live in `~/.local/share/subset/` by default. Set `SUBSET_USAGE_DATA_DIR` to change it.
 - **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys, ChatGPT accounts connected through the browser, and saved quota snapshots work independently of this setting.
 - Installing a collector edits the CLI's settings only when you ask. It keeps a backup and continues to run your previous status line. Collectors require macOS or Linux. Reading the Cursor app sign-in is unavailable on Windows.
-- Run `subset usage` again to get a new session link if the dashboard has lost its session. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
+- If the dashboard has lost its session, run the command you started it with again to get a new session link. The page names `subset usage` or `subset-usage`; with npx, run `npx subset.dev usage`. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
 
 ## Superfunctions packages
 

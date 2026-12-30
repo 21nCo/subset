@@ -220,7 +220,7 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
       response.setHeader('Set-Cookie', opened.cookie);
       return send({ session: opened.key });
     }
-    if (!session.accepts(request.headers.cookie, request.headers['x-subset-session'])) return error('The dashboard has no session.', 401);
+    if (!session.accepts(request.headers.cookie, request.headers['x-subset-session'])) return send({ error: 'The dashboard has no session.', command: 'subset-usage' }, 401);
     switch (route) {
       case 'GET /api/status':
         await loading.promise;

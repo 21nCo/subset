@@ -216,6 +216,16 @@ test('quota trends, reset marks and pace use the chosen percentage and retain th
   assert.equal(m.paceOf(find('side').quota[0], 'used'), null);
 });
 
+test('missing readings before a reset hold the last value and draw no slow climb', () => {
+  const hour = 3_600_000;
+  const account = { quota: [{ label: 'Weekly', past: [[now - 9 * hour, 60], [now - 8 * hour, 70], [now - hour, 5], [now, 8]] }] };
+  for (const [percent, before, after] of [['left', 30, 95], ['used', 70, 5]]) {
+    const [{ points, line }] = trends.quotaTrend(account, '48h', percent, undefined, now).series;
+    assert.equal(points.length, 4, 'the readings stay as they are');
+    assert.deepEqual(line, [points[0], points[1], { value: [now - hour - 1, before], symbol: 'none' }, [now - hour, after], points[3]]);
+  }
+});
+
 test('two whole spends keep separate labels, times and periods, and a negative budget does not create a balance', () => {
   const [credit, grant, spend, budget] = raw('router').measures;
   const outside = { ...spend, id: 'outside', label: 'Unknown period', amount: 8, periodStart: null, periodEnd: null };

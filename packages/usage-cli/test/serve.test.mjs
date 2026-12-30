@@ -95,6 +95,21 @@ test('only the embedded page may be framed by another local page', async (t) => 
   assert.equal(await ancestors('/?embedded=1'), "'self' http://127.0.0.1:* http://localhost:*");
 });
 
+test('a page without a session names the command it was started with, which gives a new session', async (t) => {
+  for (const [started, name] of [[undefined, 'subset-usage'], ['subset usage', 'subset usage'], ['subset usage; ls', 'subset-usage']]) {
+    const { env, start } = await sandbox(t);
+    delete env.SUBSET_COMMAND;
+    if (started) env.SUBSET_COMMAND = started;
+    const server = await start();
+    const refused = await server.request('/api/status', 'GET', undefined, server.base, { 'X-Subset-Request': '1' });
+    assert.equal(refused.status, 401);
+    assert.deepEqual(await refused.json(), { error: 'The dashboard has no session.', command: name });
+    const again = second(env);
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal((await exchange(linkIn(again.stdout))).status, 200);
+  }
+});
+
 test('a second serve opens the running dashboard, or names it, and never starts beside it', async (t) => {
   const { data, config, root, env, start } = await sandbox(t);
   const server = await start();

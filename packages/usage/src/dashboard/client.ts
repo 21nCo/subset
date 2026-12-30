@@ -58,7 +58,9 @@ export interface UsageClient {
   local?: LocalActions;
 }
 export class DashboardError extends Error {}
-const sessionMessage = 'This page has no dashboard session. Run "subset usage" again to reopen the dashboard.';
+/** The server names the command it was started with. Anything that is not such a name is left out. */
+const sessionMessage = (command: unknown) => `This page has no dashboard session. ${typeof command === 'string'
+  && /^subset[ -][a-z0-9-]{1,40}$/.test(command) ? `Run "${command}"` : 'Start Usage'} again to reopen the dashboard.`;
 export const sessionKeyName = 'subset-usage.session';
 const pathId = (id: string) => {
   if (!/^[\w-]{1,64}$/.test(id)) throw new DashboardError('Invalid account ID.');
@@ -86,7 +88,7 @@ export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
       headers: { 'X-Subset-Request': '1', 'X-Subset-Session': key(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (response.status === 401) throw new DashboardError(sessionMessage);
+    if (response.status === 401) throw new DashboardError(sessionMessage((await response.json().catch(() => null))?.command));
     const data = await response.json().catch(() => null);
     // The local service returns its own allowlisted messages. Never forward fetch exceptions.
     if (!response.ok || !data) throw new DashboardError(typeof data?.error === 'string' ? data.error : 'Account service is unavailable.');

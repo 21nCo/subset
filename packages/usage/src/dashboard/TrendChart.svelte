@@ -75,12 +75,13 @@
       xAxis: { type: 'time', min: trend.start, max: trend.end, minInterval: percent ? undefined : 86_400_000, axisLine: { onZero: false, lineStyle: { color: c.line } }, axisTick: { show: false }, axisLabel: { color: c.text, fontSize: 10, hideOverlap: true, customValues: percent ? undefined : trend.series[0].points.map(([at]) => at), formatter: percent ? { day: '{ee}', hour: '{HH}:{mm}' } : (at: number) => label(at, true) }, splitLine: { show: false } },
       yAxis: { type: 'value', ...(percent ? { min: 0, max: 100, interval: 50 } : { min: below < 0 ? undefined : 0, splitNumber: 2 }), axisLabel: { color: c.text, fontSize: 10, formatter: axis, hideOverlap: true }, splitLine: { lineStyle: { color: c.line, type: 'dashed' } } },
       series: bars ? [spendBars(c)] : trend.series.map((item, index) => ({
-        name: item.name, type: 'line', data: below < 0 ? item.points.map(([at, input]) => ({ value: [at, input], itemStyle: { color: input !== null && input < 0 ? c.bad : c.lines[0] } })) : item.points, showSymbol: item.points.length < 9, symbol: 'circle', symbolSize: 4, connectNulls: false,
+        name: item.name, type: 'line', data: below < 0 ? item.points.map(([at, input]) => ({ value: [at, input], itemStyle: { color: input !== null && input < 0 ? c.bad : c.lines[0] } })) : item.line ?? item.points, showSymbol: item.points.length < 9, symbol: 'circle', symbolSize: 4, connectNulls: false,
         lineStyle: { width: 1.6, color: owed(c) }, areaStyle: trend.series.length === 1 ? { opacity: .08, origin: 0 } : undefined,
         ...(index === 0 && trend.marks.length ? { markLine: { silent: true, symbol: 'none', animation: false, lineStyle: { color: c.text, type: 'dashed', width: 1 }, label: { position: 'insideEndTop', color: c.text, fontSize: 9, formatter: ({ data }: { data: { text: string } }) => data.text }, data: trend.marks.map(({ at, text }) => ({ xAxis: at, text })) } } : {}),
       })),
     }, true);
-    chart.resize();
+    // Whole pixels, rounded down: the library rounds up, and a wider drawing than its place would overflow it.
+    chart.resize({ width: Math.floor(parseFloat(getComputedStyle(element).width)) });
   }
   onMount(() => {
     const again = () => { theme++; }; const media = matchMedia('(prefers-color-scheme: dark)'); media.addEventListener('change', again); const look = new MutationObserver(again); const root = element?.closest('.ui-root'); if (root) look.observe(root, { attributes: true, attributeFilter: ['data-ui-mode', 'data-ui-scheme'] });

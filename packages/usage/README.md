@@ -1,6 +1,6 @@
 # Subset Usage
 
-See quotas, reset times, credit balances, spend and budgets for the accounts you use. The dashboard and CLI run on your computer. Open the dashboard with `subset usage`, or get JSON with `subset usage status`. You can use `npx subset.dev usage …` without installing the launcher. See the [CLI guide](../usage-cli/README.md) to run this checkout or connect a local MCP host.
+See quotas, reset times, credit balances, spend and budgets for the accounts you use. The dashboard and CLI run on your computer. After `npm install -g subset.dev`, open the dashboard with `subset usage`, or get JSON with `subset usage status`. You can use `npx subset.dev usage …` without installing the launcher. An installed `@subset.dev/usage` package has the command `subset-usage` instead. See the [CLI guide](../usage-cli/README.md) to run this checkout or connect a local MCP host.
 
 ## Providers
 

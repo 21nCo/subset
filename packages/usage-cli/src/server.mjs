@@ -464,7 +464,7 @@ const publicErrors = new Set([
   'Could not restore the CLI status line for this account. Fix its settings.json, then remove the account again.',
 ]);
 
-// The command name in the help: `SUBSET_COMMAND` when the `subset` launcher set it to `subset <tool>` (such as
+// The command name in the help and on a page without a session: `SUBSET_COMMAND` when the `subset` launcher set it to `subset <tool>` (such as
 // `subset usage`), otherwise the bin name. Any other value is ignored, and nothing but text uses it.
 const subsetCommand = process.env.SUBSET_COMMAND;
 const commandName = typeof subsetCommand === 'string' && /^subset [a-z0-9-]+$/.test(subsetCommand) ? subsetCommand : 'subset-usage';
@@ -630,7 +630,7 @@ if (flag('--help') || flag('-h')) {
         response.setHeader('Set-Cookie', opened.cookie);
         json(response, 200, { session: opened.key }); return;
       }
-      if (path.startsWith('/api/') && !session.accepts(request.headers.cookie, request.headers['x-subset-session'])) { json(response, 401, { error: 'The dashboard has no session.' }); return; }
+      if (path.startsWith('/api/') && !session.accepts(request.headers.cookie, request.headers['x-subset-session'])) { json(response, 401, { error: 'The dashboard has no session.', command: commandName }); return; }
       if (path === '/api/status' && request.method === 'GET') {
         json(response, 200, await recordedStatus()); return;
       }

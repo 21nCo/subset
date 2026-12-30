@@ -3,7 +3,7 @@ import { clipSeries, DEFAULT_TREND_RANGE, historyResets, TREND_RANGES, trendRang
 import { graphText, starts } from './graphs.js'; import { clock, DAY, quotasIn, shortLabel, type Account, type Credit, type Spend, type GraphDay, type Unit } from './model.js';
 
 export type Point = [time: number, value: number | null];
-export interface Trend { /** How the days were obtained, and whose days they are, where there is room to say it. */ source?: string; days?: GraphDay[]; text?: string; kind: 'percent' | 'line' | 'bars'; label: string; series: Array<{ name: string; points: Point[] }>; start: number; end: number; unit: Unit | '%'; marks: Array<{ at: number; text: string }>; }
+export interface Trend { /** How the days were obtained, and whose days they are, where there is room to say it. */ source?: string; days?: GraphDay[]; text?: string; kind: 'percent' | 'line' | 'bars'; label: string; series: Array<{ name: string; points: Point[]; /** The points as drawn, when that is more than the readings. */ line?: Array<Point | { value: Point; symbol: 'none' }> }>; start: number; end: number; unit: Unit | '%'; marks: Array<{ at: number; text: string }>; }
 export { DEFAULT_TREND_RANGE, TREND_RANGES, type TrendRangeId };
 const instant = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -13,8 +13,13 @@ export function quotaTrend(account: Account, id: TrendRangeId, percent: 'used' |
   const series = quotasIn(account, group).flatMap((window) => { const { points, observed } = clipSeries(window.past ?? [], end, range.ms); return trendReady(observed) ? [{ name: shortLabel(window), used: points }] : []; }).slice(0, 4);
   if (!series.length) return null;
   const start = Math.min(...series.map((item) => item.used[0][0])); const marks = [...new Set(series.flatMap((item) => historyResets(item.used)))].sort((a, b) => a - b).map((at) => ({ at, text: 'Reset' }));
-  const lines = series.map(({ name, used }) => ({ name, points: used.map(([time, value]): Point =>
-    [time, percent === 'used' ? value : Math.round((100 - value) * 100) / 100]) }));
+  const lines = series.map(({ name, used }) => {
+    const points = used.map(([time, value]): Point => [time, percent === 'used' ? value : Math.round((100 - value) * 100) / 100]);
+    // A quota comes back at once. The last reading is held until the first one after it, so missing readings draw no slow climb.
+    const line = points.flatMap((point, index) => index && used[index][1] < used[index - 1][1]
+      ? [{ value: [point[0] - 1, points[index - 1][1]] as Point, symbol: 'none' as const }, point] : [point]);
+    return { name, points, line };
+  });
   return { kind: 'percent', unit: '%', start, end, marks, label: `Trend · last ${trendSpanText(start, end, range)} · ${percent}`,
     series: lines, get text() { return lines.map(({ name, points }) => `${name}: ${points.map(([at, value]) =>
       `${instant.format(at)} ${value}% ${percent}`).join(', ')}`).join('. '); } };
