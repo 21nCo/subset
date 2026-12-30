@@ -177,11 +177,13 @@ test('Home and the page of the provider say the same about a half used quota tha
       const response = await route.fetch(); const body = await response.json();
       const account = body.accounts.find((item) => item.id === 'current'); const now = Date.parse(body.generatedAt ?? account.observedAt);
       const week = { ...account.windows[0], durationMinutes: 7 * 1440, usedPercent: 50, remainingPercent: 50, resetsAt: new Date(now + 5 * 86_400_000).toISOString() };
-      account.windows = [week, { ...week, id: 'short', durationMinutes: 300, usedPercent: 95, remainingPercent: 5, resetsAt: new Date(now + 60_000).toISOString() }];
+      account.windows = [week, { ...week, limitId: 'short', durationMinutes: 300, usedPercent: 95, remainingPercent: 5, resetsAt: new Date(now + 2 * 3_600_000).toISOString() }];
       await route.fulfill({ response, json: { ...body, accounts: [account] } });
     });
     await open(page, server);
+    await page.locator('section.card', { has: page.getByRole('heading', { name: 'Close to the limit' }) }).getByText(/Runs out in \d/).first().waitFor();
     await at(page, 'runs-out', 'Running out');
-    assert.match(await page.locator('.figures > div', { hasText: 'Quotas over 85%' }).innerText(), /\n1\nFullest: .+\. 1 more runs out before the reset$/);
+    await text(page, /^Fullest: .+\. 1 more runs out before the reset$/).waitFor();
+    assert.match(await page.locator('.figures > div', { hasText: 'Quotas over 85%' }).innerText(), /\n1\n/);
   });
 });
