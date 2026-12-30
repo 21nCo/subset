@@ -35,7 +35,7 @@ final class AppState: ObservableObject {
     /// also with the recording controls turned off.
     @Published var recordingDuration: TimeInterval = 0
     /// `recordingDuration` as minutes and seconds, as the menu bar and the recording controls show it.
-    static func recordingTime(_ duration: TimeInterval) -> String {
+    nonisolated static func recordingTime(_ duration: TimeInterval) -> String {
         let total = Int(duration)
         return String(format: "%02d:%02d", total / 60, total % 60)
     }

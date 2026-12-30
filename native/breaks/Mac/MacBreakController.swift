@@ -189,9 +189,8 @@ final class MacBreakController: ObservableObject {
         return switch phase {
         case .breaking: .inABreak
         case .paused: .paused
-        case .focusing, .headsUp where !isWithinOfficeHours: .offHours
-        case .headsUp: .breakComing
-        case .focusing: .focusing
+        case .headsUp: isWithinOfficeHours ? .breakComing : .offHours
+        case .focusing: isWithinOfficeHours ? .focusing : .offHours
         }
     }
 
