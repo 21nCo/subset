@@ -144,6 +144,7 @@ export type CodexResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alrea
 export async function consumeCodexResetCredit(profile: UsageProfile, options: { codexBinary?: string; idempotencyKey: string; timeoutMs?: number }): Promise<CodexResetOutcome> {
   const home = resolve(profile.codexHome);
   if (!(await stat(home).then((info) => info.isDirectory(), () => false))) throw new Error('Codex profile directory is missing.');
+  await askConsent();
   const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: home };
   delete env.OPENAI_API_KEY;
   delete env.CODEX_ACCESS_TOKEN;

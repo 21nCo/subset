@@ -2,16 +2,31 @@ import { DEFAULT_APPEARANCE, type Appearance } from '@subset.dev/ui';
 import { emptyUsageHistory } from '../history.js';
 import { emptyMeasureHistory } from '../measure-history.js';
 import { cleanLabel } from '../measures.js';
+import { Access, watched } from './access.svelte.js';
+import { AccountKeys } from './account-keys.svelte.js';
 import { DashboardError, type UsageClient, type Connection, type ConnectedProfile, type Preferences, type Snapshot, type StoredLogins, type Variables } from './client.js';
 import { liveAccount, liveAccounts } from './live.js';
-import { CATEGORIES, clock, nameOf, provider, without, type Account, type Category, type Group } from './model.js';
-import { oldPins, read, recall, refreshMinutes, remember, write } from './look.js';
+import { LoginStartState } from './login-start.svelte.js';
+import { CATEGORIES, clock, nameOf, programOf, provider, without, type Account, type Category, type Group } from './model.js';
+import { oldPins, read, recall, refreshMinutes, remember, saveDensity, write, type Density } from './look.js';
+import { here } from './place.js';
 import type { BarStyle, CardLook } from './bars.js';
+import type { TileSize } from './tiles.js';
 import type { Order } from './order.js';
 export { SetupForm, type Draft, type Check } from './setup.svelte.js';
 
 export type Page = 'usage' | 'add';
+type MarkChange = { id: string; mark: 'hidden' | 'pinned'; enabled: boolean };
+
+function applyMark<T extends { id: string; hidden?: true; pinned?: true }>(account: T, { id, mark, enabled }: MarkChange): T {
+  if (account.id !== id) return account;
+  const next = { ...account };
+  if (enabled) next[mark] = true; else delete next[mark];
+  return next;
+}
+
 const message = (cause: unknown, fallback: string) => cause instanceof DashboardError ? cause.message : fallback;
+const hasStopped = (cause: unknown) => (cause as { code?: unknown } | null)?.code === 'stopped';
 const outcomes: Record<string, string> = {
   reset: 'Reset used. The ChatGPT usage windows were cleared.',
   nothingToReset: 'Nothing to reset right now. No reset was used.',
@@ -23,6 +38,7 @@ export class UsageStore {
   readonly readonly: boolean;
   private snapshot = $state.raw<Snapshot | null>(null);
   private profileRevision = 0;
+  private marksDuringRead?: MarkChange[];
   profiles = $state.raw<ConnectedProfile[]>([]);
   now = $state(Date.now());
   private mapped = $derived(this.snapshot && liveAccounts(this.snapshot.status, this.snapshot.history, this.now,
@@ -40,8 +56,8 @@ export class UsageStore {
     }))];
   });
   visible = $derived(this.mapped?.visible ?? []);
-  hiddenOnes = $derived(this.mapped?.hiddenOnes ?? 0);
-  hidden = $derived(this.mapped?.hidden ?? 0);
+  hiddenOnes = $derived.by(() => (this.readonly ? this.accounts : this.managedAccounts).filter((account) => account.hidden));
+  newer = $derived(this.mapped?.newer ?? 0);
   leftOut = $derived(this.snapshot?.leftOut ?? 0);
   syncedAt = $derived(this.snapshot ? Date.parse(this.snapshot.status.generatedAt) : null);
   syncedMin = $derived(this.syncedAt === null ? 0 : (this.now - this.syncedAt) / 60_000);
@@ -54,10 +70,13 @@ export class UsageStore {
   detailId = $state<string | null>(null);
   busy = $state(false);
 
+  density = $state<Density>('comfortable');
   percent = $state<'used' | 'left'>('used');
   /** How each limit is drawn. */
   bars = $state<BarStyle>('segments');
-  /** What a kind of service shows in its own way; the rest follows `percent`, `bars` and `trends`. */
+  /** How wide an account is on the cards. */
+  tileSize = $state<TileSize>('medium');
+  /** What a kind of service shows in its own way; the rest follows `percent`, `bars`, `trends` and `tileSize`. */
   kinds = $state<Partial<Record<Category, Partial<CardLook>>>>({});
   /** What the cards of a provider leave out, by the provider's id. */
   off = $state<Record<string, string[]>>({});
@@ -80,6 +99,8 @@ export class UsageStore {
 
   first = $state(true);
   error = $state('');
+  /** Nothing answers any more, and the last values are still shown. */
+  stopped = $state(false);
   asking = $state(false);
   savingLocal = $state(false);
   actionBusy = $state(false);
@@ -88,14 +109,19 @@ export class UsageStore {
   signInActive = $derived(this.recovering || !!this.signIn && ['starting', 'pending', 'validating'].includes(this.signIn.state));
   toast = $state('');
   toastError = $state(false);
+  undoId = $state<string | null>(null);
+  undoText = $state('');
   variables = $state.raw<Variables>({});
   variablesError = $state('');
   loadingOptions = $state(false);
   storedLogins = $state.raw<StoredLogins>({});
   detail = $derived(this.find(this.detailId));
+  readonly access = new Access(this);
+  keys = $state.raw(new AccountKeys(this));
+  login = $state.raw(new LoginStartState(this));
 
   constructor(client: UsageClient) {
-    this.client = client;
+    this.client = client.local ? watched(client, () => this.access.close()) : client;
     this.readonly = !client.local;
     Object.assign(this, recall(this.readonly));
     this.interval = this.readonly ? '0' : refreshMinutes(read('autoRefresh'));
@@ -103,10 +129,15 @@ export class UsageStore {
 
   remember() {
     remember(this.readonly, { percent: this.percent, trends: this.trends, money: this.money, order: this.order,
-      bars: this.bars, kinds: this.kinds, off: this.off }, this.appearance);
+      bars: this.bars, tileSize: this.tileSize, kinds: this.kinds, off: this.off }, this.appearance);
+  }
+
+  setDensity(density: Density) {
+    this.density = density;
+    saveDensity(density);
   }
   /** How the cards of one kind of service look, or the look for all kinds. */
-  lookOf(kind: Category | null): CardLook { return { bars: this.bars, percent: this.percent, trends: this.trends, ...(kind && this.kinds[kind]) }; }
+  lookOf(kind: Category | null): CardLook { return { bars: this.bars, percent: this.percent, trends: this.trends, tileSize: this.tileSize, ...(kind && this.kinds[kind]) }; }
   /** For one kind, only what differs from all kinds is kept. For all kinds, the change replaces what single kinds had chosen. */
   setLook(kind: Category | null, change: Partial<CardLook>) {
     if (!kind) Object.assign(this, change);
@@ -133,6 +164,7 @@ export class UsageStore {
   open(id: string) { this.detailId = id; }
   add(id: string | null = null, kind: Category | null = null) { if (this.readonly) return; this.addProvider = id; this.addKind = kind; this.page = 'add'; }
   private toastTimer?: ReturnType<typeof setTimeout>;
+  private undoTimer?: ReturnType<typeof setTimeout>;
   private refreshTimer?: ReturnType<typeof setInterval>;
   private mounted = false;
   private orderRead = 0;
@@ -142,7 +174,14 @@ export class UsageStore {
   private historyChange = 0;
   private movingPins?: Promise<void>;
 
+  private clearUndo() {
+    clearTimeout(this.undoTimer);
+    this.undoId = null;
+    this.undoText = '';
+  }
+
   say(text: string, error = false) {
+    if (this.access.gate) return;
     this.toast = text;
     this.toastError = error;
     clearTimeout(this.toastTimer);
@@ -155,7 +194,7 @@ export class UsageStore {
     clearInterval(this.refreshTimer);
     if (this.mounted && !this.readonly && this.interval !== '0') {
       this.refreshTimer = setInterval(() => {
-        if (!document.hidden && !this.busy && !this.actionBusy) void this.refresh();
+        if (!document.hidden && !this.busy && !this.actionBusy) void this.refresh({ quiet: true });
       }, Number(this.interval) * 60_000);
     }
   }
@@ -170,7 +209,9 @@ export class UsageStore {
     const open = async (initial: boolean) => {
       if (!local) return;
       const changed = await local.startSession();
-      if (this.mounted && (initial || changed)) await this.load();
+      if (!this.mounted) return;
+      if (changed) this.access.open();
+      if (initial || changed) await this.load();
     };
     const hash = () => { void open(false); };
     if (local) {
@@ -181,15 +222,29 @@ export class UsageStore {
     this.armTimer();
     return () => {
       this.mounted = false;
+      this.access.stop();
       this.orderRead++; this.loginRead++; this.optionsRead++; this.preferencesRead++;
-      clearInterval(timer); clearInterval(poll); clearInterval(this.refreshTimer); clearTimeout(this.toastTimer);
+      clearInterval(timer); clearInterval(poll); clearInterval(this.refreshTimer); clearTimeout(this.toastTimer); this.clearUndo();
       if (local) window.removeEventListener('hashchange', hash);
     };
   }
 
   async load() {
     if (!this.client.local) return;
-    await Promise.all([this.refresh(), this.loadPreferences(), this.recoverConnection()]);
+    // The offer to start at login waits for the question about local sign-ins.
+    await Promise.all([this.refresh(), this.loadPreferences().then(() => this.login.load()), this.keys.load(), this.access.describe(), this.recoverConnection()]);
+  }
+
+  /** This browser may not read any more. Nothing about accounts stays, and an answer still under way is dropped. */
+  forget() {
+    this.orderRead++; this.optionsRead++; this.preferencesRead++; this.loginRead++; this.profileRevision++;
+    this.snapshot = null; this.profiles = []; this.variables = {}; this.variablesError = ''; this.storedLogins = {}; this.signIn = null;
+    this.detailId = this.resetsId = this.trendId = this.flash = this.addProvider = this.addKind = null;
+    this.resetsFor = ''; this.tabs = {}; this.page = 'usage'; this.resetKeys.clear();
+    this.localEnabled = this.asking = this.recovering = this.busy = this.loadingOptions = this.stopped = false;
+    this.first = true; this.error = '';
+    clearTimeout(this.toastTimer); this.toast = ''; this.clearUndo();
+    here.refused.clear(); this.keys = new AccountKeys(this); this.login = new LoginStartState(this);
   }
 
   /** A validated host result. A failed read never replaces the last valid snapshot. */
@@ -200,37 +255,51 @@ export class UsageStore {
     this.snapshot = { ...this.snapshot, ...next };
     this.first = false;
     this.error = '';
+    this.stopped = false;
   }
 
-  async refresh() {
+  /** `quiet`: a refresh nobody asked for. */
+  async refresh(options?: { quiet?: boolean }) {
+    if (this.access.gate) return;
     const order = ++this.orderRead;
     const historyChange = this.historyChange;
     const profileRevision = this.profileRevision;
+    const marks: MarkChange[] = [];
+    this.marksDuringRead = marks;
     this.busy = true;
     const local = this.client.local;
     const profiles = local?.profiles().catch((cause) => {
-      if (order === this.orderRead) this.say(message(cause, 'Could not load connected accounts.'), true);
+      // When nothing answers, the read of the status says so for both.
+      if (order === this.orderRead && !hasStopped(cause)) this.say(message(cause, 'Could not load connected accounts.'), true);
     });
     try {
-      const next = await this.client.status();
+      const next = await this.client.status(options);
       if (!next || order !== this.orderRead || (this.syncedAt !== null && Date.parse(next.status.generatedAt) < this.syncedAt)) return;
-      this.receive(next);
+      const status = marks.length
+        ? { ...next.status, accounts: next.status.accounts.map((account) => marks.reduce(applyMark, account)) }
+        : next.status;
+      this.receive({ ...next, status });
       const [quota, measures, connected] = await Promise.all([
         this.client.history?.().catch(() => undefined), this.client.measureHistory?.().catch(() => undefined), profiles,
       ]);
       const current = this.snapshot;
-      if (order !== this.orderRead || !current || current.status !== next.status) return;
+      if (order !== this.orderRead || !current ||
+          (current.status !== status && (!marks.length || current.status.generatedAt !== status.generatedAt))) return;
       if (historyChange === this.historyChange) {
         this.snapshot = { ...current, history: quota ?? current.history, measures: measures ?? current.measures };
       }
       if (connected && profileRevision === this.profileRevision) {
-        this.profiles = connected;
+        this.profiles = connected.map((profile) => marks.reduce(applyMark, profile));
         if (!this.movingPins) this.movingPins = this.movePins(connected).finally(() => { this.movingPins = undefined; });
         await this.movingPins;
       }
     } catch (cause) {
-      if (order === this.orderRead) this.error = message(cause, 'Status service is unavailable.');
+      if (order === this.orderRead) {
+        this.stopped = hasStopped(cause) && !!this.snapshot;
+        this.error = this.stopped ? '' : message(cause, 'Subset Usage doesn’t answer. If it has stopped, start it again.');
+      }
     } finally {
+      if (this.marksDuringRead === marks) this.marksDuringRead = undefined;
       if (order === this.orderRead) { this.busy = false; this.first = false; this.tick(); }
     }
   }
@@ -242,27 +311,20 @@ export class UsageStore {
       for (const id of new Set(oldPins())) {
         if (profiles.some((item) => item.id === id) && !this.find(id)?.pinned) {
           await local.patch(id, { pinned: true });
-          this.updateMark(id, true);
+          this.updateMark(id, 'pinned', true);
         }
       }
       write('pinsMoved', 'true');
     } catch { this.say('Could not save all pins. Subset will try again on refresh.', true); }
   }
 
-  private updateMark(id: string, pinned: boolean) {
-    this.profiles = this.profiles.map<ConnectedProfile>((profile) => {
-      if (profile.id !== id) return profile;
-      const { pinned: _pinned, ...next } = profile;
-      return pinned ? { ...next, pinned: true } : next;
-    });
+  private updateMark(id: string, mark: 'hidden' | 'pinned', enabled: boolean) {
+    const change = { id, mark, enabled };
+    this.marksDuringRead?.push(change);
+    this.profiles = this.profiles.map((profile) => applyMark(profile, change));
     if (!this.snapshot) return;
     const { status } = this.snapshot;
-    const accounts = status.accounts.map((item) => {
-      if (item.id !== id) return item;
-      const next = { ...item };
-      if (pinned) next.pinned = true; else delete next.pinned;
-      return next;
-    });
+    const accounts = status.accounts.map((item) => applyMark(item, change));
     this.snapshot = { ...this.snapshot, status: { ...status, accounts } };
   }
 
@@ -270,7 +332,9 @@ export class UsageStore {
     if (!this.find(id)) return;
     await this.refresh();
     const item = this.find(id);
-    if (!this.error && item?.state === 'signed-out') this.say(`${provider(item.provider).name} is still signed out.`);
+    if (!this.error && !this.stopped && item?.state === 'signed-out') this.say(`${provider(item.provider).name} is still signed out.`);
+    if (!this.error && !this.stopped && item?.state === 'sign-in-refused') this.say(`${provider(item.provider).name} still refuses this sign-in.`);
+    if (!this.error && !this.stopped && item?.state === 'sign-in-ran-out') this.say(`This sign-in isn’t renewed yet. Open ${programOf(item.usage.provider)} first.`);
   }
 
   private async run(action: () => Promise<void>, fallback: string, onError: (text: string) => void | Promise<void> = (text) => this.say(text, true)) {
@@ -281,14 +345,48 @@ export class UsageStore {
     finally { this.actionBusy = false; }
   }
 
-  pin(id: string) {
+  pin(id: string, onError?: (text: string) => void) {
     return this.run(async () => {
       const pinned = !this.find(id)?.pinned;
       await this.client.local!.patch(id, { pinned });
-      this.updateMark(id, pinned);
+      this.updateMark(id, 'pinned', pinned);
       await this.refresh();
-    }, 'Could not save the pin.');
+    }, 'Could not save the pin.', onError);
   }
+  hide(id: string, onError?: (text: string) => void) {
+    return this.run(async () => {
+      const account = this.find(id);
+      if (!account?.profile || account.hidden) return;
+      await this.client.local!.patch(id, { hidden: true });
+      this.updateMark(id, 'hidden', true);
+      this.clearUndo();
+      this.undoText = `${provider(account.provider).name} · ${nameOf(account)} hidden.`;
+      this.undoId = id;
+      this.undoTimer = setTimeout(() => this.clearUndo(), 10_000);
+      if (account.alsoIn || account.state === 'no-reading') void this.refresh();
+    }, 'Could not hide this account.', onError);
+  }
+
+  show(ids: string[], onError?: (text: string) => void) {
+    return this.run(async () => {
+      const failed: string[] = [];
+      let merged = false;
+      for (const id of ids) {
+        const account = this.find(id);
+        if (!account?.hidden) continue;
+        try {
+          await this.client.local!.patch(id, { hidden: false });
+          this.updateMark(id, 'hidden', false);
+          if (this.undoId === id) this.clearUndo();
+          merged ||= !!account.alsoIn || account.state === 'no-reading';
+        } catch { failed.push(nameOf(account)); }
+      }
+      if (merged) void this.refresh();
+      if (failed.length) throw new DashboardError(`Could not show ${failed.join(', ')}.`);
+      this.say(ids.length === 1 ? 'Account shown.' : 'Accounts shown.');
+    }, 'Could not show these accounts.', onError);
+  }
+
   rename(id: string, name: string, onError?: (text: string) => void) {
     return this.run(async () => {
       const label = cleanLabel(name.trim());
@@ -297,18 +395,26 @@ export class UsageStore {
       this.say(label ? 'Account renamed.' : 'Name cleared.');
     }, 'Could not rename this account.', onError);
   }
-  remove(id: string, onError: (text: string) => void) {
+  remove(id: string, onError: (text: string) => void, onClose: () => Promise<void>) {
     return this.run(async () => {
       const account = this.find(id);
-      await this.client.local!.remove(id);
+      // The account can be gone although its key could not be deleted.
+      const left = await this.client.local!.remove(id).then(() => '', (cause) => {
+        if (cause instanceof DashboardError && cause.code === 'key_left') return cause.message;
+        throw cause;
+      });
       this.profiles = this.profiles.filter((profile) => profile.id !== id);
-      this.detailId = null;
+      const close = this.detailId === id;
+      if (close) this.detailId = null;
+      if (this.undoId === id) this.clearUndo();
       if (this.snapshot) {
         const { status } = this.snapshot;
         this.snapshot = { ...this.snapshot, status: { ...status, accounts: status.accounts.filter((item) => item.id !== id) } };
       }
+      if (close) await onClose();
       await this.refresh();
-      if (account) this.say(`${nameOf(account)} removed.`);
+      if (left) this.say(left, true);
+      else if (account) this.say(`${nameOf(account)} removed.`);
     }, 'Could not remove this account.', async (text) => {
       onError(text);
       const profiles = await this.client.local!.profiles().catch(() => undefined);

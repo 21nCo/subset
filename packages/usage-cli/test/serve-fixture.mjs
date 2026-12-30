@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 export const hostDirectory = fileURLToPath(new URL('..', import.meta.url));
-/** `NODE_OPTIONS` for a `serve` without DevFn, whose address is http://127.0.0.1. */
+/** `NODE_OPTIONS` for a `serve` without Devroll, whose address is http://127.0.0.1. */
 export const noDevFn = `--import=${new URL('no-devfn.mjs', import.meta.url).href}`;
 /** The one-time link `serve --no-open` prints. */
 export const linkIn = (output) => /^Open (http:\/\/127\.0\.0\.1:\d+\/#session=[\w-]{43})$/m.exec(output)?.[1];

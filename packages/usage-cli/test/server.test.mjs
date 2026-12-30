@@ -192,12 +192,13 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   const jwt = (workspace) => `h.${Buffer.from(JSON.stringify({ 'https://api.openai.com/profile': { email: 'same@example.com' }, 'https://api.openai.com/auth': { ...(workspace ? { chatgpt_account_id: workspace } : {}), chatgpt_plan_type: 'team' } })).toString('base64url')}.s`;
   // Expired, so the Pi login is never sent to ChatGPT during the test.
   const piLogin = (workspace) => writeFile(join(piDir, 'auth.json'), JSON.stringify({ 'openai-codex': { type: 'oauth', access: jwt(workspace), expires: Date.now() - 60_000 } }));
-  const status = (workspace) => {
+  const statusAccounts = (workspace) => {
     const result = spawnSync(process.execPath, ['src/server.mjs', 'status'], { cwd: hostDirectory, encoding: 'utf8', timeout: 20000,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WORKSPACE: workspace, SUBSET_USAGE_PROFILES_FILE: join(config, 'profiles.json'), SUBSET_USAGE_DATA_DIR: join(root, 'data'), CLAUDE_CONFIG_DIR: join(root, 'no-claude') } });
     assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout).accounts.map((account) => [account.id, account.alsoIn ?? []]);
+    return JSON.parse(result.stdout).accounts;
   };
+  const status = (workspace) => statusAccounts(workspace).map((account) => [account.id, account.alsoIn ?? []]);
   // Direct workspace unknown, harness in another workspace: same email and plan are not proof.
   await piLogin('ws_team_b');
   assert.deepEqual(status(''), [['direct', []], ['pi_login', []]]);
@@ -208,6 +209,14 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   await piLogin('ws_team_b');
   assert.deepEqual(status('ws_team_a'), [['direct', []], ['pi_login', []]]);
   assert.deepEqual(status('ws_team_b'), [['direct', ['pi']]]);
+
+  const profilesPath = join(config, 'profiles.json');
+  const [direct, pi] = JSON.parse(await readFile(profilesPath, 'utf8'));
+  await writeFile(profilesPath, JSON.stringify([{ ...direct, hidden: true }, pi]));
+  const [owner, visible] = statusAccounts('ws_team_b');
+  assert.equal(owner.hidden, true);
+  assert.deepEqual([visible.id, visible.sameAs, visible.service, visible.hidden], ['pi_login', 'direct', 'codex-chatgpt', undefined]);
+  assert.deepEqual(visible.windows, owner.windows);
 });
 
 test('status isolates refused variables, sees a new value on restart and preserves both sets of marks', async (t) => {

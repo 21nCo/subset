@@ -98,7 +98,9 @@ export interface PresentAdapter<P> extends AdapterBase<P> {
   collector?: 'config' | 'shared';
   reset?: (profile: P, options: { idempotencyKey: string }) => Promise<string>;
   shortRefusal?(profile: P): boolean;
-  cacheKey(account: P, ctx: PresentContext): string | null;
+  cacheKey(account: P, ctx: PresentContext): string | null | Promise<string | null>;
+  /** False when a new sign-in cannot be seen from here, so a read serves only the callers of the same moment. */
+  reusable?(account: P, ctx: PresentContext): Promise<boolean>;
   read(account: P, ctx: PresentContext): Promise<UsageAccount>;
 }
 export interface PresentContext {
@@ -112,4 +114,6 @@ export interface PresentContext {
   }): Promise<T>;
   forgetLive(): void;
   now(): number;
+  /** Holds this account's stored key under its reference. Without it a reader uses process.env. */
+  env?: NodeJS.ProcessEnv;
 }

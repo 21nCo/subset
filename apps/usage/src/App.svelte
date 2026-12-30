@@ -7,6 +7,7 @@
   import { appearanceAttributes } from '@subset.dev/ui';
   import { readUsageStatus, USAGE_VIEW_ID } from '@subset.dev/usage-core';
   import { httpClient } from '@subset.dev/usage-core/dashboard/client';
+  import Gate from '@subset.dev/usage-core/dashboard/gate';
   import Home from '@subset.dev/usage-core/dashboard/home';
   import { UsageStore } from '@subset.dev/usage-core/dashboard/store';
   import Toast from '@subset.dev/usage-core/dashboard/toast';
@@ -42,7 +43,9 @@
 <svelte:head><meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)" /><meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)" /></svelte:head>
 
 <div class="ui-root page" {...appearanceAttributes(store.appearance)}>
-  {#if mounted}
+  {#if mounted && store.access.gate}
+    <Gate {store} />
+  {:else if mounted}
     <div class="host"><Home {store} bind:appearance={store.appearance} agent={embedded} /></div>
   {/if}
   <Toast {store} />

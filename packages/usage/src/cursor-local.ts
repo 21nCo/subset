@@ -98,6 +98,7 @@ export async function readCursorLocalProfile(profile: CursorLocalProfile, option
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'Connect-Protocol-Version': '1' };
   try {
     const usage = await fetchJson(`${API}/GetCurrentPeriodUsage`, { method: 'POST', headers, body: '{}' }, { fetch: options.fetch });
+    if ((usage.status === 401 || usage.status === 403) && typeof claims?.exp !== 'number') return fail('cursor_sign_in_unclear', 'Cursor did not accept the local sign-in. It may have run out. Open Cursor, or sign in again there.', 'unauthorized');
     if (usage.status === 401 || usage.status === 403) return fail('cursor_unauthorized', 'Cursor rejected the local sign-in. Open Cursor to sign in again.', 'unauthorized');
     if (usage.status === 429) return { ...fail('cursor_rate_limited', 'Cursor is rate-limiting usage checks. Subset will try again later.'), retryAfterMs: usage.retryAfterMs } as UsageAccount;
     if (usage.status !== 200 || !object(usage.json)) return fail('cursor_request_failed', 'Could not read Cursor usage.');

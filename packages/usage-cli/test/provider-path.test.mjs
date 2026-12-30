@@ -39,6 +39,7 @@ async function usageFixture(t) {
       // Use only declared provider calls. Echo the credential in the failed response to exercise redaction.
       writeFile(network, `import { readFileSync } from 'node:fs';
 Date.now = () => Number(readFileSync(process.env.SUBSET_TEST_CLOCK, 'utf8'));
+performance.now = () => Date.now();
 globalThis.fetch = async (input, init) => {
   const url = new URL(input);
   if (url.origin !== 'https://openrouter.ai' || url.search || init.method !== 'GET') throw new Error('Unexpected request');

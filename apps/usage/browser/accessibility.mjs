@@ -28,6 +28,9 @@ export async function tabTo(page, target) {
 
 export async function keyClick(page, target, key = 'Enter') {
   await tabTo(page, target);
+  // While a change is being saved the other buttons of the page take no press. Wait for that, as a person does.
+  const ready = await target.elementHandle();
+  await page.waitForFunction((element) => element.getAttribute('aria-disabled') !== 'true', ready);
   await page.keyboard.press(key);
 }
 

@@ -25,6 +25,9 @@ export async function readStateFile(file, isValid = isRecord) {
 /** Where `setAside` puts unreadable copies of a file. */
 export const setAsidePrefix = (file) => `${file}.unreadable-`;
 
+/** Whether a name is a copy made here: one that was set aside, or one a stopped program did not finish. */
+export const isStateCopy = (name) => /\.unreadable-\d{4}-\d\d-\d\dT[\d.-]+Z-[\da-f]{8}$|\.[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.tmp$/.test(name);
+
 /** The file's value to change and write back, or undefined when there is none. An unreadable file is renamed aside first. */
 export async function valueToReplace(file, isValid) {
   const read = await readStateFile(file, isValid);
@@ -33,7 +36,7 @@ export async function valueToReplace(file, isValid) {
   if (read.state === 'unreadable') {
     const aside = `${setAsidePrefix(file)}${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
     await rename(file, aside);
-    process.stderr.write(`subset-usage: ${file} could not be read and was kept as ${aside}\n`);
+    process.stderr.write(`${file} could not be read and was kept as ${aside}\n`);
   }
   return undefined;
 }

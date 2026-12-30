@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { at, button, dialog, heading, launchBrowser, open, scenario, sizes } from './browser.mjs';
+import { at, button, dialog, fits, heading, launchBrowser, open, scenario, sizes } from './browser.mjs';
 import { accountButton, banked, detail, remove, rename, settings, setup, startLogin } from './stories.mjs';
 
 let browser;
@@ -22,6 +22,35 @@ async function paste(input, text) {
     return node.dispatchEvent(event);
   }, text);
 }
+
+for (const viewport of sizes) test(`${viewport.width}px: a Claude account whose collector was just installed says on its page what to do next`, { timeout: 20000 }, async () => {
+  await scenario(browser, { viewport }, async ({ page, server }) => {
+    await open(page, server);
+    await page.evaluate(() => { location.hash = '/coding/claude-code'; });
+    await heading(page, /^Claude/).waitFor();
+    const sentence = page.locator('.problem').filter({ hasText: 'Field notes: waiting for Claude Code' }).filter({ hasText: 'Restart it and send one message; the numbers then appear here.' });
+    assert.equal(await sentence.count(), 0);
+    const panel = await detail(page, 'Claude Field notes');
+    await button(panel, 'Install collector').click();
+    await button(panel, 'Uninstall').waitFor();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { location.hash = '/coding/claude-code'; });
+    await sentence.waitFor();
+    await fits(page, 'the next step');
+  });
+});
+
+test('the form says before the button that adding writes into the settings of Claude Code', { timeout: 15000 }, async () => {
+  await scenario(browser, {}, async ({ page, server }) => {
+    await open(page, server);
+    await setup(page, /^Claude\b/);
+    await button(page, /Another Claude Code folder/).click();
+    await page.getByRole('textbox', { name: 'Folder' }).fill('~/.claude-work');
+    await page.getByText('Adding the account then writes a status line command into Claude Code’s settings file, so that it passes its numbers to Subset. Your existing status line keeps working.').waitFor();
+    assert.equal(await page.getByText(/Subset only reads it/).count(), 0);
+    assert.equal(posted(server, 'POST /api/profiles'), 0);
+  });
+});
 
 test('the dashboard explains why local sign-in history is hidden', { timeout: 15000 }, async () => {
   await scenario(browser, {}, async ({ page, server }) => {
@@ -131,6 +160,32 @@ test('setup checks a variable and scope before saving, rejects a pasted key, and
   });
 });
 
+test('without an account every entry of the menu shows its own page', { timeout: 25000 }, async () => {
+  for (const viewport of sizes) await scenario(browser, { set: 'first-run', viewport }, async ({ page, server }) => {
+    await open(page, server);
+    const go = async (name) => {
+      if (viewport.width <= 390) await button(page, 'Menu').click();
+      await page.getByRole('navigation', { name: 'App' }).getByRole('button', { name, exact: true }).click();
+    };
+    const welcome = heading(page, 'See what’s left everywhere you pay for usage');
+    for (const [name, sentence] of [['Running out', /^Credits, budgets and quotas appear here once you add an account/], ['Spend', /^What each account spent .* appears here once you add one\.$/],
+      ['Accounts', /^Every account you add appears here/]]) {
+      await go(name);
+      await heading(page, name).waitFor();
+      await page.getByText(sentence).waitFor();
+      assert.equal(await welcome.count(), 0, name);
+      assert.equal(await page.locator('main .picks').count(), 0, name);
+      assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1, name);
+      await button(page.locator('main'), 'Add account').click();
+      await heading(page, 'Add an account').waitFor();
+    }
+    await go('Home');
+    await welcome.waitFor();
+    assert.equal(await page.locator('main .picks').getByRole('button').count(), 5);
+    await fits(page, 'the welcome');
+  });
+});
+
 test('first-run consent, rename, pin, remove and clearing both histories survive reload', { timeout: 28000 }, async () => {
   await scenario(browser, { set: 'first-run', viewport: sizes[1], mode: 'dark' }, async ({ page, server }) => {
     await open(page, server);
@@ -200,6 +255,8 @@ test('sign-in waits, resumes across reload, can be cancelled, fails and can succ
     await page.getByText('Waiting for ChatGPT sign-in', { exact: true }).waitFor();
     await button(page, 'Cancel').click();
     await page.getByText('Sign-in cancelled.', { exact: true }).waitFor();
+    // The notice can lie over the list for its four seconds.
+    await page.getByText('Sign-in cancelled.', { exact: true }).waitFor({ state: 'hidden', timeout: 7000 });
     await startLogin(page);
     server.setSignIn('failed');
     await message(page, /Sign-in failed/);

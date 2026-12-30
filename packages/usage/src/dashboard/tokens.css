@@ -72,3 +72,6 @@ html:has(.ui-root), body:has(.ui-root) { overscroll-behavior: none; } /* Pages w
   .ui-root :is(.meter, .track, .bar, .state) { --tone: Highlight; --ui-usage-off: GrayText; }
   .ui-root :is(.meter, .track, .bar, .state) i { forced-color-adjust: none; }
 }
+/* Compact: less space between and inside things, and lower rows, on every page. Text sizes and colours stay. --n-d is the same step for the few spaces that have no token. */
+.ui-root { --n-d: 1; }
+.ui-root [data-ui-density='compact'] { --n-d: .66; --ui-space-1: .1875rem; --ui-space-2: .375rem; --ui-space-3: .5rem; --ui-space-4: .75rem; --ui-space-5: .875rem; --ui-space-6: 1rem; --ui-space-8: 1.375rem; --ui-control-height: 2rem; --ui-nav-height: 1.75rem; }

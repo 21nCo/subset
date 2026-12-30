@@ -1,12 +1,14 @@
 import { HARNESS_PROVIDERS, type UsageAccount, type UsageProvider, type UsageWindow } from '../index.js';
 import { catalog, type ProviderInfo } from '../providers/catalog.js';
 import { sumSpend, type Base, type Measure as Reading, type MissingMeasure, type MissingReason } from '../measures.js';
-import type { ConnectedProfile } from './client.js';
+import type { ConnectedProfile, StoredKey } from './client.js';
+import { here } from './place.js';
 import { agoText, compactDuration, paceText, usedTone, windowPace } from '../present.js';
 export type Category = ProviderInfo['category'];
 export type Measure = 'quota' | 'credit' | 'spend' | 'cap' | 'plan';
-export type Method = 'env' | 'signin';
-export type AccountState = 'loading' | 'ok' | 'partly' | 'older' | 'waiting' | 'blocked' | 'key-missing' | 'key-refused' | 'not-allowed' | 'id-not-found' | 'other-plan' | 'down' | 'newer' | 'signed-out' | 'no-reading';
+/** `key` is a pasted key that this computer keeps. `env` names a variable. */
+export type Method = 'key' | 'env' | 'signin';
+export type AccountState = 'loading' | 'ok' | 'partly' | 'older' | 'waiting' | 'blocked' | 'key-missing' | 'key-locked' | 'key-unread' | 'key-refused' | 'sign-in-refused' | 'sign-in-ran-out' | 'not-allowed' | 'id-not-found' | 'other-plan' | 'down' | 'newer' | 'signed-out' | 'no-reading';
 export type Gap = MissingReason;
 export type Tone = 'good' | 'warn' | 'bad' | 'muted';
 
@@ -60,7 +62,7 @@ function describe(info: ProviderInfo): Provider {
   if (id === 'openrouter') needs.spend = 'Activity permission';
   if (id === 'depot') needs.plan = 'Yearly contract';
   if (credentials.length > 1) needs.cap = 'Second key';
-  const methods: Method[] = credentials.length ? ['env'] : [];
+  const methods: Method[] = credentials.length ? ['key'] : [];
   if (signIn !== 'env-key') methods.push('signin');
   const reads = READS[id] ?? { 'env-key': `the ${info.name} usage API`, 'local-login': 'the local sign-in', cli: 'the CLI sign-in', snapshot: 'the CLI status line' }[signIn];
   // The tool keeps its own name; what has a quota is its Go plan.
@@ -86,6 +88,42 @@ const byId = new Map<string, Provider>(PROVIDERS.map((item) => [item.id, item]))
 export const provider = (id: string): Provider => byId.get(id) ?? unknown;
 export const loginService = new Map<string, UsageProvider>([['chatgpt', 'codex-chatgpt'], ['claude', 'claude-code'], ['opencode-go', 'opencode']]);
 export function loginName(kind: string): string { return kind === 'opencode-go' ? 'OpenCode Go' : provider(loginService.get(kind) ?? '').name; }
+/** The exact kind of key and the least access that reads usage. `also` says what else the key could do, where the provider has nothing narrower. */
+export interface KeyNeed { /** Where the key is made, when the catalog does not say. */ page?: string; docs?: string;
+  /** Follows the word Paste. */
+  need: string;
+  /** What the provider calls it, when not a key. */
+  word?: 'token'; also?: string;
+  /** Where the person finds the ID that goes with it. */
+  idHint?: string;
+  /** An optional second key: whose it is, and what it adds. */
+  second?: SecondKey;
+}
+export interface SecondKey { slot: string; name: string; from: string; word: string; adds: string; url: string }
+export const secondHint = (key: SecondKey) => `Only to read ${key.adds}. Make it for your whole team. It could also change the team; Subset only reads.`;
+const TEAM_ID = 'It starts with team_. You find it in the team’s Settings, under General.';
+const KEYS: Partial<Record<UsageProvider, KeyNeed>> = {
+  'factory-droid': { need: 'an API key from your Factory account.', page: 'https://app.factory.ai/settings/api-keys' },
+  amp: { word: 'token', need: 'an access token from your Amp settings.', page: 'https://ampcode.com/settings' },
+  // Devin's documentation names no page for the key that its quota needs.
+  devin: { need: 'an API key from your Devin settings.', docs: 'https://docs.devin.ai/api-reference/authentication' },
+  // The link is the provider's documentation, not the page where the key is made.
+  cursor: { need: 'an Admin API key of your Cursor team.' },
+  depot: { word: 'token', need: 'an organization token. A project token can’t read usage.', also: 'Depot has no read-only token, so this one can also change projects. Subset only reads.' },
+  boat: { need: 'an API key that allows only account.read.' },
+  instabox: { need: 'a Restricted key with only the scope images:read.' },
+  vercel: { word: 'token', need: 'an access token for your team, with All Projects.', also: 'Vercel has no read-only token, so this one can also change the team. Subset only reads.', idHint: TEAM_ID },
+  railway: { word: 'token', need: 'a token made for your workspace. One with “No workspace” can’t read usage.', also: 'Railway has no read-only token, so this one can also change the workspace. Subset only reads.', idHint: 'In Railway, press Cmd + K and choose Copy Active Workspace ID.' },
+  digitalocean: { word: 'token', need: 'a token with only the scope billing:read.' },
+  openrouter: { need: 'a management key with Billing, Activity and Budgets on Read Only.' },
+  'vercel-ai-gateway': { need: 'an AI Gateway key.', also: 'This key can also spend your gateway credit. Subset only reads.', idHint: TEAM_ID,
+    second: { slot: 'team', name: 'Vercel access token', from: 'Vercel', word: 'token', adds: 'budgets', url: 'https://vercel.com/account/tokens' } },
+  xai: { need: 'a management key with access to Billing only, at the lowest level that can read.', also: 'This key can also buy credit. Subset only reads.', idHint: 'You find it in the xAI console, in the team’s settings.' },
+  gamma: { need: 'an API key. Gamma has only one kind.', also: 'This key can also make documents and use credits. Subset only reads.' },
+  manus: { need: 'an API key. Manus has only one kind.', also: 'This key has full access to your account. Subset only reads.' },
+};
+export const keyNeed = (id: string): KeyNeed => KEYS[id as UsageProvider] ?? { need: 'a key that can read billing.' };
+export const keyWord = (id: string) => keyNeed(id).word ?? 'key';
 export const loginOptions = {
   current: 'The current Codex sign-in', browser: 'Another ChatGPT account, in the browser',
   'claude-default': 'The default Claude Code sign-in', folder: 'Another Claude Code folder',
@@ -121,10 +159,11 @@ export interface PlanAmount extends Figure {
 }
 export interface Account {
   id: string; provider: UsageProvider; name: string; who?: string; plan?: string; state: AccountState;
-  problem?: string; why?: string; nextReadAt?: string; readMinAgo: number | null;
+  problem?: string; why?: string; /** The program that has to run once before there is anything to read. */ waitsFor?: string; nextReadAt?: string; readMinAgo: number | null;
   observedAt: string | null; staleAfterMs: number; stale: boolean;
   tag?: 'Default'; alsoIn?: string[]; collector?: ConnectedProfile['collector']; profile?: ConnectedProfile;
-  credentials?: Record<string, string>; scope?: string; hidden?: boolean; pinned?: boolean;
+  credentials?: Record<string, string>; /** The keys this computer keeps for it, by slot: since when, never a key or a part of one. */ keys?: Record<string, StoredKey>;
+  scope?: string; hidden?: boolean; pinned?: boolean;
   source: { method: Method; value: string }; banked?: number; bankedUntil?: string;
   bankedList?: Array<{ name: string; granted?: string; expires?: string }>;
   /** Display name and ID of the visible copy counted in totals. */
@@ -164,8 +203,11 @@ export function gap(account: Account, measure: Measure) {
   return { short, reason: GAP[reason], long };
 }
 export const absent = (account: Account, measure: Measure) => gap(account, measure)?.short ??
-  (['signed-out', 'key-refused', 'down', 'key-missing', 'id-not-found'].includes(account.state) ? 'Not read' : 'Not reported');
+  (['signed-out', 'sign-in-refused', 'sign-in-ran-out', 'key-refused', 'down', 'key-missing', 'key-locked', 'key-unread', 'id-not-found'].includes(account.state) ? 'Not read' : 'Not reported');
 export const nextTry = (account: Account, now = clock.now) => account.nextReadAt ? `Next try ${dayStamp(Date.parse(account.nextReadAt), now)}` : '';
+const PROGRAMS: Record<string, string> = { 'claude-code': 'Claude Code', 'factory-droid': 'Droid', antigravity: 'Antigravity CLI' };
+/** The program a person opens to renew its sign-in. */
+export const programOf = (id: string) => PROGRAMS[id] ?? toolName(id);
 export const nameOf = (account: Account) => account.name || account.who || provider(account.provider).name;
 /** A percentage as the setting shows it: used, or left. */
 export const shown = (used: number, percent: 'used' | 'left') => percent === 'used' ? Math.min(100, Math.max(0, used)) : Math.max(0, 100 - used);
@@ -214,7 +256,7 @@ export const LINKS: Record<string, { text: string; href: string; tip: string }> 
 /** The two pages the foot of the dashboard links to. */
 export const SITES = { maker: 'https://21n.co', code: 'https://github.com/21nCo/subset' };
 /** Only for the provider's own sign-in: a Claude login kept in another tool may not be the one the browser has. */
-export const linkOf = (group: Group) => group.accounts.some((account) => account.usage.provider === group.provider.id && account.state !== 'signed-out' && !unread(account)) ? LINKS[group.provider.id] : undefined;
+export const linkOf = (group: Group) => group.accounts.some((account) => account.usage.provider === group.provider.id && !['signed-out', 'sign-in-refused', 'sign-in-ran-out'].includes(account.state) && !unread(account)) ? LINKS[group.provider.id] : undefined;
 export const inTime = (days: number) => days < 1 / 24 ? 'under 1h' : days < 1 ? `${Math.round(days * 24)}h` : days < 2 ? `1d ${Math.round((days - 1) * 24)}h` : `${Math.round(days)} days`;
 /** Where a quota ends up if use goes on as it has since the quota started: an estimate, and only once enough of it has passed. */
 export function paceOf(window: Quota, percent: 'used' | 'left'): { text: string; tone?: Tone } | null {
@@ -223,18 +265,34 @@ export function paceOf(window: Quota, percent: 'used' | 'left'): { text: string;
   if (pace.beforeReset) return { text: `Runs out in ${compactDuration(pace.exhaustsInMs)}`, tone: 'bad' };
   return { text: paceText(pace, percent === 'left' ? 'remaining' : 'used').line };
 }
+/** The words of `paceOf` when a quota runs out before it starts again, so that every page says the same about it. */
+export const runsOut = (window: Quota): string | undefined => { const pace = paceOf(window, 'used'); return pace?.tone === 'bad' ? pace.text : undefined; };
 export const bankedText = (account: Account) => account.banked ? `${account.banked} banked ${account.banked === 1 ? 'reset' : 'resets'}` : '';
 export const endTone = (days: number): Tone => days <= 3 ? 'bad' : days <= 10 ? 'warn' : 'good';
 export const dateIn = (days: number) => new Date(clock.now + days * DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 export const STATE: Record<AccountState, { label: string; tone: Tone }> = {
   loading: { label: 'Reading', tone: 'muted' }, 'no-reading': { label: 'No reading', tone: 'muted' }, ok: { label: 'Up to date', tone: 'good' }, partly: { label: 'Partly read', tone: 'warn' }, older: { label: 'Older values', tone: 'warn' }, waiting: { label: 'Waiting', tone: 'warn' },
-  blocked: { label: 'Blocked', tone: 'bad' }, 'key-missing': { label: 'Key missing', tone: 'bad' }, 'key-refused': { label: 'Key refused', tone: 'bad' }, 'id-not-found': { label: 'ID not found', tone: 'bad' }, 'not-allowed': { label: 'Key not allowed', tone: 'bad' }, 'other-plan': { label: 'Needs another plan', tone: 'muted' },
-  down: { label: 'No answer', tone: 'warn' }, newer: { label: 'Needs a newer Subset', tone: 'warn' }, 'signed-out': { label: 'Signed out', tone: 'bad' },
+  blocked: { label: 'Blocked', tone: 'bad' }, 'key-missing': { label: 'Key missing', tone: 'bad' }, 'key-unread': { label: 'Key not readable', tone: 'warn' },
+  'key-locked': { get label() { return `${upper(here.words.short.replace('the ', ''))} locked`; }, tone: 'warn' },'key-refused': { label: 'Key refused', tone: 'bad' }, 'id-not-found': { label: 'ID not found', tone: 'bad' }, 'not-allowed': { label: 'Key not allowed', tone: 'bad' }, 'other-plan': { label: 'Needs another plan', tone: 'muted' },
+  down: { label: 'No answer', tone: 'warn' }, newer: { label: 'Needs a newer Subset', tone: 'warn' }, 'signed-out': { label: 'Signed out', tone: 'bad' }, 'sign-in-refused': { label: 'Sign-in refused', tone: 'bad' }, 'sign-in-ran-out': { label: 'Sign-in ran out', tone: 'warn' },
 };
 /** Nothing to show: no values were ever read, or the page cannot understand them. */
 export const unread = (account: Account) => !account.quota && !account.credits && !account.spend && account.caps === undefined && !account.includes && !account.gaps;
-export const aged = (account: Account) => ['older', 'waiting', 'down', 'signed-out', 'key-refused'].includes(account.state) && !unread(account);
-export const sourceText = (account: Account) => account.credentials ? `Key in ${account.source.value}` : account.source.value;
+export const aged = (account: Account) => ['older', 'waiting', 'down', 'signed-out', 'sign-in-refused', 'sign-in-ran-out', 'key-refused', 'key-locked', 'key-unread'].includes(account.state) && !unread(account);
+/** Read with a key, kept here or in a variable. */
+export const keyed = (account: Account) => account.source.method === 'key' || !!account.credentials;
+export const sourceText = (account: Account) => !keyed(account) ? account.source.value : account.state === 'key-missing' ? 'No key' : `Key in ${account.source.value}`;
+/** This computer holds a key of the account that can be replaced or removed. */
+export const keepsKey = (item: Pick<ConnectedProfile, 'storedKeys'> | undefined) => Object.values(item?.storedKeys ?? {}).some((key) => !key.removed);
+/** The day a key was saved. The year shows when it is not this one. */
+export const sinceText = (day: string) => {
+  const at = new Date(day); const year = at.getUTCFullYear() === new Date(clock.now).getUTCFullYear() ? {} : { year: 'numeric' as const };
+  return at.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', ...year });
+};
+/** Only another key helps. */
+export const needsKey = (account: Account) => ['key-missing', 'key-refused', 'not-allowed'].includes(account.state);
+/** One line above the page speaks for all accounts behind a locked key store, so none of them needs a look of its own. */
+export const needsLook = (account: Account) => !['ok', 'loading', 'key-locked'].includes(account.state);
 
 /** Share of a budget used, only when the provider gives both numbers. */
 export const share = (cap: Cap): number | null => cap.limit === undefined || cap.used === undefined ? null : cap.limit === 0 ? 100 : cap.used / cap.limit * 100;
@@ -305,11 +363,13 @@ export const undated = (accounts: Account[]) => accounts.flatMap((account) => {
   return credits?.length ? [{ ...account, credits }] : [];
 });
 
+/** The state in a few words, with the program an account still waits for. */
+export const stateText = (account: Account) => account.waitsFor ? `Waiting for ${account.waitsFor}` : STATE[account.state].label;
 /** All of it, for a tooltip: what is wrong, how old the values are, and the next try. */
-export const problemText = (account: Account) => ['ok', 'loading'].includes(account.state) ? '' : [`${STATE[account.state].label}.`, account.problem?.replaceAll('`', ''), aged(account) ? `Values from ${ago(account.readMinAgo)}.` : '', account.nextReadAt ? `${nextTry(account)}.` : ''].filter(Boolean).join(' ');
+export const problemText = (account: Account) => ['ok', 'loading'].includes(account.state) ? '' : [`${stateText(account)}.`, account.problem?.replaceAll('`', ''), aged(account) ? `Values from ${ago(account.readMinAgo)}.` : '', account.nextReadAt ? `${nextTry(account)}.` : ''].filter(Boolean).join(' ');
 /** Values from before a sign-in or key stopped working: shown with their time, never counted as current. */
-export const outdated = (account: Account) => ['signed-out', 'key-refused'].includes(account.state);
-const ORDER: AccountState[] = ['blocked', 'signed-out', 'key-missing', 'key-refused', 'not-allowed', 'id-not-found', 'down', 'waiting', 'older', 'partly', 'newer', 'other-plan'];
+export const outdated = (account: Account) => ['signed-out', 'sign-in-refused', 'sign-in-ran-out', 'key-refused'].includes(account.state);
+const ORDER: AccountState[] = ['blocked', 'signed-out', 'sign-in-refused', 'sign-in-ran-out', 'key-missing', 'key-refused', 'not-allowed', 'id-not-found', 'key-unread', 'key-locked', 'down', 'waiting', 'older', 'partly', 'newer', 'other-plan'];
 /** Worst first: stopped, then unreadable, then late, then partial. */
 export const bySeverity = (a: Account, b: Account) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state);
 export const hiddenText = (count: number) => count ? `${count} hidden account${count === 1 ? '' : 's'} not counted` : '';
@@ -343,7 +403,7 @@ export function totals(accounts: Account[]): Totals {
   const unreadSpend = visible.filter((item) => omitted.get(item.id) === 'no_spend' && supports(item, 'spend') && item.gaps?.spend !== 'other_currency').length;
   return { spend: total, leftOut, readers: accounts.length - late.length - leftOut.length,
     left: ['subscription fees', unreadSpend ? `${unreadSpend} ${unreadSpend === 1 ? 'account' : 'accounts'} whose spend wasn’t read` : '',
-      late.length ? `${late.length} ${late.every((item) => item.state === 'key-refused') ? 'whose key was refused' : 'signed out'}` : '',
+      late.length ? `${late.length} ${late.every((item) => item.state === 'key-refused') ? 'whose key was refused' : late.every((item) => item.state === 'sign-in-refused') ? 'whose sign-in was refused' : late.every((item) => item.state === 'sign-in-ran-out') ? 'whose sign-in ran out' : 'signed out'}` : '',
       other ? `${other} in another currency` : '', count('unknown_period') ? `${count('unknown_period')} without a period` : '',
       count('partOf') ? `${count('partOf')} already included` : '', count('sameAs') ? `${count('sameAs')} connected twice` : ''].filter(Boolean).join(', '),
     categories: CATEGORIES.map((category) => {
@@ -351,11 +411,11 @@ export function totals(accounts: Account[]): Totals {
       return { id: category.id, name: category.name, accounts: inside.length, spend: sum(inside.filter((item) => !old(item))).total };
     }),
     caps: visible.filter((account) => !account.sameAsId).flatMap((account) => (account.caps ?? []).map((cap) => ({ account, cap, used: cap.left !== undefined && cap.left <= 0 ? 100 : share(cap) }))).filter((item) => item.used !== null && item.used >= 60).sort((a, b) => b.used! - a.used!),
-    attention: visible.filter((account) => !['ok', 'loading'].includes(account.state)).sort(bySeverity) };
+    attention: visible.filter(needsLook).sort(bySeverity) };
 }
 export interface Group { provider: Provider; accounts: Account[]; }
 export const groupByProvider = (accounts: Account[]): Group[] => [...PROVIDERS, unknown].map((item) => ({ provider: item, accounts: accounts.filter((account) => !account.hidden && account.provider === item.id) })).filter((group) => group.accounts.length);
-/** Puts cards of one, two or three columns into rows of `cols`, widest first, so holes fall at the end. The reading order is the order on screen. */
+/** Puts cards of one or more columns into rows of `cols`, widest first, so holes fall at the end. The reading order is the order on screen. */
 export function pack<T>(items: T[], cols: number, span: (item: T) => number): T[] {
   const left = [...items].sort((a, b) => span(b) - span(a)); const out: T[] = []; let room = cols;
   while (left.length) { const at = left.findIndex((item) => span(item) <= room); if (at < 0) { room = cols; continue; } const [item] = left.splice(at, 1); out.push(item); room -= span(item); if (room <= 0) room = cols; }
@@ -391,21 +451,21 @@ export function headlines(group: Group, percent: 'used' | 'left' = 'used'): Head
 /** Lower comes first: stopped or unreadable accounts and used-up quotas, then whatever ends soonest. 99 means nothing is pressing. */
 export function urgency(account: Account, next?: UsageEvent): number {
   const full = Math.max(0, ...(account.quota ?? []).map((window) => window.used)); const cap = mainCap(account); const used = cap ? cap.left !== undefined && cap.left <= 0 ? 100 : share(cap) ?? 0 : 0;
-  return Math.min(STATE[account.state].tone === 'bad' ? ORDER.indexOf(account.state) / 100 : 99, full >= 100 ? .2 : full >= 85 ? 1 : 99, cap?.stops === 'message' ? used >= 85 ? 20 : 99 : used >= 100 ? .3 : used >= 85 ? 2 : 99, next?.days ?? 99, ['partly', 'older', 'waiting', 'down', 'newer'].includes(account.state) ? 14 : 99);
+  return Math.min(STATE[account.state].tone === 'bad' ? ORDER.indexOf(account.state) / 100 : 99, full >= 100 ? .2 : full >= 85 ? 1 : 99, cap?.stops === 'message' ? used >= 85 ? 20 : 99 : used >= 100 ? .3 : used >= 85 ? 2 : 99, next?.days ?? 99, ['partly', 'older', 'waiting', 'down', 'newer', 'key-locked', 'key-unread'].includes(account.state) ? 14 : 99);
 }
 
 /** One budget or quota as a share of its limit, for lists that rank both together. */
-export interface Limit { key: string; account: Account; kind: 'cap' | 'quota'; label: string; used: number; /** Percent used or left, as the setting says. */ shown: number; amount: string; of: string; note: string; }
+export interface Limit { key: string; account: Account; kind: 'cap' | 'quota'; label: string; used: number; /** Percent used or left, as the setting says. */ shown: number; amount: string; of: string; note: string; /** It runs out before it starts again, though it can be far from full now. */ early?: string; }
 /** Every budget and quota with a known share, fullest first. A quota's `amount` follows the used or left setting. */
 export function limits(accounts: Account[], percent: 'used' | 'left' = 'used'): Limit[] {
   return accounts.filter((account) => !account.hidden && !account.sameAsId && !outdated(account)).flatMap((account): Limit[] => [
     ...(account.caps ?? []).flatMap((cap): Limit[] => { const used = cap.left !== undefined && cap.left <= 0 ? 100 : share(cap); return used === null ? [] : [{ key: `${account.id}:budget:${cap.id ?? cap.label}`, account, kind: 'cap', label: cap.label, used, shown: shown(used, percent), amount: cap.used === undefined ? capValue(cap, percent) : percent === 'used' ? usd(cap.used) : `${percentText(shown(used, percent))}`, of: cap.limit !== undefined ? percent === 'used' ? `of ${budgetLimit(cap.limit)}` : `left of ${budgetLimit(cap.limit)}` : '', note: capText(cap) }]; }),
-    ...(account.quota ?? []).map((window): Limit => ({ key: `${account.id}:${window.label}`, account, kind: 'quota', label: `${window.label} quota`, used: window.used, shown: shown(window.used, percent), amount: `${percentText(shown(window.used, percent))}`, of: percent, note: window.resetsInH === null ? 'Reset time not reported' : `Resets in ${inTime(window.resetsInH / 24)}` })),
+    ...(account.quota ?? []).map((window): Limit => ({ key: `${account.id}:${window.label}`, account, kind: 'quota', label: `${window.label} quota`, used: window.used, shown: shown(window.used, percent), amount: `${percentText(shown(window.used, percent))}`, of: percent, note: window.resetsInH === null ? 'Reset time not reported' : `Resets in ${inTime(window.resetsInH / 24)}`, early: runsOut(window) })),
   ]).sort((a, b) => b.used - a.used);
 }
 /** Why an account's spend is outside the total, or null when it is counted or the provider has none to give. */
 export function uncounted(account: Account): string | null {
-  if (outdated(account) && account.spend && !account.sameAsId) return `${usd(account.spend.amount)} from before the ${account.state === 'key-refused' ? 'key stopped working' : 'sign-in ended'}`;
+  if (outdated(account) && account.spend && !account.sameAsId) return `${usd(account.spend.amount)} from before the ${account.state === 'key-refused' ? 'key stopped working' : account.state === 'sign-in-refused' ? 'sign-in was refused' : account.state === 'sign-in-ran-out' ? 'sign-in ran out' : 'sign-in ended'}`;
   const reason = sumSpend([account.usage]).leftOut[0]?.reason;
   if (!reason || reason === 'hidden') return null;
   if (reason === 'sameAs') return `Same account as ${account.sameAs}, counted there`;
@@ -425,6 +485,7 @@ printf '%s' "$input" | /path/to/your/existing-statusline`;
 export function removalDetail(profile: ConnectedProfile) {
   if (profile.provider === 'codex-chatgpt') return profile.managed
     ? 'Its Subset-managed ChatGPT sign-in will be deleted from this computer.' : 'Its existing ChatGPT sign-in stays on this computer.';
+  if (profile.storedKeys) return `${provider(profile.provider).name} isn’t changed.`;
   if (profile.credentials || profile.apiKeyConfigured || provider(profile.provider).signIn === 'env-key') return 'The environment credential is not changed.';
   if (!profile.collector && !profile.collectCommand) return 'The upstream sign-in is not changed.';
   return `Its collected snapshot is deleted and an installed collector is removed from the CLI settings, restoring the previous status line. The upstream sign-in is not changed.${profile.defaultClaude ? ' The default Claude Code account will no longer be added automatically.' : ''}`;

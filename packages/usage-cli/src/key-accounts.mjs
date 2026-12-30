@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { cleanLabel } from '@subset.dev/usage-core/measures';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
-import { isRecord, readStateFile, valueToReplace, writeStateFile } from './state-files.mjs';
+import { isRecord, readStateFile, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
+import { copiedOf, storedNamesIn } from './stored-keys.mjs';
 
 export const maxAccounts = 50;
 export const full = 'The dashboard already has 50 accounts.';
@@ -22,7 +23,8 @@ export function edited(item, changes) {
   return updated;
 }
 
-const valid = (value) => isRecord(value) && value.schemaVersion === 1 && Array.isArray(value.accounts);
+export const accountsFile = (directory) => join(directory, 'usage-accounts.json');
+export const validAccounts = (value) => isRecord(value) && value.schemaVersion === 1 && Array.isArray(value.accounts);
 const validId = (id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id);
 
 // Keep the original rows for writes. Only the adapter's projection may reach a reader.
@@ -46,7 +48,7 @@ function project(rows, present) {
       const source = adapter.sourceKey(value);
       if (!sources.has(source)) {
         sources.add(source);
-        return { ...value, ...marksOf(item) };
+        return { ...value, ...marksOf(item), ...copiedOf(item) };
       }
     }
     const label = typeof item?.label === 'string' ? cleanLabel(item.label) : '';
@@ -123,19 +125,21 @@ export async function withAccountLock(directory, change, timeoutMs = 5000) {
 }
 
 export async function keyAccounts(directory, present, writing = false) {
-  const file = join(directory, 'usage-accounts.json');
-  const read = await readStateFile(file, valid);
+  const file = accountsFile(directory);
+  const read = await readStateFile(file, validAccounts);
   if (writing && read.state === 'failed') throw read.error;
   const data = read.state === 'ok' ? read.value : { schemaVersion: 1, accounts: [] };
   const rows = data.accounts;
   const profiles = project(rows, present);
   async function save() {
     // Merely reading, or editing the other file, must not move a damaged file.
-    if (read.state === 'unreadable' && await valueToReplace(file, valid)) throw new Error(busy);
+    if (read.state === 'unreadable' && await valueToReplace(file, validAccounts)) throw new Error(busy);
     await writeStateFile(file, JSON.stringify(data, null, 2) + '\n');
   }
   return {
     profiles,
+    /** The stored keys a row names, also a row that cannot be read. */
+    storedNames: (id) => storedNamesIn(rows[profiles.findIndex((profile) => profile.id === id)] ?? null),
     async add(profile) {
       const adapter = adapterFor(profile.provider);
       const source = adapter.sourceKey(profile);

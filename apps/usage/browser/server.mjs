@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -6,11 +7,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { credentialEnvAllowed } from '@subset.dev/usage-core';
 import { cleanLabel, measuresOf } from '@subset.dev/usage-core/measures';
 import { catalog } from '@subset.dev/usage-core/providers/catalog';
-import { createSession } from '../../../packages/usage-cli/src/session.mjs';
+import { cookieName, createBrowsers, createRequests } from '@subset.dev/local-access/browsers';
+import { createLinks } from '@subset.dev/local-access/links';
 import { dashboardAccounts } from '../../../packages/usage/test/fixtures/dashboard-accounts.mjs';
 import { signedOffAccounts } from '../../../packages/usage/test/fixtures/signed-off-accounts.mjs';
 
-const sets = ['everyday', 'states', 'many', 'first-run', 'loading', 'offline', 'limits', 'legacy-limit'];
+const sets = ['everyday', 'states', 'many', 'first-run', 'loading', 'offline', 'limits', 'legacy-limit', 'hide-three', 'hide-all-shot', 'hidden-agent-shot', 'tiles'];
 const excludedPorts = [4174, 5273, 5274, 7377, 7460, 7461, 7462, 7463];
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.woff': 'font/woff', '.woff2': 'font/woff2' };
@@ -35,6 +37,41 @@ function dataFor(set, now, signedOff) {
   }
   for (const [provider, fields] of Object.entries(options)) {
     for (const [slot, names] of Object.entries(fields)) (data.variables[provider][slot] ??= []).push(...names);
+  }
+  if (set === 'hide-all-shot' || set === 'hidden-agent-shot') {
+    const hide = set === 'hide-all-shot'
+      ? new Set(data.profiles.profiles.map(({ id }) => id).filter((id) => id !== 'manus-team'))
+      : new Set(accounts.filter(({ provider, label }) => ['digitalocean', 'openrouter'].includes(provider) && label === 'Studio').map(({ id }) => id));
+    for (const account of [...accounts, ...data.profiles.profiles]) if (hide.has(account.id)) account.hidden = true;
+  }
+  if (set === 'hide-three') {
+    const three = new Set(['router', 'copy', 'field']);
+    data.status.accounts = accounts.filter(({ id }) => three.has(id));
+    data.profiles.profiles = data.profiles.profiles.filter(({ id }) => three.has(id));
+  }
+  if (set === 'tiles') {
+    // One provider each with 7, 6, 4, 3, 2 and 1 accounts. The first of the large ones has a long name and five limits.
+    const counts = { 'claude-code': 7, 'codex-chatgpt': 6, opencode: 4, 'cursor-local': 3, 'factory-droid': 2, devin: 1 };
+    // A page shows at most 50 accounts, so the providers of two other kinds are left out.
+    const left = new Set(['depot', 'boat', 'instabox', 'vercel', 'railway', 'digitalocean', 'xai']);
+    const stays = ({ provider }) => !left.has(provider);
+    accounts.splice(0, accounts.length, ...accounts.filter(stays));
+    const profiles = data.profiles.profiles = data.profiles.profiles.filter(stays);
+    for (const [provider, count] of Object.entries(counts)) {
+      const own = accounts.filter((item) => item.provider === provider);
+      const sample = own.find((item) => item.state === 'ok');
+      for (let index = own.length; index < count; index++) {
+        const id = `${sample.id}-${index}`, label = `Client ${index}`;
+        accounts.push({ ...sample, id, label, email: undefined, alsoIn: undefined, pinned: undefined });
+        profiles.push({ ...profiles.find((item) => item.id === sample.id), id, label, current: false });
+      }
+    }
+    for (const id of ['default', 'current']) {
+      const five = accounts.find((item) => item.id === id);
+      five.label = profiles.find((item) => item.id === id).label = 'Northwind design and research team';
+      five.windows = [...five.windows, ...['Sonnet', 'Haiku', 'Extra model'].map((label, index) => ({ ...five.windows[1], limitId: `week_${index}`, label }))].slice(0, 5);
+    }
+    accounts.find((item) => item.id === 'managed').state = 'partial';
   }
   if (set === 'first-run') {
     data.status.accounts = [];
@@ -119,6 +156,21 @@ frame.src = '/mcp-app/dashboard.html';
 </script></html>`;
 }
 
+/**
+ * What this made-up computer says. A test changes it with `server.change({ … })` before it opens the page.
+ * `keyStore` has no place for keys at first, so the form asks for a variable's name; `{ ok: true }` brings the key field.
+ * A pasted key's end decides the answer: `-refused`, `-narrow`, `-silent`, and `-locked` or `-denied` when it is saved.
+ */
+const computer = () => ({
+  platform: 'mac', browser: 'Chrome', command: 'subset-usage', keyStore: { ok: false, reason: 'unavailable' }, teams: null,
+  loginStart: { supported: true, on: false, offer: false }, lasting: true, update: false,
+});
+/** Other browsers that were let in before: name, when it was allowed and when it was last used. */
+const otherBrowsers = [['Chrome', Date.UTC(2026, 11, 4, 9), Date.UTC(2026, 11, 18, 11, 40)],
+  ['Firefox', Date.UTC(2026, 11, 9, 9), Date.UTC(2026, 11, 15, 9)], ['Chrome', Date.UTC(2026, 10, 21, 9), Date.UTC(2026, 10, 28, 9)]];
+const storeFaults = { locked: ['key_store_locked', 'The key store is locked, or its window is still waiting for an answer, so the key is not saved.'],
+  denied: ['key_store_refused', 'The key store refused access, so the key is not saved.'] };
+
 /** `signedOff` serves the accounts of the signed-off pictures in place of the ones the checks use. */
 export async function startServer({ set = 'everyday', port = 0, now = Date.now(), signIn = 'waiting', signedOff = false } = {}) {
   if (!sets.includes(set) || !['waiting', 'failed', 'works'].includes(signIn)) throw new Error('Unknown fixture set or sign-in outcome.');
@@ -127,7 +179,20 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
   const data = dataFor(set, now, signedOff);
   const profiles = data.profiles.profiles;
   const history = [data.history, data.measures];
-  const session = createSession(() => `subset_usage_fixture_${server.address().port}`);
+  const links = createLinks();
+  const here = computer();
+  // None of these lasts, so no file is ever written.
+  const browsers = createBrowsers({ file: '', cookie: 'subset_usage', now: () => now });
+  let others = [], removedOthers = [];
+  let answerWindow = null, windows = 0;
+  const asking = createRequests({ now: () => now, confirm: () => new Promise((done) => { windows++; answerWindow = done; }) });
+  const signedIn = (request) => browsers.accepts(request.headers.cookie, request.headers['x-subset-session'], { https: false, port: server.address().port });
+  async function letIn(response) {
+    const { cookie, key } = await browsers.add({ name: here.browser, https: false, lasting: false });
+    response.setHeader('Set-Cookie', `${cookieName('subset_usage', false, server.address().port)}=${cookie}; HttpOnly; SameSite=Strict; Path=/`);
+    return key;
+  }
+  const pastedKeys = new WeakMap();
   const checks = new Map(), resets = new Map();
   const loading = Promise.withResolvers();
   if (set !== 'loading') loading.resolve();
@@ -136,18 +201,31 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
   const requests = [];
 
   function candidate(body) {
-    const { provider, credentials, scope, label, claudeConfigDir, factoryHome, login, entryId } = body;
+    const { provider, credentials, keys, scope, label, claudeConfigDir, factoryHome, login, entryId } = body;
     if (!Object.hasOwn(catalog, provider)) return null;
     const { credentials: fields, scopeField } = catalog[provider];
     if (credentials !== undefined && (!credentials || typeof credentials !== 'object' || Array.isArray(credentials))) return null;
-    if (fields.some(({ required, slot }) => required && !Object.hasOwn(credentials ?? {}, slot))) return null;
+    if (keys !== undefined && !validKeys(provider, keys)) return null;
+    if (fields.some(({ required, slot }) => required && !Object.hasOwn(credentials ?? {}, slot) && !Object.hasOwn(keys ?? {}, slot))) return null;
     if (Object.entries(credentials ?? {}).some(([slot, name]) => !credentialEnvAllowed(provider, name, slot))) return null;
     if (scope === undefined ? scopeField?.required : typeof scope !== 'string' || !scopeField ||
       /[/\\?#\p{Cc}]/u.test(scope) || ['.', '..'].includes(scope) || !new RegExp(scopeField.pattern).test(scope)) return null;
-    return { provider, label: cleanLabel(typeof label === 'string' ? label : '') ?? '', managed: false, current: false,
-      ...(credentials && { credentials }), ...(scope !== undefined && { scope }),
+    const profile = { provider, label: cleanLabel(typeof label === 'string' ? label : '') ?? '', managed: false, current: false,
+      ...(credentials && { credentials }), ...(keys && { storedKeys: stored(keys) }), ...(scope !== undefined && { scope }),
       ...Object.fromEntries(Object.entries({ claudeConfigDir, factoryHome, login, entryId }).filter(([, value]) => typeof value === 'string')) };
+    if (keys) pastedKeys.set(profile, keys);
+    return profile;
   }
+  const stored = (keys) => Object.fromEntries(Object.keys(keys).map((slot) => [slot, { since: new Date(now).toISOString().slice(0, 10) }]));
+  const validKeys = (provider, keys) => keys && typeof keys === 'object' && !Array.isArray(keys) && Object.keys(keys).length > 0
+    && Object.entries(keys).every(([slot, key]) => catalog[provider].credentials.some((field) => field.slot === slot)
+      && typeof key === 'string' && /^[\x21-\x7e]{1,2048}$/.test(key.trim()));
+  const endsIn = (keys, end) => Object.values(keys ?? {}).some((key) => key.trim().endsWith(`-${end}`));
+  /** Why the made-up key store does not take these keys, or undefined. */
+  const storeFault = (keys) => {
+    if (!here.keyStore.ok && here.keyStore.reason === 'unavailable') return ['key_store_unavailable', 'This computer has no safe place where Subset can keep a key.'];
+    return storeFaults[Object.keys(storeFaults).find((end) => endsIn(keys, end) || end === here.keyStore.reason)];
+  };
 
   function template(provider) {
     return data.status.accounts.find((account) => account.provider === provider && account.state === 'ok' && !account.hidden)
@@ -156,6 +234,11 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
 
   function check(profile) {
     const names = Object.entries(profile.credentials ?? {});
+    const pasted = pastedKeys.get(profile);
+    const has = (slot) => profile.credentials?.[slot] ?? profile.storedKeys?.[slot];
+    if (endsIn(pasted, 'refused')) return fail('key_rejected', 'unauthorized');
+    if (endsIn(pasted, 'narrow')) return fail('no_permission', 'unauthorized');
+    if (endsIn(pasted, 'silent')) return fail('provider_down', 'unavailable');
     if (names.some(([slot, name]) => !data.variables[profile.provider]?.[slot]?.includes(name))) return fail('missing_key', 'unauthorized');
     if (profile.scope && /^(team_)?wrong$/.test(profile.scope)) return fail('wrong_scope', 'unavailable');
     if (names.some(([, name]) => name.includes('_OTHER_PLAN_'))) return fail('plan_required', 'unsupported');
@@ -164,7 +247,7 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
     const gives = new Set(sample?.windows.length ? ['quota'] : []);
     for (const measure of sample ? measuresOf(sample) : []) gives.add(measure.type);
     if (names.some(([slot, name]) => slot !== 'team' && name.includes('_REFUSED_'))) return fail('key_rejected', 'unauthorized');
-    if (profile.provider === 'vercel-ai-gateway' && (!profile.credentials?.team || !profile.scope)) gives.delete('budget');
+    if (profile.provider === 'vercel-ai-gateway' && (!has('team') || !profile.scope)) gives.delete('budget');
     if (profile.provider === 'vercel-ai-gateway' && profile.credentials?.team?.includes('_REFUSED_')) {
       gives.delete('budget');
       return fail('key_rejected', 'partial', [...gives]);
@@ -177,7 +260,7 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
     if (!keyBased && profiles.filter(({ provider }) => catalog[provider].signIn !== 'env-key').length >= 20)
       return { error: 'The dashboard already has 20 accounts.' };
     if (profiles.length >= 50) return { error: 'The dashboard already has 50 accounts.' };
-    if (profiles.some((existing) => sourceKey(existing) === sourceKey(profile))) return { error: 'This account is already connected.' };
+    if (!pastedKeys.has(profile) && profiles.some((existing) => sourceKey(existing) === sourceKey(profile))) return { error: 'This account is already connected.' };
     const id = `fixture-${++count}`;
     const sample = template(profile.provider);
     const { state, errors, gives } = check(profile);
@@ -187,7 +270,7 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
       windows: gives.includes('quota') ? sample?.windows ?? [] : [], resetCredits: null, errors,
       measures: (sample ? measuresOf(sample) : []).filter(({ type }) => gives.includes(type)) };
     if (profile.provider === 'vercel-ai-gateway' && !gives.includes('budget')) {
-      account.missing = [{ measure: 'budget', reason: state === 'partial' ? 'failed' : profile.credentials?.team ? 'needs_scope' : 'needs_second_key' }];
+      account.missing = [{ measure: 'budget', reason: state === 'partial' ? 'failed' : profile.credentials?.team || profile.storedKeys?.team ? 'needs_scope' : 'needs_second_key' }];
     }
     if (errors[0]?.kind === 'rate_limited') account.nextReadAt = new Date(now + 300_000).toISOString();
     profiles.push({ ...profile, id });
@@ -204,13 +287,59 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
         (method !== 'GET' && request.headers.origin !== origin)) return error('Invalid dashboard request.', 403);
     requests.push(route);
     if (route === 'POST /api/session') {
-      const opened = session.exchange((await bodyOf(request)).nonce);
-      if (!opened) return error('This link was already used.', 401);
-      response.setHeader('Set-Cookie', opened.cookie);
-      return send({ session: opened.key });
+      if (!links.use((await bodyOf(request)).nonce)) return error('This link was already used.', 401);
+      return send({ session: signedIn(request) ? request.headers['x-subset-session'] : await letIn(response) });
     }
-    if (!session.accepts(request.headers.cookie, request.headers['x-subset-session'])) return error('The dashboard has no session.', 401);
+    if (route === 'GET /api/access' && here.version === null) return error('', 404);
+    if (route === 'GET /api/access') return send({ version: here.version, browser: here.browser, command: here.command, platform: here.platform });
+    if (path === '/api/browser-request' && method === 'POST') {
+      const asked = asking.open({ name: here.browser });
+      return send(asked, asked.id ? 201 : asked.state === 'full' ? 409 : 429);
+    }
+    const [, askId, again] = /^\/api\/browser-request\/([\da-f-]{36})(\/show)?$/.exec(path) ?? [];
+    if (askId) {
+      const secret = request.headers['x-subset-browser-request'];
+      if (method === 'DELETE') return send({}, asking.cancel(askId, secret) ? 200 : 404);
+      const answer = again ? asking.show(askId, secret) : asking.answer(askId, secret);
+      if (!answer) return error('The request was not found.', 404);
+      return send(answer.state === 'yes' ? { state: 'yes', session: await letIn(response) } : answer);
+    }
+    const browser = signedIn(request);
+    if (!browser) return send({ error: 'The dashboard has no session.', command: here.command }, 401);
+    const [, browserId] = /^\/api\/browsers\/([\da-f-]{36})$/.exec(path) ?? [];
+    if (method === 'DELETE' && (browserId || path === '/api/browsers')) {
+      if (browserId ? browserId === browser : (await bodyOf(request)).confirmation !== 'others') return error('Invalid settings.');
+      const out = others.filter((item) => !browserId || item.id === browserId);
+      others = others.filter((item) => !out.includes(item));
+      removedOthers = out;
+      const ids = browserId ? [browserId] : browsers.list().map((item) => item.id).filter((item) => item !== browser);
+      return send({ removed: [...out.map((item) => item.id), ...await browsers.remove(ids)] });
+    }
     switch (route) {
+      case 'GET /api/key-store': return send({ ...here.keyStore, platform: here.platform });
+      case 'GET /api/browsers': return send({ lasting: here.lasting, update: here.update,
+        browsers: [...others, ...browsers.list()].map((item) => ({ ...item, current: item.id === browser })) });
+      case 'POST /api/browsers/restore': {
+        const { ids } = await bodyOf(request);
+        if (!Array.isArray(ids)) return error('Invalid settings.');
+        const back = removedOthers.filter((item) => ids.includes(item.id));
+        others.push(...back);
+        removedOthers = [];
+        return send({ restored: [...back.map((item) => item.id), ...await browsers.restore(ids)] });
+      }
+      case 'GET /api/login-start': return send(here.loginStart);
+      case 'PUT /api/login-start': {
+        const { on, offerAnswered } = await bodyOf(request);
+        if (on !== undefined ? typeof on !== 'boolean' : offerAnswered !== true) return error('Invalid settings.');
+        const { reason, ...state } = here.loginStart;
+        if (on && reason === 'npx') return error('Install Subset Usage first with npm install -g @subset.dev/usage, then start it with subset-usage.');
+        here.loginStart = on === undefined ? { ...here.loginStart, offer: false } : { ...state, on, offer: false };
+        return send(here.loginStart);
+      }
+      case 'POST /api/teams': {
+        const { provider } = await bodyOf(request);
+        return ['vercel', 'vercel-ai-gateway'].includes(provider) ? send({ teams: here.teams }) : error('Invalid usage account configuration.');
+      }
       case 'GET /api/status':
         await loading.promise;
         return offline || (set === 'offline' && reads++ > 0) ? error('Could not refresh usage.', 503) : send(data.status);
@@ -235,6 +364,7 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
         const profile = candidate(await bodyOf(request));
         if (!profile) return error('Invalid usage account configuration.');
         if (path.endsWith('/check')) {
+          if (pastedKeys.has(profile)) return send(check(profile));
           if (!profile.credentials) return error('Invalid usage account configuration.');
           const key = sourceKey(profile);
           const previous = checks.get(key);
@@ -243,6 +373,8 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
           checks.set(key, { result, until: Date.now() + 60_000 });
           return send(result);
         }
+        const fault = pastedKeys.has(profile) && storeFault(pastedKeys.get(profile));
+        if (fault) return send({ code: fault[0], error: fault[1] }, 400);
         const added = add(profile);
         return send(added, added.error ? 400 : 201);
       }
@@ -312,7 +444,36 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
       for (const item of history) delete item.series[id];
       return send(profile);
     }
-    if (action === 'collector' && ['POST', 'DELETE'].includes(method) && ['claude-code', 'antigravity'].includes(profile.provider)) {
+    if (action === 'keys' && method === 'PUT') {
+      const { keys, fromVariables, unchecked } = await bodyOf(request);
+      const names = profile.credentials ?? {};
+      if (fromVariables === true ? !Object.keys(names).length : !validKeys(profile.provider, keys)) return error('Invalid usage account configuration.');
+      const next = { ...profile };
+      if (keys) pastedKeys.set(next, keys);
+      const result = unchecked === true ? null : check(next);
+      if (result && !['ok', 'partial'].includes(result.state)) return send({ saved: false, check: result });
+      const fault = storeFault(keys);
+      if (fault) return send({ code: fault[0], error: fault[1] }, 400);
+      profile.storedKeys = { ...profile.storedKeys, ...stored(keys ?? names) };
+      if (!keys) for (const [slot, name] of Object.entries(names)) profile.storedKeys[slot].variable = { name, same: true };
+      const rest = Object.fromEntries(Object.entries(names).filter(([slot]) => keys && !Object.hasOwn(keys, slot)));
+      if (Object.keys(rest).length) profile.credentials = rest; else delete profile.credentials;
+      const sample = template(profile.provider);
+      for (const account of copies) if (['unauthorized', 'unavailable', 'unsupported'].includes(account.state)) {
+        Object.assign(account, { state: 'ok', errors: [], observedAt: new Date(now).toISOString(), windows: sample?.windows ?? [], measures: sample ? measuresOf(sample) : [] });
+        delete account.nextReadAt;
+      }
+      return send({ saved: true, check: result });
+    }
+    if (action === 'keys' && method === 'DELETE') {
+      if ((await bodyOf(request)).confirmation !== id) return error('Invalid account ID.');
+      const required = (slot) => catalog[profile.provider].credentials.find((field) => field.slot === slot)?.required;
+      profile.storedKeys = Object.fromEntries(Object.keys(profile.storedKeys ?? {}).filter((slot, _, all) => all.length === 1 || required(slot)).map((slot) => [slot, { removed: true }]));
+      for (const account of copies) Object.assign(account, { state: 'unauthorized', windows: [], measures: [], observedAt: null,
+        errors: [{ code: 'key_removed', kind: 'missing_key', message: 'The key was removed. Paste a new one.' }] });
+      return send({ removed: true });
+    }
+    if (action === 'collector' &&['POST', 'DELETE'].includes(method) && ['claude-code', 'antigravity'].includes(profile.provider)) {
       profile.collector = { ...profile.collector, state: method === 'POST' ? 'installed' : 'not-installed',
         settingsFile: '~/example/settings.json', chained: false, lastRun: null };
       return send(profile.collector);
@@ -346,12 +507,14 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
       const { pathname, searchParams } = new URL(request.url, origin);
       if (pathname.startsWith('/api/')) return await api(request, response, pathname);
       if (request.method !== 'GET') return response.writeHead(405).end();
-      if (pathname === '/open') return response.writeHead(302, { Location: `/#session=${session.nonce()}` }).end();
+      if (pathname === '/open') return response.writeHead(302, { Location: `/#session=${links.nonce()}` }).end();
       if (pathname === '/agent') return response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
         .end(agentPage(searchParams.get('theme') === 'dark' ? 'dark' : 'light', data, searchParams.get('storage') === '1'));
       const file = await realpath(resolve(dist, '.' + (pathname === '/' ? '/index.html' : pathname)));
       if (!file.startsWith(dist + sep)) return response.writeHead(404).end();
-      const content = await readFile(file);
+      let content = await readFile(file);
+      // The built package names its version in the page. `installed` stands in for that.
+      if (here.installed && pathname === '/') content = String(content).replace('<head>', `<head><meta name="subset-usage-version" content="${here.installed}" />`);
       return response.writeHead(200, { 'Content-Type': mime[extname(file)] ?? 'application/octet-stream' }).end(content);
     } catch {
       if (request.url?.startsWith('/api/')) return response.writeHead(400, { 'Content-Type': 'application/json' })
@@ -363,11 +526,25 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
   await once(server, 'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
   return {
-    origin, openingUrl: () => `${origin}/#session=${session.nonce()}`, requests,
+    origin, openingUrl: () => `${origin}/#session=${links.nonce()}`, requests,
+    change: (next) => { Object.assign(here, next); },
+    /** Lists three browsers besides the one that looks, or as many as asked for. `unnamed` ones do not say their name. */
+    addBrowsers: (count = otherBrowsers.length, { unnamed = false } = {}) => { others = otherBrowsers.slice(0, count).map(([name, addedAt, lastUsedAt]) =>
+      ({ id: randomUUID(), name: unnamed ? null : name, addedAt: new Date(addedAt).toISOString(), lastUsedAt: new Date(lastUsedAt).toISOString() })); },
+    /** What the person chooses in the system's window: 'yes', 'no', 'late', or 'unavailable' when none can be shown. */
+    answerWindow: (answer) => answerWindow(answer), windows: () => windows,
+    /** Another page asks to be let in, and stands in the same line. */
+    askElsewhere: () => asking.open({ name: 'Firefox' }),
+    /** Every browser that was let in loses its access, as if another one had removed it. */
+    removeBrowsers: () => browsers.remove(browsers.list().map((item) => item.id)),
+    /** One account can't be read, because the key store says so. */
+    lockKey: (id) => { for (const account of data.status.accounts) if (account.id === id) Object.assign(account, { state: 'unauthorized',
+      errors: [{ code: 'key_store_locked', kind: 'missing_key', message: 'The system\'s key store is locked, or its window is still waiting for an answer. Answer or close the window, unlock the store and refresh.' }] }); },
     snapshot: () => structuredClone(data), finishLoading: () => loading.resolve(),
     setOffline: (value) => { offline = value; }, setSignIn: (value) => { outcome = value; },
     close: () => new Promise((done, reject) => {
       loading.resolve();
+      asking.close();
       server.close((error) => error ? reject(error) : done());
       server.closeAllConnections();
     }),

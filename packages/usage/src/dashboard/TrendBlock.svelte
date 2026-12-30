@@ -10,9 +10,9 @@
 
 <div class="trend"><div class="top"><span>{#if showSpendName && trend.kind === 'bars'}{trend.series[0].name} · {/if}{trend.label}{#if trend.unit === 'credits' && !/credits/i.test(trend.label)}{' · '}credits{/if}</span>{#if open}<IconButton icon={ArrowsOutSimpleIcon} size="sm" variant="ghost" class="expand" label={`Expand trend chart of ${name}`} hint="Expand trend chart" onclick={open} />{/if}</div>
   <figure>
-    <div class="room" style:height={`${height}px`}>
+    <div class="room" style:min-height={`${height}px`}>
       {#await load() then { default: TrendChart }}<TrendChart {trend} {name} {height} />
-      {:catch}<p>The chart could not be loaded. {trend.text}</p>{/await}
+      {:catch}<p>The chart could not be loaded.{#if trend.kind !== 'percent'}{' '}{trend.text}{/if}</p>{/await}
     </div>
     {#if trend.series.length > 1}<figcaption>{#each trend.series as item, index (index)}<span><i style={`background:var(--ui-usage-s${index + 1})`}></i>{item.name}</span>{/each}</figcaption>{/if}
     {#if notes}{#if trend.source}<p>{trend.source}</p>{/if}{#each trend.days ?? [] as day (day.date)}
@@ -26,7 +26,7 @@
 
 <style>
   figure { margin: 0; }
-  .room { overflow: auto; }
+  /* Never a scroll area: its bars would take room from the chart. A long message makes the block higher. */ .room { overflow-x: clip; overflow-wrap: anywhere; }
   figcaption { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin-top: .25rem; font-size: var(--ui-font-size-xs); color: var(--ui-color-text-muted); }
   figcaption span { display: inline-flex; min-width: 0; overflow-wrap: anywhere; align-items: center; gap: .3125rem; }
   i { flex: none; width: 10px; height: 2px; border-radius: 1px; }

@@ -64,6 +64,7 @@
   .k { font-size: var(--card-label, var(--ui-font-size-sm)); color: var(--card-strong, var(--ui-color-text-secondary)); }
   .v { font-size: var(--card-figure, inherit); font-weight: var(--card-weight, var(--ui-font-weight-bold)); text-align: right; } .hot { color: var(--card-strong, var(--tone-text)); } .v:not(.hot) { color: var(--card-strong, inherit); } .total > .v { font-size: var(--card-total, inherit); line-height: 1.2; } .v.owed { color: var(--ui-color-danger-text); }
   .v small { white-space: normal; margin-left: .25rem; font-size: var(--card-unit, var(--ui-font-size-xs)); font-weight: var(--ui-font-weight-regular); color: var(--ui-color-text-muted); }
+  /* Our own words beside a reason never break inside a word: the reason takes a second line. */ .m:has(> .none) > .k { overflow-wrap: normal; }
   .v.none { font-weight: var(--ui-font-weight-regular); font-size: var(--ui-font-size-sm); color: var(--ui-color-text-muted); }
   .n { font-size: var(--ui-font-size-xs); color: var(--ui-color-text-muted); }
   /* The small styles save the bar's row: they sit in the label's line, or beside the limit's two lines. */ .m:has(> :global(.at-inline)) { grid-template-columns: minmax(min-content, 1fr) auto auto; column-gap: var(--ui-space-2); } .m:has(> :global(.at-inline)) > .k { font-size: var(--ui-font-size-sm); white-space: normal; } .m > :global(.at-inline) { grid-area: 1 / 2; align-self: center; } .m:has(> :global(.at-inline)) > .v { grid-area: 1 / 3; min-width: 4.25rem; }

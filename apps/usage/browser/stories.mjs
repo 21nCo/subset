@@ -29,7 +29,7 @@ export function accountButton(page, name) {
   return button(page.getByRole('region', { name: 'Accounts' }), new RegExp(`^(?:Open )?${prefix}(?:\\s|$)(?!copy\\b)`));
 }
 export const rename = (panel) => panel.locator('[data-ui-tip="Rename"]').click();
-export const remove = (panel) => button(panel, 'Remove…').click();
+export const remove = (panel) => button(panel, 'Remove').click();
 export async function setup(page, provider) {
   await at(page, 'add/any', 'Add an account');
   await button(page.locator('.plist'), provider).click();

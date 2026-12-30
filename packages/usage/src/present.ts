@@ -221,10 +221,14 @@ export function windowResetText(window: Pick<UsageWindow, 'usedPercent' | 'reset
 
 export type SortMode = 'default' | 'recent' | 'expiring';
 
+/** An account's recorded values. A second connection of the same account has none of its own while the first is hidden. */
+export const seriesOf = <T>(history: { series: Record<string, T> } | undefined, account: UsageAccount): T | undefined =>
+  history?.series[account.id] ?? (account.sameAs ? history?.series[account.sameAs] : undefined);
+
 /** Latest time any window's usage went up, from local history; null when none recorded. */
 export function lastUsedAt(account: UsageAccount, history: UsageHistory | undefined): number | null {
   let latest: number | null = null;
-  for (const points of Object.values(history?.series[account.id] ?? {})) {
+  for (const points of Object.values(seriesOf(history, account) ?? {})) {
     for (let index = 1; index < points.length; index++) {
       if (points[index][1] > points[index - 1][1] && (latest === null || points[index][0] > latest)) latest = points[index][0];
     }
@@ -323,7 +327,7 @@ export function activityGrid(history: UsageHistory | undefined, accounts: UsageA
   const totals = DAY_PARTS.map(() => dayStarts.map(() => new Map<string, number>()));
   const names = new Map(accounts.map((account) => [account.id, accountName(account)]));
   for (const account of accounts) {
-    for (const points of Object.values(history?.series[account.id] ?? {})) {
+    for (const points of Object.values(seriesOf(history, account) ?? {})) {
       for (let index = 1; index < points.length; index++) {
         // Whole millionths of a point: exact integer sums, so grouping by account cannot change a rounded total.
         const increase = Math.round(points[index][1] * MICRO) - Math.round(points[index - 1][1] * MICRO);

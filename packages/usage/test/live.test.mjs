@@ -27,6 +27,12 @@ test('a trend keeps every recorded reading, at its time', () => {
   const [item] = read([account('a', 'claude-code', { windows: [window('five_hour', 'Five-hour quota', 25, 300, 1)] })], history).accounts;
   assert.deepEqual(item.quota[0].past, [[NOW - 1000, 30], [NOW - 500, 25]]);
 });
+test('a second connection shows the trend of the first one, also while that is hidden', () => {
+  const history = { schemaVersion: 1, series: { a: { 'five_hour\u0000Five-hour quota': [[NOW - 1000, 30], [NOW - 500, 25]] } } };
+  const windows = [window('five_hour', 'Five-hour quota', 25, 300, 1)];
+  const { visible } = read([account('a', 'codex-chatgpt', { windows, hidden: true }), account('b', 'pi', { windows, service: 'codex-chatgpt', sameAs: 'a' })], history);
+  assert.deepEqual(visible.map((item) => [item.id, item.quota[0].past]), [['b', [[NOW - 1000, 30], [NOW - 500, 25]]]]);
+});
 test('limits that come in groups say which one, the default sign-in and shared tools are named, and credits have a dollar value', () => {
   const [item] = read([account('a', 'antigravity', { windows: [window('gemini-5h', 'gemini-5h', 20, 300, 2), window('3p-5h', '3p-5h', 40, 300, 2)] })]).accounts; assert.deepEqual(item.quota.map((entry) => entry.group), ['Gemini', 'Third-party']);
   const accounts = read([account('claude_default', 'claude-code', { alsoIn: ['omp'] }), account('b', 'pi', { service: 'claude-code' }), account('c', 'codex-chatgpt', { balances: [{ kind: 'provider-reported-credits', currency: 'credits', amount: 100, label: 'Credits' }] })]).accounts;
@@ -37,7 +43,7 @@ test('spend, its limit and balances keep their own places; unknown spend is not 
   const [item] = read([account('a', 'claude-code', { spend, balances: [{ kind: 'provider-reported-balance', currency: 'USD', amount: 5, label: 'Extra' }, { kind: 'provider-reported-amount', currency: 'USD', amount: 0, label: 'Free', note: 'Unlimited' }] })]).accounts;
   assert.equal(item.spend, undefined); assert.equal(item.caps[0].limit, 50); assert.equal(item.caps[0].used, undefined); assert.deepEqual(item.credits, [{ label: 'Extra', amount: 5, unit: 'USD' }]);
 });
-test('an account of another tool counts under its service, and one with no page is counted as hidden', () => {
+test('an account of another tool counts under its service, and one with no page is counted as newer', () => {
   const result = read([account('a', 'pi', { service: 'claude-code' }), account('b', 'hermes')]);
-  assert.deepEqual([result.accounts.map((item) => item.provider), result.hidden], [['claude-code'], 1]);
+  assert.deepEqual([result.accounts.map((item) => item.provider), result.newer], [['claude-code'], 1]);
 });

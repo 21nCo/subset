@@ -54,7 +54,7 @@ test('a merged Pi profile remains manageable without a separate usage status', {
     await panel.getByRole('textbox', { name: 'Account name' }).fill('Pi renamed');
     await button(panel, 'Save').click();
     await panel.getByRole('button', { name: 'Rename Pi renamed' }).waitFor();
-    await button(panel, 'Remove…').click();
+    await button(panel, 'Remove').click();
     await button(panel, 'Remove account').click();
     await panel.waitFor({ state: 'hidden' });
     assert.equal(profiles.profiles.some(({ id }) => id === 'pi-copy'), false);

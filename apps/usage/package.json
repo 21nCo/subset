@@ -17,6 +17,7 @@
     "svelte": "^5.57.1"
   },
   "devDependencies": {
+    "@subset.dev/local-access": "*",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "playwright-core": "1.59.1",
     "svelte-check": "^4.3.0",

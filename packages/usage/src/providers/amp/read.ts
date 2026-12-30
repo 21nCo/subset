@@ -9,7 +9,7 @@ export const adapter: PresentAdapter<AmpProfile> = {
   sourceKey: toolSource,
   cacheKey: (p, ctx) => String(!!p.credentialEnv || ctx.localCredentials === true),
   shortRefusal: (p) => !p.credentialEnv,
-  read: async (p, ctx) => !p.credentialEnv && !ctx.localCredentials ? needsLocal(p, info.name) : classified(await readAmpProfile(p), {
+  read: async (p, ctx) => !p.credentialEnv && !ctx.localCredentials ? needsLocal(p, info.name) : classified(await readAmpProfile(p, { env: ctx.env }), {
     amp_signed_out: 'key_rejected', amp_refused_variable: 'missing_key', amp_missing_key: 'missing_key',
     amp_unreadable: 'bad_answer', amp_failed: 'provider_down', amp_missing_cli: 'provider_down',
   }),

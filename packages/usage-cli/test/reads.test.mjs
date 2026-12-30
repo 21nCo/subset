@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { createThrottle, withDeadline } from '../src/reads.mjs';
+import { createReader, createThrottle, withDeadline } from '../src/reads.mjs';
 
 const good = (used) => ({ state: 'ok', observedAt: '2026-10-01T00:00:00.000Z', used, errors: [] });
 const failed = (code, extra = {}) => ({ state: 'unavailable', observedAt: null, errors: [{ code }], ...extra });
@@ -137,4 +140,58 @@ test('a read queued while local sign-ins were on checks permission again before 
   hold.resolve();
   await Promise.all([...active, queued]);
   assert.equal(readsWithSignIn, 0);
+});
+
+test('setting the computer\'s clock changes neither the age of a read nor a wait', async () => {
+  let wall = Date.parse('2026-10-01T12:00:00Z'), even = 0, count = 0;
+  const throttled = createThrottle({ now: () => wall, clock: () => even });
+  const read = (key, result) => throttled(key, 60_000, async () => { count++; return result; });
+  await read('good', good(1));
+  const waiting = await read('limited', failed('rate_limited'));
+  assert.equal(waiting.nextReadAt, '2026-10-01T12:05:00.000Z');
+  for (const jump of [-86_400_000, 2 * 86_400_000]) {
+    wall += jump;
+    assert.equal((await read('good', good(2))).used, 1);
+    await read('limited', good(2));
+    assert.equal(count, 2);
+  }
+  wall -= 2 * 86_400_000;
+  even = 60_000;
+  assert.equal((await read('good', good(3))).used, 3);
+  even = 300_000;
+  assert.equal((await read('limited', good(3))).used, 3);
+});
+
+test('a new Codex sign-in is read at once, in the same folder and in the keychain', async (t) => {
+  const { adapter } = await import('../../usage/dist/providers/codex-chatgpt/read.js');
+  const codexHome = await mkdtemp(join(tmpdir(), 'usage-codex-'));
+  t.after(() => rm(codexHome, { recursive: true, force: true }));
+  const write = (file, text) => writeFile(join(codexHome, file), text);
+  let count = 0, even = 0;
+  const reader = createReader({ clock: () => even, lookup: () => ({ ...adapter, read: async () => ({ ...good(++count), windows: [] }) }) });
+  const profile = { id: 'one', label: 'One', provider: 'codex-chatgpt', codexHome };
+  const read = async (localCredentials = true) => (await reader.read(profile, { localCredentials })).used;
+  await write('auth.json', '{"made-up":"first"}');
+  assert.deepEqual([await read(), await read()], [1, 1]);
+  await write('auth.json', '{"made-up":"another"}');
+  assert.deepEqual([await read(), await read()], [2, 2]);
+  await write('config.toml', 'model = "example"\n');
+  assert.deepEqual([await read(), await read()], [3, 3]);
+  for (const store of ['keyring', 'auto']) {
+    await write('config.toml', `cli_auth_credentials_store = "${store}"\n`);
+    const before = count;
+    assert.deepEqual([await read(), await read()], [before + 1, before + 1], 'callers of the same moment share a read');
+    even += 2_000;
+    assert.equal(await read(), before + 2);
+  }
+  await rm(join(codexHome, 'config.toml'));
+  await rm(join(codexHome, 'auth.json'));
+  const before = count;
+  assert.equal(await read(), before + 1);
+  even += 2_000;
+  assert.equal(await read(), before + 2);
+  const ctx = { localCredentials: false };
+  assert.equal(await adapter.cacheKey(profile, ctx), JSON.stringify([codexHome, false]));
+  await write('auth.json', '{"made-up":"third"}');
+  assert.equal(await adapter.cacheKey(profile, ctx), JSON.stringify([codexHome, false]), 'nothing is looked at without the permission');
 });

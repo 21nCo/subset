@@ -89,7 +89,7 @@ test('agent look preferences migrate independently of the dashboard in a chat th
     const saved = await page.evaluate(() => Object.fromEntries(['look', 'mcp.look', 'mcp.sort', 'mcp.trends', 'appearance']
       .map((key) => [key, localStorage.getItem(`subset.usage.${key}`)])));
     assert.deepEqual(JSON.parse(saved['mcp.look']), {
-      percent: 'used', bars: 'segments', trends: false, money: true, order: 'expiring', kinds: {}, off: {},
+      percent: 'used', bars: 'segments', trends: false, tileSize: 'medium', money: true, order: 'expiring', kinds: {}, off: {},
     });
     for (const [key, value] of Object.entries(storage)) assert.equal(saved[key], value, key);
     assert.equal(await root.locator('.ui-root').getAttribute('data-ui-mode'), 'light');

@@ -95,6 +95,21 @@ test('only the embedded page may be framed by another local page', async (t) => 
   assert.equal(await ancestors('/?embedded=1'), "'self' http://127.0.0.1:* http://localhost:*");
 });
 
+test('a page without a session names the command it was started with, which gives a new session', async (t) => {
+  for (const [started, name] of [[undefined, 'subset-usage'], ['subset usage', 'subset usage'], ['subset usage; ls', 'subset-usage']]) {
+    const { env, start } = await sandbox(t);
+    delete env.SUBSET_COMMAND;
+    if (started) env.SUBSET_COMMAND = started;
+    const server = await start();
+    const refused = await server.request('/api/status', 'GET', undefined, server.base, { 'X-Subset-Request': '1' });
+    assert.equal(refused.status, 401);
+    assert.deepEqual(await refused.json(), { error: 'The dashboard has no session.', command: name });
+    const again = second(env);
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal((await exchange(linkIn(again.stdout))).status, 200);
+  }
+});
+
 test('a second serve opens the running dashboard, or names it, and never starts beside it', async (t) => {
   const { data, config, root, env, start } = await sandbox(t);
   const server = await start();
@@ -124,6 +139,27 @@ test('a second serve opens the running dashboard, or names it, and never starts 
 
   await server.stop();
   for (const path of [...locks, ...(socket ? [socket] : [])]) await assert.rejects(stat(path), { code: 'ENOENT' });
+});
+
+test('while another version still runs, the command says so in one sentence and starts nothing', async (t) => {
+  const { data, config, env, start } = await sandbox(t);
+  const server = await start();
+  const { version } = JSON.parse(await readFile(join(hostDirectory, 'package.json'), 'utf8'));
+  assert.equal((await (await server.request('/api/access')).json()).version, version);
+  const locks = [join(data, 'usage-serve.lock'), join(config, 'usage-serve.lock')];
+  const { version: own, ...before } = JSON.parse(await readFile(locks[0], 'utf8'));
+  assert.equal(own, version);
+  // 0.4.0 wrote no version. The options do not matter here, and a version that is none is not repeated.
+  for (const [lock, name] of [[before, 'An older version of Subset Usage'], [{ ...before, version: '0.4.9' }, 'Subset Usage 0.4.9'], [{ ...before, version: '\u001b[2J' }, 'An older version of Subset Usage']]) {
+    for (const path of locks) await writeFile(path, JSON.stringify(lock));
+    for (const args of [[], ['--port', '1']]) {
+      const again = second(env, args);
+      assert.equal(again.status, 1);
+      assert.equal(again.stdout, '');
+      assert.equal(again.stderr, `${name} is still running at ${server.base} (PID ${server.child.pid}): stop it with Ctrl-C in its window, then run subset-usage again to start ${version}.\n`);
+    }
+  }
+  assert.equal(server.child.exitCode, null, 'the other program is not stopped');
 });
 
 for (const platform of ['darwin', 'linux']) test(`the program that opens the browser on ${platform} gets a private page, never the link or its code`, async (t) => {

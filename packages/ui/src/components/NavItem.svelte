@@ -14,7 +14,7 @@
 <button {type} aria-current={current ? 'page' : undefined} aria-label={compact ? name : undefined} title={compact ? name : undefined} {...rest} class={['ui-nav-item', look, size, className, { current, compact, strong }]}>{#if lead}{@render lead()}{:else if icon}<Icon {icon} size={16} />{/if}{#if !compact}<span class="name">{name}</span>{#if meta}<span class="meta">{meta}</span>{/if}{/if}</button>
 
 <style>
-  .ui-nav-item { display: flex; align-items: center; gap: var(--ui-space-2); box-sizing: border-box; width: 100%; min-width: 0; height: 2rem; padding: 0 var(--ui-space-2); font: inherit; font-size: var(--ui-font-size-sm); text-align: left; white-space: nowrap; color: var(--ui-color-text-secondary); background: none; border: 0; border-radius: var(--ui-radius-control); cursor: pointer; }
+  .ui-nav-item { display: flex; align-items: center; gap: var(--ui-space-2); box-sizing: border-box; width: 100%; min-width: 0; height: var(--ui-nav-height, 2rem); padding: 0 var(--ui-space-2); font: inherit; font-size: var(--ui-font-size-sm); text-align: left; white-space: nowrap; color: var(--ui-color-text-secondary); background: none; border: 0; border-radius: var(--ui-radius-control); cursor: pointer; }
   .ui-nav-item:hover { color: var(--ui-color-text-primary); background: var(--ui-color-surface-hover); }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .meta { font-size: var(--ui-font-size-xs); color: var(--ui-color-text-muted); font-variant-numeric: tabular-nums; }
   .current { color: var(--ui-color-text-primary); } .tile.current { background: var(--ui-nav-current, var(--ui-color-surface-canvas)); box-shadow: inset 0 0 0 1px var(--ui-color-border-strong); } .fill.current { background: var(--ui-color-surface-sunken); }

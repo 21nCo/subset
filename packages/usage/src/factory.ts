@@ -158,6 +158,7 @@ export async function readFactoryProfile(profile: FactoryProfile, options: {
     const response = await fetchJson(`${API[auth.region]}/api/billing/limits`, { headers: {
       Authorization: `Bearer ${auth.token}`, Accept: 'application/json', ...(auth.orgId ? { 'X-Factory-Org-Id': auth.orgId } : {}),
     } }, { fetch: options.fetch });
+    if ((response.status === 401 || response.status === 403) && auth === localState && auth.expiresAt === null) return fail('factory_sign_in_unclear', 'Factory did not accept the local Droid sign-in. It may have run out. Run droid with this account, or sign in again there.', 'unauthorized');
     if (response.status === 401 || response.status === 403) return fail('factory_unauthorized', 'Factory rejected this sign-in. Run droid to sign in again.', 'unauthorized');
     if (response.status === 429) return { ...fail('factory_rate_limited', 'Factory is rate-limiting usage checks. Try again later.'), retryAfterMs: response.retryAfterMs } as UsageAccount;
     if (response.status !== 200 || !object(response.json)) return fail('factory_request_failed', 'Could not read Factory rate limits.');

@@ -1,11 +1,13 @@
-import { credentialEnvAllowed, readUsageStatus, type UsageAccount, type UsageStatus } from '../index.js';
+import { credentialEnvAllowed, ranOut, readUsageStatus, type UsageAccount, type UsageStatus } from '../index.js';
 import { cleanLabel, isDay, measuresOf, missingMakesPartial, type ErrorKind, type Measure, type MissingMeasure } from '../measures.js';
 import type { MeasureHistory } from '../measure-history.js';
 import type { ConnectedProfile } from './client.js';
 import { dayLabel, graphDays } from './graphs.js';
 import { historyWindowKey, type UsageHistory } from '../history.js';
-import { accountName, accountService, isSnapshotAccount, planName, usedOf, windowGroups, windowTitle } from '../present.js';
-import { ago, DAY, hasPage, loginService, measureKind, MEASURES, missingText, outdated, provider, spendZone, unread, usd, type Credit, type Spend, type Cap, type PlanAmount, type Account, type AccountState, type Quota } from './model.js';
+import { accountName, accountService, isSnapshotAccount, planName, seriesOf, usedOf, windowGroups, windowTitle } from '../present.js';
+import { stopText } from './keys.js';
+import { here } from './place.js';
+import { ago, DAY, hasPage, loginService, measureKind, MEASURES, missingText, outdated, programOf, provider, spendZone, unread, upper, usd, type Credit, type Spend, type Cap, type PlanAmount, type Account, type AccountState, type Quota } from './model.js';
 
 const STATES: Record<UsageAccount['state'], AccountState> = { ok: 'ok', partial: 'partly', blocked: 'blocked', unauthorized: 'signed-out', unavailable: 'down', unsupported: 'other-plan' };
 /** The provider's reasons in a few words; the whole sentences stay in the account's details. */
@@ -24,7 +26,9 @@ function shortWhy(account: UsageAccount, state: AccountState, id: string, missin
   if (known) return known;
   if (state === 'blocked') return STOPPED[id];
   if (state === 'key-refused') return 'make a new key';
-  if (state === 'signed-out') return 'sign in again';
+  if (state === 'key-missing' && account.errors.some((error) => error.code === 'key_removed')) return 'no key';
+  if (state === 'sign-in-ran-out') return `open ${programOf(account.provider)}${ranOut(account) === 'maybe' ? ' or sign in again' : ''}`;
+  if (state === 'signed-out' || state === 'sign-in-refused') return 'sign in again';
   if (state === 'older' && account.state !== 'ok') return account.errors.some((error) => error.kind === 'bad_answer') ? 'answer not readable' : `${provider(id).name} doesn’t answer`;
   if (state === 'waiting' && profile?.collector?.state === 'not-installed') return 'collector not installed';
   if (state !== 'partly') return undefined;
@@ -46,7 +50,7 @@ function quotas(account: UsageAccount, history: UsageHistory | undefined, now: n
     while (seen.has(label)) label = `${base} ${++count}`;
     seen.add(label);
     const reset = window.resetsAt ? (Date.parse(window.resetsAt) - now) / 3_600_000 : NaN;
-    return [{ ...(group ? { group: group.label } : {}), label, used, resetsInH: reset > 0 ? reset : null, hours: window.durationMinutes ? window.durationMinutes / 60 : undefined, past: history?.series[account.id]?.[historyWindowKey(window)]?.filter(([time]) => time <= now) }];
+    return [{ ...(group ? { group: group.label } : {}), label, used, resetsInH: reset > 0 ? reset : null, hours: window.durationMinutes ? window.durationMinutes / 60 : undefined, past: seriesOf(history, account)?.[historyWindowKey(window)]?.filter(([time]) => time <= now) }];
   });
 }
 
@@ -62,6 +66,34 @@ const errors: Record<ErrorKind, [AccountState, string]> = {
   bad_answer: ['down', 'Subset couldn’t read the answer.'],
   newer_version: ['newer', 'Needs a newer Subset'],
 };
+/** Why Subset does not have a key that this computer keeps. */
+const KEY_CODES: Record<string, AccountState> = {
+  key_removed: 'key-missing', key_gone: 'key-missing', key_store_locked: 'key-locked',
+  key_store_refused: 'key-unread', key_store_unavailable: 'key-unread', key_store_failed: 'key-unread',
+};
+function lostText(code: string): string {
+  const { store, short, computer, password } = here.words;
+  if (code === 'key_removed') return 'You removed its key. Paste one to read this account again.';
+  if (code === 'key_gone') return `Its key is no longer in ${store}. Paste it again to read this account.`;
+  if (code === 'key_store_locked') return `${upper(store)} is locked, or a window of ${computer} is still waiting for you, so Subset can’t get this key. Answer or close that window, try again, and enter ${password} when it asks.`;
+  if (code === 'key_store_refused') return `${upper(computer)} didn’t let Subset use ${short}, or couldn’t ask you, so it can’t get this key. Try again at ${computer}, and choose Allow when it asks.`;
+  if (code === 'key_store_failed') return `Subset couldn’t get this key. ${upper(store)} may be locked, ${password} may have been wrong, or access wasn’t allowed. Unlock it, try again, and choose Allow when ${computer} asks.`;
+  return `Subset can’t use ${store} now, so it can’t get this key. Try again.`;
+}
+/** How the service ends its message about a refused key that this computer keeps. The agent's view has no profile that says so. */
+const REPLACE = 'replace it here.';
+/** And about one in a variable. */
+const RESTART = 'Check the key and restart Subset.';
+/** For an account whose key this computer keeps: a variable or a restart never helps there. */
+function keptText(kind: ErrorKind, service: string, account: UsageAccount, dashboard: boolean): string | undefined {
+  const item = provider(service);
+  if (kind === 'key_rejected') return `${item.name} ${account.observedAt ? 'no longer accepts' : 'doesn’t accept'} this key. ${dashboard ? 'Paste a new one.' : 'Replace it in the dashboard.'}`;
+  if (kind === 'missing_key') return `This account has no key. ${dashboard ? 'Paste one to read it.' : 'Add one in the dashboard.'}`;
+  if (kind === 'no_permission' && dashboard) return stopText(item, { fail: 'narrow' }, here.words);
+  if ((kind === 'provider_down' || kind === 'timeout') && !account.observedAt) return `${item.name} didn’t answer, so this key isn’t checked yet.`;
+  if (kind === 'rate_limited') return `${item.name} asked Subset to wait.${account.observedAt ? ' These are its last values.' : ''}`;
+  return undefined;
+}
 export function errorText(kind: ErrorKind, service?: string, message?: string) {
   if (service === 'vercel' || service === 'vercel-ai-gateway') {
     if (kind === 'wrong_scope') return 'The team ID is missing or was not accepted.';
@@ -74,6 +106,8 @@ export function errorText(kind: ErrorKind, service?: string, message?: string) {
 }
 /** Names the variable a person has to look at, where only one can be meant. */
 function keyText(kind: ErrorKind, service: string, variable: string, values: boolean): string | undefined {
+  if (here.keeps && kind === 'missing_key') return `\`${variable}\` isn’t set any more, so Subset has no key for this account. Paste the key once and it stays in ${here.words.store}.`;
+  if (here.keeps && kind === 'key_rejected') return `${service} doesn’t accept the key in \`${variable}\`. Paste a new key and it is kept in ${here.words.store}.`;
   if (kind === 'missing_key') return `\`${variable}\` isn’t set where Subset runs. Set it, then restart Subset.`;
   if (kind === 'key_rejected') return `${service} doesn’t accept the key in \`${variable}\`. Make a new key, put it in that variable and restart Subset.`;
   if (kind === 'no_permission') return `The key in \`${variable}\` works, but it isn’t allowed to read usage.`;
@@ -93,12 +127,19 @@ const blocked: Record<string, string> = {
   railway: 'The workspace is over its hard limit.',
 };
 
+/** A tool that says itself that nobody is signed in. */
+const NOBODY_IN = ['amp_signed_out', 'unauthorized'];
 function stateOf(account: UsageAccount, older: boolean, env: boolean): AccountState {
   const kinds = account.errors.flatMap((error) => error.kind ? [error.kind] : []);
   if (account.provider === 'unknown' || kinds.includes('newer_version')) return 'newer';
+  const lost = account.errors.find(({ code }) => code === 'key_store_locked') ?? account.errors.find(({ code }) => Object.hasOwn(KEY_CODES, code));
+  if (lost && account.state === 'unauthorized') return KEY_CODES[lost.code];
+  // Without an optional second key the account is still read.
+  if (lost && account.state !== 'blocked') return 'partly';
   if (account.state === 'unauthorized') {
-    // A refused sign-in that still shows its last reading says so; without one there is only the sign-in to repair.
-    if (!env && (kinds.includes('missing_key') || (kinds.includes('key_rejected') && !account.observedAt))) return 'signed-out';
+    // An account without a key of its own reads a sign-in, so there is no key to make: the person signs in again.
+    if (!env && (kinds.includes('missing_key') || account.errors.some(({ code }) => NOBODY_IN.includes(code)))) return 'signed-out';
+    if (!env && kinds.includes('key_rejected')) return ranOut(account) ? 'sign-in-ran-out' : 'sign-in-refused';
     if (kinds.includes('missing_key')) return 'key-missing';
     if (kinds.includes('key_rejected')) return 'key-refused';
     if (kinds.includes('no_permission')) return 'not-allowed';
@@ -134,7 +175,7 @@ function figures(account: UsageAccount, measures: Measure[], history: MeasureHis
     const through = isDay(date) ? date : undefined;
     const base = { id: m.id, label: cleanLabel(m.label), basis: m.basis, worked: m.basis === 'calculated',
       asOf: m.asOf ?? account.observedAt, note: through ? undefined : m.note, ...(parts.length ? { parts } : {}) };
-    const series = history?.series[account.id]?.[m.id];
+    const series = seriesOf(history, account)?.[m.id];
     if (m.type === 'credit' || m.type === 'spend') {
       const days = graphDays(series, m, service, now);
       const past = days.map((entry) => entry.amount);
@@ -169,6 +210,11 @@ function figures(account: UsageAccount, measures: Measure[], history: MeasureHis
     caps: caps.length ? caps : undefined, includes: includes.length ? includes : undefined };
 }
 
+/** The collector is in place, but its program has not run since: nothing is wrong, and there is nothing to read yet. */
+const firstRun = (account: UsageAccount, collector: ConnectedProfile['collector']) => account.state === 'unavailable' && !account.observedAt
+  && collector?.state === 'installed' && !collector.lastRun && account.errors.length > 0
+  && account.errors.every(({ code }) => ['claude_awaiting_snapshot', 'snapshot_read_failed'].includes(code));
+
 export function liveAccount(account: UsageAccount, history: UsageHistory | undefined, now: number,
   measures?: MeasureHistory, profile?: ConnectedProfile): Account {
   const elapsed = account.observedAt ? Math.max(0, now - Date.parse(account.observedAt)) : null;
@@ -177,21 +223,31 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
   const credentials = Object.fromEntries(Object.entries(profile?.credentials ?? {})
     .filter(([slot, value]) => credentialEnvAllowed(account.provider, value, slot)));
   const variables = Object.values(credentials);
-  const env = variables.length > 0 || profile?.apiKeyConfigured || provider(account.provider).signIn === 'env-key';
-  const state = stateOf(account, elapsed !== null && elapsed >= Math.max(3_600_000, staleAfterMs), env);
+  const slots = Object.keys(profile?.storedKeys ?? {});
+  const kept = slots.length > 0 || account.errors.some(({ code, message }) => Object.hasOwn(KEY_CODES, code) || message?.endsWith(REPLACE));
+  // Refused when its key was to be copied. The last read can still be good for a while, so it counts only until a later one.
+  const refusedAt = variables.length ? here.refused.get(account.id) : undefined;
+  const uncopied = refusedAt !== undefined && !(account.observedAt && Date.parse(account.observedAt) > refusedAt);
+  const env = variables.length > 0 || kept || account.errors.some(({ message }) => message?.endsWith(RESTART)) || profile?.apiKeyConfigured || provider(account.provider).signIn === 'env-key';
+  const waitsFor = firstRun(account, profile?.collector) ? programOf(account.provider) : undefined;
+  const state = uncopied ? 'key-refused' : waitsFor ? 'waiting' : stateOf(account, elapsed !== null && elapsed >= Math.max(3_600_000, staleAfterMs), env);
   const newer = state === 'newer';
   const id = newer ? 'unknown' : account.service ?? loginService.get(profile?.login ?? '') ?? account.provider;
   const name = cleanLabel(accountName(account));
-  const reasons = [...new Set(account.errors.map((error) => error.kind && state !== 'signed-out'
-    ? errorText(error.kind, id, error.message) : error.message))];
+  const reasons = [...new Set(account.errors.map((error) => {
+    if (Object.hasOwn(KEY_CODES, error.code)) return profile ? lostText(error.code) : error.message;
+    if (!error.kind || ['signed-out', 'sign-in-refused', 'sign-in-ran-out'].includes(state)) return error.message;
+    return kept && keptText(error.kind, id, account, !!profile) || errorText(error.kind, id, error.message);
+  }))];
   if (state === 'blocked' && blocked[id]) reasons.unshift(blocked[id]);
   if (state === 'older' && account.state === 'ok') {
     const started = account.windows.some((window) => window.resetsAt && Date.parse(window.resetsAt) <= now);
     reasons.unshift(`${isSnapshotAccount(account) ? 'These are the values from the last time the tool ran' : 'These are the last values Subset read'}, ${ago(readMinAgo)}.${started ? ' Some of these quotas have started again since.' : ''}`);
   }
   const failed = account.errors.find((error) => error.kind)?.kind;
-  const says = failed && state === errors[failed][0] && variables.length === 1 ? keyText(failed, provider(id).name, variables[0], !!account.observedAt) : undefined;
-  if (says) reasons.splice(0, reasons.length, says);
+  const says = uncopied ? `${provider(id).name} no longer accepts this key, so it wasn’t copied. Paste a new one.` : failed && !kept && state === errors[failed][0] && variables.length === 1 ? keyText(failed, provider(id).name, variables[0], !!account.observedAt) : undefined;
+  if (waitsFor) reasons.splice(0, reasons.length, 'Restart it and send one message; the numbers then appear here.');
+  else if (says) reasons.splice(0, reasons.length, says);
   else if (state === 'older' && account.state !== 'ok') reasons.push('These are its last values.');
   const quota = newer ? [] : quotas(account, history, now);
   const readings = newer ? [] : measuresOf(account);
@@ -202,6 +258,8 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
   const gaps = Object.fromEntries(missing.map((item) => [measureKind(item.measure), item.reason]));
   const defaultLogin = profile ? profile.current || profile.defaultClaude : account.id === 'current' || account.id === 'claude_default';
   const banked = newer ? null : account.resetCredits;
+  // The first key reads the account. An optional second one can be kept in another way.
+  const byKey = slots.includes(provider(account.provider).credentials[0]?.slot);
   return {
     id: account.id, provider: id, name, state, usage: { ...account, measures: readings },
     observedAt: newer ? null : account.observedAt, readMinAgo: newer ? null : readMinAgo, staleAfterMs,
@@ -213,10 +271,12 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
       ? [...new Set([...(id !== account.provider ? [account.provider] : []), ...(account.alsoIn ?? [])])] : undefined,
     profile: newer || !profile ? undefined : { ...profile, credentials: variables.length ? credentials : undefined },
     collector: newer ? undefined : profile?.collector,
-    source: { method: env ? 'env' : 'signin', value: newer ? '' : variables.join(', ') || account.source },
-    credentials: !newer && variables.length ? credentials : undefined, scope: newer ? undefined : profile?.scope,
+    source: { method: byKey ? 'key' : env ? 'env' : 'signin',
+      value: newer ? '' : byKey ? [here.words.store, ...variables].join(' and ') : variables.join(', ') || account.source },
+    credentials: !newer && variables.length ? credentials : undefined,
+    keys: !newer && slots.length ? profile?.storedKeys : undefined, scope: newer ? undefined : profile?.scope,
     problem: state === 'ok' || newer ? undefined : problem || undefined,
-    why: state === 'ok' || newer ? undefined : shortWhy(account, state, id, missing, profile),
+    waitsFor, why: state === 'ok' || newer ? undefined : shortWhy(account, state, id, missing, profile),
     banked: banked?.availableCount || undefined, bankedUntil: banked?.earliestExpiry ? day(banked.earliestExpiry) : undefined,
     bankedList: banked?.credits?.map((credit, index) => ({ name: cleanLabel(credit.title || `Reset ${index + 1}`),
       granted: credit.grantedAt ? day(credit.grantedAt) : undefined, expires: credit.expiresAt ? day(credit.expiresAt) : undefined,
@@ -257,7 +317,7 @@ export function liveAccounts(status: UsageStatus, history?: UsageHistory, now = 
     item.sameAs = original?.name;
     item.sameAsId = item.usage.sameAs = original?.id;
   }
-  return { accounts, visible, hiddenOnes: accounts.length - visible.length, leftOut, hidden: leftOut + status.accounts.length - accounts.length };
+  return { accounts, visible, hiddenOnes: accounts.length - visible.length, leftOut, newer: leftOut + status.accounts.length - accounts.length };
 }
 
 /** Entry point for an untrusted status, including a message from a host. */
