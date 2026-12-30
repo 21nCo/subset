@@ -1,17 +1,19 @@
 import { expect, test } from './served.js';
 
 for (const style of ['meter', 'display', 'ring'] as const) {
-  test(`the desktop ${style} full page centres timers without steps`, async ({ page, board }) => {
+  test(`the desktop ${style} full page centres timers without remaining steps`, async ({ page, board }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
     board.run('start', '25m', '--name', 'Tea');
     board.run('start', 'stopwatch', '--name', 'Reading');
     board.run('start', 'interval', '--work', '10m', '--rest', '5m', '--rounds', '4', '--name', 'Rowing');
+    const { id } = board.run('start', 'interval', '--work', '5m', '--rest', '1m', '--rounds', '1', '--name', 'Finished run').timer.definition;
+    board.run('skip', id);
     await page.addInitScript((timerStyle) => {
       localStorage.setItem('subset-timer-appearance', JSON.stringify({ family: 'default', mode: 'light', timerStyle }));
     }, style);
     await page.goto(board.url);
 
-    for (const name of ['Tea', 'Reading', 'Rowing']) {
+    for (const name of ['Tea', 'Reading', 'Finished run', 'Rowing']) {
       await page.getByRole('article', { name }).getByRole('heading', { name }).click();
       const full = page.getByRole('region', { name, exact: true });
       await expect(full.getByRole('timer')).toBeVisible();

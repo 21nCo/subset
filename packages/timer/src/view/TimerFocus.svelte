@@ -64,6 +64,7 @@
   const primary = $derived(primaryControl(table));
   const model = $derived(cardModel(snapshot));
   const focus = $derived(focusView(snapshot));
+  const remainingSteps = $derived(focus.list.filter((entry) => entry.mark !== 'done'));
   const STATUS_LABELS = { idle: 'Ready', running: 'Running', paused: 'Paused', finished: 'Finished' } as const;
   const PRIMARY_LABELS = { start: 'Start', pause: 'Pause', resume: 'Resume' } as const;
   const subtitle = $derived([STATUS_LABELS[projection.status], model.position, model.totalRemaining && `${model.totalRemaining} left`].filter(Boolean).join(' · '));
@@ -281,10 +282,10 @@
           {@render controls()}
         </div>
       </div>
-      {#if focus.list.length}{@render stepList('Workout', focus.list)}{:else if model.laps.length}{@render lapList()}{/if}
+      {#if remainingSteps.length}{@render stepList('Workout', focus.list)}{:else if model.laps.length}{@render lapList()}{/if}
     </div>
   {:else if timerStyle === 'display'}
-    <div class="display-body" class:without-steps={!focus.list.length}>
+    <div class="display-body" class:without-steps={!remainingSteps.length}>
       <div class="display-readout">
         <!-- The phase above the step's own name, unless the name is just the phase ("Rest"). -->
         {#if model.isStep && model.label.toLowerCase() !== model.phase}<p class="label">{model.phase}</p>{/if}
@@ -322,7 +323,7 @@
         </div>
         {@render controls()}
       </div>
-      {#if focus.list.length}{@render stepList('Up next', focus.list.filter((entry) => entry.mark !== 'done'))}{:else if model.laps.length}{@render lapList()}{/if}
+      {#if remainingSteps.length}{@render stepList('Up next', remainingSteps)}{:else if model.laps.length}{@render lapList()}{/if}
     </div>
   {/if}
 
