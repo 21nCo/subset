@@ -35,6 +35,8 @@ Components: `import Button from '@subset.dev/ui/components/Button.svelte'` (also
 
 `npm run gallery --workspace=@subset.dev/ui` serves a page with every primitive, the appearance picker, and every scheme family in light and dark (development only; never built or shipped).
 
+For each local tool, use `AppearancePanel`, `rememberAppearance`, the shared default scheme and `SiteFooter`, with app-specific settings supplied as snippets. Use `@subset.dev/local-access` for the page’s short name and browser access.
+
 ## Tokens
 
 | Group | Custom properties |
@@ -64,9 +66,9 @@ Names follow uifn's semantic vocabulary (`color.surface.*`, `color.text.*`, `col
 | `secondary-*`, `success-*`, `danger-*` | `ass1–2`, `ags1–2`, `ars1–2` |
 | `frame-*` | Nucleum's frame palette (`fbgs1`, `ffgs1`, `fbrs3`, `faps1`) when the scheme has one (Graphite), else the content slots |
 
-Families pair a light and a dark scheme, as Nucleum's scheme families do (PR #638 / TIDY-513): **Default** (blue, Oxide), **Mono** (mono, Oxide), **Graphite** and **Solarized**.
+Each family pairs a light and a dark scheme. **Default** uses Usage’s blue accent in both modes. **Mono**, **Graphite** and **Solarized** use their paired Nucleum schemes.
 
-**Contrast.** Nucleum's slots are kept as they are, except where text would be hard to read:
+**Contrast.** The scheme tests check every Subset palette.
 
 * `text-primary` must reach 4.5:1 on every surface (canvas, raised, sunken, hover, overlay); `text-secondary` 4.5:1 and `text-muted` 3:1 on every resting surface (hovered controls switch to primary text). A slot that falls short keeps its hue and saturation and moves in lightness, away from the surfaces, until it passes (`ensureContrast`). `schemeAdjustments()` lists every such change, and the tests pin the list. Today only Solarized dark changes (its three text slots), which should be raised upstream.
 * Tone fills (`-solid`) are never used as text. `-text` tokens are the tone moved until it reaches 4.5:1 on every surface; `-contrast`, `-on-soft` and `-on-subtle` are the first candidate that reaches 4.5:1 on that fill: for `-on-soft` and `-on-subtle` the scheme's primary text, then white, near-black and black; for `-contrast` white, near-black and black.

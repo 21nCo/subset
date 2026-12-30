@@ -70,6 +70,8 @@ Subset's web views (the shared Svelte views under `packages/*/src` and the hosts
 - **Accessibility:** real buttons, inputs and labels; an accessible name on every icon-only control; visible focus (the `--ui-focus-ring`); text at least 4.5:1 against every surface it can sit on in every scheme, muted hints at least 3:1 (the `@subset.dev/ui` tests enforce this for the tokens: use `--ui-color-<tone>-text` for text in a tone colour, never the `-solid` fill); respect `prefers-reduced-motion` and forced colours.
 - **uifn and Nucleum.** `@subset.dev/ui` uses uifn's semantic token vocabulary and Nucleum's colour schemes so Subset can move onto uifn when its web packages are ready. Before adding a primitive, check whether uifn (`@uifn/components-svelte`) now covers it; record the version checked and any gap in `packages/ui/README.md`. Port Nucleum scheme changes through `packages/ui/src/schemes/nucleum.json` rather than editing colours in views.
 
+Local pages use `@subset.dev/local-access` for the short name, browser handoff, caller checks, and session and confirmation flow. Use the shared Appearance panel, saved appearance helper, default scheme, and site footer from `@subset.dev/ui`.
+
 ## Agent interface contract
 
 An agent tool returns useful structured data even when its host cannot display a UI. A host may render only a registered, versioned Subset view ID. Model output must never be treated as executable HTML, JavaScript, or a path to a local native action. Define schemas for tool inputs, outputs, view props, and actions; validate untrusted inputs at the boundary.
