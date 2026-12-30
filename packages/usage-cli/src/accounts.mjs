@@ -163,7 +163,7 @@ export function createAccounts({
     return operation;
   }
 
-  function changeSettings(change) {
+  function changeSettings(change, still) {
     return withAccountLock(directory, async () => {
       const existing = await presentProfiles();
       const keys = await keyAccounts(directory, existing, true);
@@ -178,13 +178,16 @@ export function createAccounts({
         }
       };
       // Accounts that read variables never come near the key store.
-      if (fresh?.size || old?.length) await keyChanges.change({ fresh, old, left, save });
+      if (fresh?.size || old?.length) await keyChanges.change({ fresh, old, left, save, still });
       else await save();
       return result;
     });
   }
 
-  const mutate = (change) => enqueue(() => changeSettings(change));
+  /** `still` throws when the browser that asked was removed meanwhile. A new key is then not stored. */
+  const mutate = (change, still) => enqueue(() => changeSettings(change, still));
+  /** Ends when every change that has begun is saved or given up. */
+  const settled = () => enqueue(() => {});
   const limit = (present, keys, addingKey = false) => {
     if (!addingKey && present.length >= maxProfiles) return 'The dashboard already has 20 accounts.';
     if (present.length + keys.profiles.length >= maxAccounts) return full;
@@ -402,7 +405,7 @@ export function createAccounts({
     return added;
   }
 
-  async function addProvider(input) {
+  async function addProvider(input, still) {
     const added = candidateFor(input);
     const { id, label, provider } = added;
     const fresh = secretsOf(added);
@@ -416,7 +419,7 @@ export function createAccounts({
       }
       if (existing.some((p) => sourceKey(p) === sourceKey(added))) throw new Error('Duplicate usage profile configuration.');
       return { next: [...existing, added], fresh, result: { id, label, provider } };
-    });
+    }, still);
   }
 
   const requireId = (id) => { if (typeof id !== 'string' || !validId.test(id)) throw new Error('Invalid account ID.'); };
@@ -471,7 +474,7 @@ export function createAccounts({
     return { ...change, next: existing.map((item) => item === profile ? { ...withCredentials(item, credentials), copiedFrom } : item) };
   }
 
-  async function saveKeys(id, candidate) {
+  async function saveKeys(id, candidate, still) {
     requireId(id);
     const origin = origins.get(candidate);
     if (origin?.id !== id) throw new Error(invalid);
@@ -479,7 +482,7 @@ export function createAccounts({
       const profile = accountIn([...existing, ...keys.profiles], id);
       if (profile.provider !== candidate.provider || JSON.stringify(credentialsOf(profile)) !== origin.credentials) throw new Error(busy);
       return { ...rekeyed(existing, keys, profile, credentialsOf(candidate), candidate.copiedFrom), fresh: secretsOf(candidate) };
-    });
+    }, still);
   }
 
   async function removeKeys(id) {
@@ -1012,6 +1015,6 @@ export function createAccounts({
     }
   }
 
-  return { profiles, list, addCurrent, addProvider, candidateFor, secretsOf, keysCandidate, saveKeys, removeKeys, keysFor, sweepKeys, keyStoreState,
+  return { profiles, list, addCurrent, addProvider, candidateFor, secretsOf, keysCandidate, saveKeys, removeKeys, keysFor, sweepKeys, settled, keyStoreState,
     loginStartOffered, endLoginStartOffer, patchProfile, renameProfile, usagePreferences, canReadLocal, requireLocal, setUsagePreferences, ensureDefaultClaude, defaultClaudeConfigDir, defaultClaudeCandidate, collectorStatus, installCollector, uninstallCollector, migrateCollectors, chainedStatusLine, captureSnapshot, removeProfile, startLogin, connection, activeConnection, cancelLogin, sweepSignIns, close };
 }

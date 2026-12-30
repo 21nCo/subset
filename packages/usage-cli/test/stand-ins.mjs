@@ -1,6 +1,6 @@
 // NODE_OPTIONS preload: the system's window and the key store library are stand-ins, so no test shows a window or
 // touches the key store of this computer. STAND_IN names a folder: `confirm` holds the answer, `keys.json` the keys,
-// `locked` makes the store refuse. FAKE_FETCH names a module whose `answer(url, headers)` stands for the providers.
+// `locked` makes the store refuse, and `hold-available` or `hold-set` makes that call wait and write `held`. FAKE_FETCH names a module whose `answer(url, headers)` stands for the providers.
 import { register } from 'node:module';
 
 const confirm = `import { existsSync, readFileSync, appendFileSync } from 'node:fs';
@@ -19,11 +19,12 @@ export class KeyStoreError extends Error { constructor(reason) { super('The key 
 export async function openKeyStore() {
   const file = at + '/keys.json';
   const check = () => { if (existsSync(at + '/locked')) throw new KeyStoreError('locked'); };
+  const hold = async (call) => { while (existsSync(at + '/hold-' + call)) { writeFileSync(at + '/held', call); await new Promise((resolve) => setTimeout(resolve, 20)); } };
   const read = () => { check(); return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}; };
   return {
-    available: async () => existsSync(at + '/locked') ? { ok: false, reason: 'locked' } : { ok: true },
+    available: async () => { await hold('available'); return existsSync(at + '/locked') ? { ok: false, reason: 'locked' } : { ok: true }; },
     get: async (name) => read()[name] ?? null,
-    set: async (name, value) => { writeFileSync(file, JSON.stringify({ ...read(), [name]: value })); },
+    set: async (name, value) => { await hold('set'); writeFileSync(file, JSON.stringify({ ...read(), [name]: value })); },
     remove: async (name) => { const all = read(); const had = name in all; delete all[name]; writeFileSync(file, JSON.stringify(all)); return had; },
     names: async () => Object.keys(read()),
   };

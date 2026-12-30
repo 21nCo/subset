@@ -154,6 +154,43 @@ test('a browser that is removed while its request still arrives changes nothing 
   assert.deepEqual([profile.id, profile.label, profile.credentials], [account, 'Work', { key: 'WORK_OPENROUTER_KEY' }]);
 });
 
+test('a removal and the last step of saving a key take turns', { timeout: 30_000 }, async (t) => {
+  const { at, server, json } = await start(t);
+  await server.signIn();
+  const { id: account } = (await json('/api/profiles', 'POST', { provider: 'openrouter', label: 'Work', credentials: { key: 'WORK_OPENROUTER_KEY' } })).body;
+  await writeFile(join(at, 'confirm'), 'yes');
+  const there = (file) => access(join(at, file)).then(() => true, () => false);
+  /** Another browser saves a key, and is removed while the store has not answered this call yet. */
+  async function removedDuring(call) {
+    const asked = (await json('/api/browser-request', 'POST', {}, server.base, own)).body;
+    let given;
+    do { await wait(20); given = await json(`/api/browser-request/${asked.id}`, 'GET', undefined, server.base, { ...own, 'X-Subset-Browser-Request': asked.secret }); } while (given.body.state === 'waiting');
+    const session = { ...own, Cookie: cookieOf(given.response), 'X-Subset-Session': given.body.session };
+    await rm(join(at, 'held'), { force: true });
+    await writeFile(join(at, `hold-${call}`), '');
+    const saving = json(`/api/profiles/${account}/keys`, 'PUT', { keys: { key }, unchecked: true }, server.base, session);
+    while (!await there('held')) await wait(20);
+    let confirmed = false;
+    const removal = json('/api/browsers', 'DELETE', { confirmation: 'others' }).then((answer) => { confirmed = true; return answer; });
+    await wait(300);
+    // It is out at once, but the page says so only when nothing of it can be saved any more.
+    assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 401);
+    assert.equal(confirmed, false);
+    await rm(join(at, `hold-${call}`));
+    assert.equal((await removal).body.removed.length, 1);
+    const kept = (await json('/api/profiles')).body.profiles[0];
+    assert.equal((await saving).status, 401);
+    assert.deepEqual((await json('/api/profiles')).body.profiles[0], kept);
+    return kept;
+  }
+  // Removed before the key is stored: nothing of it is saved.
+  assert.deepEqual((await removedDuring('available')).credentials, { key: 'WORK_OPENROUTER_KEY' });
+  assert.equal(await there('keys.json'), false);
+  // The key was being stored already, so it stays.
+  assert.match((await removedDuring('set')).storedKeys.key.since, /^\d{4}-\d\d-\d\d$/);
+  assert.deepEqual(Object.values(JSON.parse(await readFile(join(at, 'keys.json'), 'utf8'))), [key]);
+});
+
 test('a service worker of an earlier program is cleared, and nothing else is', { timeout: 30_000 }, async (t) => {
   const { server } = await start(t);
   const cleared = await server.request('/sw.js', 'GET', undefined, '', { 'Service-Worker': 'script' });

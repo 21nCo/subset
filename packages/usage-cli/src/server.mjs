@@ -733,7 +733,7 @@ if (flag('--help') || flag('-h')) {
         if (request.method !== 'GET' && origin !== ownOrigin) { response.writeHead(403).end(); return; }
         if (path === '/api/profiles' && request.method === 'POST') {
           const body = await readBody();
-          json(response, 201, await accounts.addProvider(body)); return;
+          json(response, 201, await accounts.addProvider(body, stillIn)); return;
         }
         if (path === '/api/profiles/check' && request.method === 'POST') {
           json(response, 200, await checkProfile(accounts.candidateFor(await readBody()))); return;
@@ -747,7 +747,7 @@ if (flag('--help') || flag('-h')) {
           // The old key goes on working until the provider took the new one and it is saved.
           const saved = !check || accepted(check);
           if (saved) stillIn();
-          if (saved) try { await accounts.saveKeys(keysMatch[1], candidate); } finally { reader.forget(keysMatch[1]); }
+          if (saved) try { await accounts.saveKeys(keysMatch[1], candidate, stillIn); } finally { reader.forget(keysMatch[1]); }
           json(response, 200, { saved, check }); return;
         }
         if (keysMatch && request.method === 'DELETE') {
@@ -760,7 +760,8 @@ if (flag('--help') || flag('-h')) {
           const [, id] = browserMatch;
           if (!id && (await readBody())?.confirmation !== 'others') throw new Error('Invalid settings.');
           if (id === browser) throw new Error(notItself);
-          json(response, 200, { removed: await browsers.remove(id ? [id] : browsers.list().map((item) => item.id).filter((item) => item !== browser)) }); return;
+          // They are out at once. A key that is being stored right now comes before the removal, so the answer waits for it.
+          json(response, 200, { removed: await browsers.remove(id ? [id] : browsers.list().map((item) => item.id).filter((item) => item !== browser), accounts.settled) }); return;
         }
         if (path === '/api/browsers/restore' && request.method === 'POST') {
           const ids = (await readBody())?.ids;

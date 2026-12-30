@@ -121,10 +121,11 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
   }
 
   /**
-   * @param {{ fresh?: Map<string, string>, old?: string[], left: string, save: () => Promise<void> }} change
+   * @param {{ fresh?: Map<string, string>, old?: string[], left: string, save: () => Promise<void>, still?: () => void }} change
    * `fresh`: keys to store. `old`: references the saved accounts no longer name. `left`: the message when an old key stays.
+   * `still` throws when whoever asked may not change anything any more. It is the last thing before the keys are stored.
    */
-  async function change({ fresh = new Map(), old = [], left: message, save }) {
+  async function change({ fresh = new Map(), old = [], left: message, save, still }) {
     if (fresh.size) {
       const state = await keyStore.available().catch((error) => ({ ok: false, reason: reasonOf(error) }));
       if (!state.ok) throw storeError(reasonOf(state));
@@ -133,6 +134,10 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
     const names = (await valueToReplace(file, valid))?.names ?? [];
     await write([...new Set([...names, ...old, ...fresh.keys()])]);
     let stored = false;
+    if (fresh.size) {
+      try { still?.(); }
+      catch (error) { await write(names).catch(() => {}); throw error; }
+    }
     try {
       for (const [name, key] of fresh) { await keyStore.set(name, key); stored = true; }
     } catch (error) {

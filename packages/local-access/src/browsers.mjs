@@ -96,11 +96,13 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
     },
     list: () => [...records.values()].sort((a, b) => b.lastUsedAt - a.lastUsedAt).map(({ id, name, addedAt, lastUsedAt }) =>
       ({ id, name, addedAt: new Date(addedAt).toISOString(), lastUsedAt: new Date(lastUsedAt).toISOString() })),
-    /** They are out before this returns; the promise is for the file. */
-    async remove(ids) {
+    /** They are out before this returns; the promise is for the file, and for `settled`, what they had begun. Undo counts from then. */
+    async remove(ids, settled) {
       const out = ids.filter((id) => records.has(id));
       for (const id of out) { removed.set(id, { record: records.get(id), at: now() }); records.delete(id); }
       if (out.some((id) => removed.get(id).record.lasting)) await saveRemoval();
+      await settled?.();
+      for (const id of out) if (removed.has(id)) removed.get(id).at = now();
       return out;
     },
     /** Undo: puts back what was removed a moment ago. */
