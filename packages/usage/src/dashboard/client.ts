@@ -18,13 +18,12 @@ export interface ConnectedProfile {
 }
 export interface StoredKey { since?: string; removed?: true; /** The variable it was copied from, while that is set. */ variable?: { name: string; same: boolean } }
 export interface KeyStore { ok: boolean; reason?: 'unavailable' | 'locked'; platform: 'mac' | 'windows' | 'linux' }
-export interface CheckResult { state: string; errors: UsageAccount['errors']; gives: string[] }
 export interface Access { browser: string; command?: string; platform: KeyStore['platform'] }
 export type BrowserState = 'waiting' | 'queued' | 'no' | 'late' | 'unavailable' | 'paused' | 'full' | 'yes';
 export interface BrowserRequest { id: string; number: string; secret: string; state: BrowserState }
 export interface BrowserAnswer { state: BrowserState; retryAt?: string }
 export interface AllowedBrowser { id: string; name: string; addedAt: string; lastUsedAt: string; current: boolean }
-export interface AllowedBrowsers { browsers: AllowedBrowser[]; /** Sign-ins go on after Usage stops. */ lasting: boolean; /** A newer DevFn would make them last. */ update: boolean }
+export interface AllowedBrowsers { browsers: AllowedBrowser[]; /** Sign-ins go on after Usage stops. */ lasting: boolean; /** A newer Devroll would make them last. */ update: boolean }
 export interface LoginStart { supported: boolean; on: boolean; reason?: 'npx' | 'platform' | 'moved'; /** The question was never answered. */ offer: boolean }
 export interface Connection {
   id: string; authUrl?: string | null; state: 'starting' | 'pending' | 'validating' | 'connected' | 'cancelled' | 'error';

@@ -4,7 +4,7 @@ Track quota, reset times, balances and spend from a dashboard on your computer. 
 
 ## Use
 
-Requires Node.js 22 or later.
+Requires Node.js 22.13 or later.
 
 ```sh
 npm install -g subset.dev
@@ -71,7 +71,7 @@ You can keep a key in an environment variable instead, under **Advanced** in the
 
 1. If Subset is running, stop it with Ctrl-C in its terminal. In that terminal, run `read -rs OPENROUTER_BILLING_KEY && export OPENROUTER_BILLING_KEY`
 2. Paste the key and press Enter. Nothing is shown, and the variable lives only in this terminal.
-3. Start Subset again from this terminal. Enter the variable name under **Advanced**.
+3. Start Subset again from this terminal. Enter the variable name in the form.
 
 ### OpenRouter
 
@@ -204,26 +204,26 @@ While the dashboard is open, it records quota percentages in `usage-history.json
 
 ## Address
 
-`subset usage serve` uses DevFn for `https://subset-usage.localhost`. The first time it runs in a terminal, DevFn may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx @devfn/cli setup`. [DevFn proxy](https://www.npmjs.com/package/@devfn/proxy)
+`subset usage serve` uses Devroll for `https://subset-usage.localhost`. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
 
 Use the address the dashboard prints.
 
 | Address | When |
 | --- | --- |
-| `https://subset-usage.localhost` | DevFn is set up. |
-| `https://subset-usage.localhost:8443` | DevFn uses its own port because port 443 does not reach its proxy. |
-| `http://subset-usage.localhost:4174` | The plain name is unavailable and DevFn reports the dashboard's port. |
-| `http://127.0.0.1:4174` | The dashboard uses its loopback address when DevFn cannot supply a name. |
+| `https://subset-usage.localhost` | Devroll is set up. |
+| `https://subset-usage.localhost:8443` | Devroll uses its own port because port 443 does not reach its proxy. |
+| `http://subset-usage.localhost:4174` | The plain name is unavailable and Devroll reports the dashboard's port. |
+| `http://127.0.0.1:4174` | The dashboard uses its loopback address when Devroll cannot supply a name. |
 
 The one-time link that opens the dashboard shows the `https` address when there is one, and otherwise `http://127.0.0.1` with the dashboard's port.
 
-The server accepts only these hosts, each with its own origin. Browsers keep the view settings (such as appearance and sorting) per address, so they start from their defaults at a new one. `status`, `mcp` and `collect` do not use DevFn.
+The server accepts only these hosts, each with its own origin. Browsers keep the view settings (such as appearance and sorting) per address, so they start from their defaults at a new one. `status`, `mcp` and `collect` do not use Devroll.
 
 ## Browsers
 
 The browser that Usage opens itself is signed in. Any other browser that opens the address shows **Use this browser**. Your computer then asks once in a window of its own, with the same four-digit code as the page. **Settings, Browsers** lists the allowed browsers and removes them; a removed one is out at once.
 
-An allowed browser has to ask again after Usage stops. On `https://subset-usage.localhost` it stays allowed when the installed DevFn supports it; Settings says which of the two you have. Only digests are kept, in `usage-browsers.json` in the data folder.
+An allowed browser has to ask again after Usage stops. On `https://subset-usage.localhost` it stays allowed when the installed Devroll supports it; Settings says which of the two you have. Only digests are kept, in `usage-browsers.json` in the data folder.
 
 Where no window can be shown, such as on Windows, over SSH or on Linux without `zenity` or `kdialog`, use the link that the command prints.
 
@@ -255,4 +255,4 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 
 ## Superfunctions packages
 
-Usage uses `@devfn/proxy@0.3.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain`, which is bundled and loads the optional `@napi-rs/keyring`.
+Usage uses `@devroll/dev@0.1.1` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain`, which is bundled and loads the optional `@napi-rs/keyring`.

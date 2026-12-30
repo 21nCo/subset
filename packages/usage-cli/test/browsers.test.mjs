@@ -36,7 +36,7 @@ test('a browser needs its own cookie and its own page key together, on the addre
   assert.equal(await exists(file), false);
 });
 
-test('only the https name with closed DevFn settings outlives Usage', () => {
+test('only the https name with closed Devroll settings outlives Usage', () => {
   assert.equal(outlivesUsage({ https: true, settingsAccess: 'owner' }), true);
   for (const given of [{ https: false, settingsAccess: 'owner' }, { https: true, settingsAccess: 'open' }, { https: true }, { settingsAccess: 'owner' }]) assert.equal(outlivesUsage(given), false);
 });

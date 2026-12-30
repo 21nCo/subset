@@ -14,7 +14,7 @@ const matches = (value, expected) => typeof value === 'string' && timingSafeEqua
 
 /**
  * Whether a browser stays allowed after Usage stops, and so may be written to disk. This is the only place that says so.
- * Only on the https name, and only when DevFn says that its settings go through a socket file (`settingsAccess: 'owner'`).
+ * Only on the https name, and only when Devroll says that its settings go through a socket file (`settingsAccess: 'owner'`).
  */
 export const outlivesUsage = ({ https, settingsAccess }) => https === true && settingsAccess === 'owner';
 
@@ -57,7 +57,7 @@ export function createBrowsers({ file, now = Date.now, restoreMs = 15_000 }) {
   return {
     /**
      * Once at the start: true when browsers stay allowed, false when they may not any more, and what an earlier start kept
-     * is deleted. Undefined when DevFn gave no answer this time: the kept ones are not used, but stay for the next start.
+     * is deleted. Undefined when Devroll gave no answer this time: the kept ones are not used, but stay for the next start.
      */
     async settle(lasting) {
       if (lasting === undefined) return;

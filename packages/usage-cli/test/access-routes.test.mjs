@@ -30,12 +30,12 @@ async function start(t, { provider = 'export const answer = () => ({ status: 503
   const json = async (...args) => { const response = await server.request(...args); return { status: response.status, body: await response.json().catch(() => null), response }; };
   return { root, at, env, server, json };
 }
-/** Every file below a folder, except the stand-in for the key store. */
+/** Every file below a folder, except the stand-ins for the key store and the provider. */
 async function texts(folder, skip) {
   const found = [];
   for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
     const path = join(entry.parentPath, entry.name);
-    if (entry.isFile() && !path.startsWith(skip)) found.push([path, await readFile(path, 'utf8')]);
+    if (entry.isFile() && !path.startsWith(skip) && entry.name !== 'provider.mjs') found.push([path, await readFile(path, 'utf8')]);
   }
   return found;
 }

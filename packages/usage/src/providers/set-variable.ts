@@ -3,5 +3,5 @@ export const setVariable = (name: string) => ({
   line: `read -rs ${name} && export ${name}`,
   steps: ['If Subset is running, stop it with Ctrl-C in its terminal. In that terminal, run',
     'Paste the key and press Enter. Nothing is shown, and the variable lives only in this terminal.',
-    'Start Subset again from this terminal. Enter only the variable name in the form, never the key.'],
+    'Start Subset again from this terminal. Enter the variable name in the form.'],
 });

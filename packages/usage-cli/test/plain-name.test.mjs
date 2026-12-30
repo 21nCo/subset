@@ -1,5 +1,5 @@
-// SET-337: `serve` opens on https://subset-usage.localhost through DevFn. A fake @devfn/proxy/attach stands in for
-// DevFn, so no test starts its proxy, asks for anything or changes this computer.
+// SET-337: `serve` opens on https://subset-usage.localhost through Devroll. A fake @devroll/dev/proxy/attach stands in for
+// Devroll, so no test starts its proxy, asks for anything or changes this computer.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -30,7 +30,7 @@ export async function attach({ signal, ...options }) {
   if (signal.aborted) throw new Error('cancelled before starting');
   if (mode === 'throws') throw new Error('the proxy broke\\nwith a second line');
   if (mode === 'stuck') {
-    // As DevFn while its proxy starts: the abort does not end it, and the name is attached after all.
+    // As Devroll while its proxy starts: the abort does not end it, and the name is attached after all.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     log('attached');
     return { url: 'https://${NAME}', urls: ['https://${NAME}'], release };
@@ -47,15 +47,15 @@ export async function attach({ signal, ...options }) {
   if (!options.plainNames.ready) return { url: own, urls: [own], fallback: true, reason: options.plainNames.reason, release };
   if (mode === 'held') return { url: own, urls: [own], fallback: true, reason: '${NAME} is not available: ${NAME} is held by attach process pid 4242.', release };
   const direct = 'https://${NAME}:8443';
-  if (mode === 'no-443') return { url: direct, urls: [direct], reason: "Port 443 does not reach DevFn's proxy.", release };
-  // A DevFn that says how others reach its settings; the published one says nothing yet.
+  if (mode === 'no-443') return { url: direct, urls: [direct], reason: "Port 443 does not reach Devroll's proxy.", release };
+  // A Devroll that says how others reach its settings; the published one says nothing yet.
   const settingsAccess = process.env.FAKE_ACCESS ? { settingsAccess: process.env.FAKE_ACCESS } : {};
   return { url: 'https://${NAME}', urls: ['https://${NAME}', direct], release, ...settingsAccess };
 }
 `;
 const hooks = (fake) => `export async function resolve(specifier, context, next) {
-  if (specifier !== '@devfn/proxy/attach') return next(specifier, context);
-  if (process.env.FAKE_DEVFN === 'missing') throw Object.assign(new Error("Cannot find package '@devfn/proxy'"), { code: 'ERR_MODULE_NOT_FOUND' });
+  if (specifier !== '@devroll/dev/proxy/attach') return next(specifier, context);
+  if (process.env.FAKE_DEVFN === 'missing') throw Object.assign(new Error("Cannot find package '@devroll/dev'"), { code: 'ERR_MODULE_NOT_FOUND' });
   return { url: ${JSON.stringify(fake)}, shortCircuit: true };
 }`;
 
@@ -79,7 +79,7 @@ if (process.env.FAKE_LIMIT) {
   const log = join(root, 'devfn.log');
   await writeFile(log, '');
   const env = { ...process.env, HOME: home, FAKE_DEVFN: mode, FAKE_DEVFN_LOG: log, SUBSET_USAGE_DATA_DIR: join(root, 'data'), SUBSET_USAGE_PROFILES_FILE: join(root, 'profiles.json'), SUBSET_USAGE_WEB_DIR: web, CLAUDE_CONFIG_DIR: join(root, 'claude') };
-  // The real package is used without a mode; nothing of this computer's DevFn may reach it.
+  // The real package is used without a mode; nothing of this computer's Devroll may reach it.
   for (const key of Object.keys(env)) if (/^(?:DEVFN_|XDG_|SUBSET_USAGE_PORT$|SUBSET_COMMAND$)/.test(key)) delete env[key];
   env.XDG_DATA_HOME = env.XDG_STATE_HOME = home;
   const args = mode ? ['--import', pathToFileURL(join(root, 'preload.mjs')).href, 'src/server.mjs'] : ['src/server.mjs'];
@@ -132,7 +132,7 @@ async function serve(t, mode, { until = '#session=', extra = {} } = {}) {
   return { ...box, port, child, output, ask, link, exchange, signIn, status: async (...args) => (await ask(...args)).statusCode, stop: async (signal = 'SIGTERM') => { child.kill(signal); return (await closed)[0]; } };
 }
 
-test('serve prints the address without a port, passes DevFn its port and releases the name when stopped', async (t) => {
+test('serve prints the address without a port, passes Devroll its port and releases the name when stopped', async (t) => {
   for (const signal of ['SIGTERM', 'SIGINT']) {
     const run = await serve(t, 'plain');
     assert.equal(run.output.stdout, `Subset usage listening on https://${NAME}\nPress Ctrl-C to stop.\nOpen ${run.link()}\n`);
@@ -143,16 +143,16 @@ test('serve prints the address without a port, passes DevFn its port and release
   }
 });
 
-test('serve lets DevFn ask only when stdout is a terminal', async (t) => {
+test('serve lets Devroll ask only when stdout is a terminal', async (t) => {
   const run = await serve(t, 'plain', { extra: { FAKE_TTY: '1' } });
   assert.equal((await run.calls())[0].interactive, true);
 });
 
-test('serve prints the address DevFn falls back to with its reason', async (t) => {
+test('serve prints the address Devroll falls back to with its reason', async (t) => {
   const cases = {
     declined: (port) => `http://${NAME}:${port}\nPlain names are turned off.`,
     held: (port) => `http://${NAME}:${port}\n${NAME} is not available: ${NAME} is held by attach process pid 4242.`,
-    'no-443': () => `https://${NAME}:8443\nPort 443 does not reach DevFn's proxy.`,
+    'no-443': () => `https://${NAME}:8443\nPort 443 does not reach Devroll's proxy.`,
   };
   for (const [mode, expected] of Object.entries(cases)) {
     const run = await serve(t, mode);
@@ -165,8 +165,8 @@ test('serve prints the address DevFn falls back to with its reason', async (t) =
   }
 });
 
-test('serve uses 127.0.0.1 when DevFn throws or is not there', async (t) => {
-  for (const [mode, message] of [['throws', 'the proxy broke'], ['missing', "Cannot find package '@devfn/proxy'"]]) {
+test('serve uses 127.0.0.1 when Devroll throws or is not there', async (t) => {
+  for (const [mode, message] of [['throws', 'the proxy broke'], ['missing', "Cannot find package '@devroll/dev'"]]) {
     const run = await serve(t, mode);
     assert.equal(run.output.stdout, `Subset usage listening on http://127.0.0.1:${run.port}\nhttps://${NAME} is not available: ${message}\nPress Ctrl-C to stop.\nOpen ${run.link()}\n`);
     assert.equal(await run.status('/'), 200);
@@ -176,8 +176,13 @@ test('serve uses 127.0.0.1 when DevFn throws or is not there', async (t) => {
 
 test('each accepted host goes with its own origin, and every other host is refused', async (t) => {
   const run = await serve(t, 'plain');
-  await run.signIn();
+  const secure = await run.signIn();
   const { port } = run;
+  // A sign-in on the https name is none over http, and the other way round.
+  const again = spawnSync(process.execPath, [...run.args, 'serve', '--no-open'], { cwd: hostDirectory, env: run.env, encoding: 'utf8', timeout: 15000 });
+  const opened = await run.exchange(`http://127.0.0.1:${port}/#session=${/#session=(\S+)/.exec(again.stdout)[1]}`);
+  const plain = { Cookie: opened.headers['set-cookie'][0].split(';')[0], 'X-Subset-Session': JSON.parse(opened.text).session };
+  const session = (origin) => origin.startsWith('https:') ? secure : plain;
   const other = port === 65535 ? port - 1 : port + 1;
   const pairs = [
     [`127.0.0.1:${port}`, `http://127.0.0.1:${port}`],
@@ -186,12 +191,13 @@ test('each accepted host goes with its own origin, and every other host is refus
     [`${NAME}:8443`, `https://${NAME}:8443`],
     [`${NAME}:${port}`, `http://${NAME}:${port}`],
   ];
-  const rename = (host, origin) => run.status('/api/preferences', { host, origin, method: 'PUT', body: '{"localCredentials":false}' });
+  const rename = (host, origin, headers = secure) => run.status('/api/preferences', { host, origin, headers, method: 'PUT', body: '{"localCredentials":false}' });
   const foreign = ['http://evil.example', `https://evil.localhost`, `http://${NAME}`, `https://${NAME}:${port}`, `http://${NAME}:8443`, `http://${NAME}:${other}`, 'null'];
   for (const [host, own] of pairs) {
     assert.equal(await run.status('/', { host }), 200, host);
-    assert.equal(await run.status('/api/preferences', { host, origin: own }), 200, host);
-    assert.equal(await rename(host, own), 200, host);
+    assert.equal(await run.status('/api/preferences', { host, origin: own, headers: session(own) }), 200, host);
+    assert.equal(await run.status('/api/preferences', { host, origin: own, headers: session(own) === plain ? secure : plain }), 401, host);
+    assert.equal(await rename(host, own, session(own)), 200, host);
     assert.equal(await rename(host, undefined), 403, `${host} without an origin`);
     // An accepted origin of another address does not count either.
     for (const origin of [...foreign, ...pairs.map(([, item]) => item).filter((item) => item !== own)]) {
@@ -210,7 +216,7 @@ test('each accepted host goes with its own origin, and every other host is refus
   assert.equal((await run.ask('/', { host: NAME })).headers['content-security-policy'].split('; ').at(-1), "frame-ancestors 'self'");
 });
 
-test('stopping serve while DevFn is still attaching cancels the attach and prints no address', async (t) => {
+test('stopping serve while Devroll is still attaching cancels the attach and prints no address', async (t) => {
   const run = await serve(t, 'pending', { until: 'attaching' });
   assert.equal(await run.status('/'), 200);
   assert.equal(await run.stop('SIGINT'), 0);
@@ -218,21 +224,21 @@ test('stopping serve while DevFn is still attaching cancels the attach and print
   assert.equal(run.output.stdout, 'attaching\n');
 });
 
-test('serve gives up on a DevFn that does not answer, and still releases a name attached late', async (t) => {
+test('serve gives up on a Devroll that does not answer, and still releases a name attached late', async (t) => {
   for (const mode of ['pending', 'stuck']) {
     const run = await serve(t, mode, { extra: { FAKE_LIMIT: '200' } });
     const printed = `Subset usage listening on http://127.0.0.1:${run.port}\nhttps://${NAME} is not available: `;
     assert.ok(run.output.stdout.replace('attaching\n', '').startsWith(printed), run.output.stdout);
     assert.equal(await run.status('/'), 200);
-    assert.match(run.output.stdout, /DevFn did not answer within 20 seconds/);
+    assert.match(run.output.stdout, /Devroll did not answer within 20 seconds/);
     assert.equal(await run.stop(), 0);
     assert.deepEqual((await run.calls()).slice(2).map(({ call }) => call), mode === 'stuck' ? ['attached', 'release'] : ['cancelled']);
   }
 });
 
-test('the limit covers the setup checks of DevFn, but not its question in a terminal', async (t) => {
+test('the limit covers the setup checks of Devroll, but not its question in a terminal', async (t) => {
   const silent = await serve(t, 'slow-setup', { extra: { FAKE_LIMIT: '200' } });
-  assert.ok(silent.output.stdout.startsWith(`Subset usage listening on http://127.0.0.1:${silent.port}\nhttps://${NAME} is not available: DevFn did not answer within 20 seconds\n`), silent.output.stdout);
+  assert.ok(silent.output.stdout.startsWith(`Subset usage listening on http://127.0.0.1:${silent.port}\nhttps://${NAME} is not available: Devroll did not answer within 20 seconds\n`), silent.output.stdout);
   assert.equal(await silent.stop(), 0);
   assert.ok(!(await silent.calls()).some(({ call }) => call === 'release'));
   const terminal = await serve(t, 'slow-setup', { extra: { FAKE_LIMIT: '200', FAKE_TTY: '1' } });
@@ -253,7 +259,7 @@ test('status and collect attach no name', async (t) => {
   assert.deepEqual(await box.calls(), []);
 });
 
-test('the published DevFn package asks nothing and changes nothing without a terminal', async (t) => {
+test('the published Devroll package asks nothing and changes nothing without a terminal', async (t) => {
   const run = await serve(t, undefined);
   const [first, reason] = run.output.stdout.split('\n');
   assert.equal(first, `Subset usage listening on http://${NAME}:${run.port}`);
@@ -316,7 +322,7 @@ test('a second serve opens the plain name, and compares --port with the port beh
   assert.equal((await run.calls()).filter(({ call }) => call === 'attach').length, 1, 'only the running server has the name');
 });
 
-test('while DevFn is still asked, a second serve already gets a link to 127.0.0.1', async (t) => {
+test('while Devroll is still asked, a second serve already gets a link to 127.0.0.1', async (t) => {
   const run = await serve(t, 'pending', { until: 'attaching' });
   const again = spawnSync(process.execPath, [...run.args, 'serve', '--no-open'], { cwd: hostDirectory, env: run.env, encoding: 'utf8', timeout: 15000 });
   assert.equal(again.status, 0, again.stderr);
@@ -335,7 +341,7 @@ test('stopping releases the name, the locks and the socket, and the next serve s
   assert.match(String((await once(next.stdout, 'data'))[0]), new RegExp(`^Subset usage listening on https://${NAME}\n`));
 });
 
-test('an allowed browser stays signed in after a new start only on the https name of a DevFn that keeps its settings to its owner', async (t) => {
+test('an allowed browser stays signed in after a new start only on the https name of a Devroll that keeps its settings to its owner', async (t) => {
   const at = { host: NAME, origin: `https://${NAME}` };
   const file = 'usage-browsers.json';
   const run = await serve(t, 'plain', { extra: { FAKE_ACCESS: 'owner' } });
