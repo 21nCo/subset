@@ -91,7 +91,9 @@ test('references are told apart from variables, are new each time and say their 
 
 test('a pasted key loses the spaces and line ends around it and nothing else', () => {
   assert.equal(cleanKey(' \r\n test-key-one \n'), 'test-key-one');
-  assert.equal(cleanKey('k'.repeat(2048)).length, 2048);
+  assert.equal(cleanKey('k'.repeat(2048), 'darwin').length, 2048);
+  assert.equal(cleanKey('k'.repeat(1280), 'win32').length, 1280);
+  assert.throws(() => cleanKey('k'.repeat(1281), 'win32'), { message: /^Windows keeps keys of at most 1,280 characters/ });
   for (const value of ['', ' ', 'test key', 'test\nkey', 'test\tkey', 'test-kéy', 'k'.repeat(2049), undefined, null, 7, ['test-key-one']]) {
     assert.throws(() => cleanKey(value), { message: 'Paste the key without spaces or line breaks.' });
   }
