@@ -44,12 +44,15 @@ function afterRead(result, previous, interval, options, now) {
   return { account: { ...account, errors, nextReadAt }, wait, failed: failures.length > 0 };
 }
 
-/** One cache, including in-flight reads. forget also fences off a late answer after a reset. */
-export function createThrottle({ now = Date.now } = {}) {
+/**
+ * One cache, including in-flight reads. forget also fences off a late answer after a reset.
+ * `clock` measures ages and waits; unlike `now`, it goes on evenly when somebody sets the computer's clock.
+ */
+export function createThrottle({ now = Date.now, clock = now } = {}) {
   const cache = new Map();
   const inFlight = new Map();
   async function throttled(key, interval, read, options = {}) {
-    const at = now();
+    const at = clock();
     const entry = cache.get(key);
     if (entry?.until > at) return entry.account;
     if (inFlight.has(key)) return inFlight.get(key);
@@ -57,8 +60,8 @@ export function createThrottle({ now = Date.now } = {}) {
     for (const [slot, until] of pauses) if (until <= at) pauses.delete(slot);
     let missedDeadline = false;
     const store = (result) => {
-      const time = now();
-      const { account, failed, wait } = afterRead(result, entry?.account, interval, options, time);
+      const time = clock();
+      const { account, failed, wait } = afterRead(result, entry?.account, interval, options, now());
       // A suppressed second call reports the same error without extending the original pause.
       for (const slot of result.rejectedSlots ?? []) if (!pauses.has(slot)) pauses.set(slot, time + 10 * minute);
       const normal = (missedDeadline ? time : at) + interval;
@@ -171,8 +174,8 @@ function withoutEcho(profile, account, key) {
  * Shared by status calls for the life of this host. Each key reader serializes its declared calls.
  * `keysFor(profile)` gives `{ env, missing: [{ slot, reason }] }` for an account with keys in the system's key store.
  */
-export function createReader({ now = Date.now, env = process.env, fetch, lookup = adapterFor, deadlineMs = 90_000, keysFor } = {}) {
-  const throttled = createThrottle({ now });
+export function createReader({ now = Date.now, clock = now, env = process.env, fetch, lookup = adapterFor, deadlineMs = 90_000, keysFor } = {}) {
+  const throttled = createThrottle({ now, clock });
   const schedule = createReadPool();
   const current = new Map();
   function forget(id) {
@@ -220,7 +223,7 @@ export function createReader({ now = Date.now, env = process.env, fetch, lookup 
       }
       const localCredentials = context.localCredentials && (!context.canReadLocal || await context.canReadLocal());
       const ctx = { ...context, localCredentials, now, throttled: cached, forgetLive: () => forget(id) };
-      const own = adapter.cacheKey(profile, ctx);
+      const own = await adapter.cacheKey(profile, ctx);
       if (own === null) {
         const pending = withConsent(requireLocal, () => adapter.read(profile, ctx)).catch(() => unavailable(profile, 'bad_answer'));
         hold(pending);
@@ -228,7 +231,7 @@ export function createReader({ now = Date.now, env = process.env, fetch, lookup 
       }
       const variable = profile.credentialEnv;
       const set = credentialEnvAllowed(provider, variable) && Object.hasOwn(env, variable) && !!env[variable];
-      return cached([own, variable, set], minIntervalMs, async (previous) => {
+      return cached([own, variable, set], await adapter.reusable?.(profile, ctx) === false ? 0 : minIntervalMs, async (previous) => {
         if (!stored.length) return adapter.read(profile, ctx);
         // An account that names a key reads only that key's account, also where a key is optional.
         const { env: keyed, missing } = await keysFor(profile);

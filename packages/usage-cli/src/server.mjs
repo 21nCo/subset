@@ -147,7 +147,7 @@ async function keysFor(profile) {
   if (refused) refusedKeys.set(reference, refused.reason);
   return answer;
 }
-const reader = createReader({ keysFor });
+const reader = createReader({ keysFor, clock: () => performance.now() });
 const checks = new Map();
 const checkSalt = randomBytes(32);
 
