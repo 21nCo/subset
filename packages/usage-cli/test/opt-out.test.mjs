@@ -64,7 +64,7 @@ const accounts = { apikey: { type: 'apiKey' }, none: null };
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const { id, method } = JSON.parse(line);
   if (id === undefined) return;
-  fs.appendFileSync(CALLS, 'codex ' + name + ' ' + method + '\\n');
+  fs.appendFileSync(CALLS, 'codex ' + (name.startsWith('chatgpt_') ? 'new-login' : name) + ' ' + method + '\\n');
   while (paused(method)) await new Promise((resolve) => setTimeout(resolve, 20));
   const result = method === 'account/read'
     ? { account: name in accounts ? accounts[name] : { type: 'chatgpt', email: name + '@example.test', planType: 'plus' }, ...(name === 'shared' ? { workspaceRouting: { chatgptAccountId: 'ws_shared' } } : {}) }
