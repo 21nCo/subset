@@ -129,7 +129,7 @@ test('every timer change and get result carries the time the host ran it', async
     const { observedAt, ...withoutTime } = passed[0].result;
     assert.equal(validator(schemas.outputs[operation])(withoutTime), false, `${operation} result without observedAt`);
   }
-  assert.deepEqual(timerOperations.filter((name) => OPERATION_WRITE_CLASS[name] !== 'read'), ['create', 'start', 'pause', 'resume', 'lap', 'skip', 'reset', 'remove']);
+  assert.deepEqual(timerOperations.filter((name) => OPERATION_WRITE_CLASS[name] !== 'read'), ['create', 'start', 'pause', 'resume', 'lap', 'skip', 'back', 'reset', 'remove']);
 });
 
 test('the JSON Schemas and the board refuse the same snapshots that break the stored timer rules', async () => {

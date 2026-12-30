@@ -98,7 +98,8 @@ export interface Lap {
 
 /**
  * The stored state. `startedAt` is when the current running stretch began (null unless running),
- * `accumulatedMs` the running time before it, and `skippedMs` the time jumped over by `skip`. The
+ * `accumulatedMs` the running time before it, and `skippedMs` the time jumped over by `skip`. `back` lowers
+ * them to the step it returns to, so both stay zero or more. The
  * timer's position is `accumulatedMs + skippedMs + (now - startedAt)`.
  */
 export interface TimerRuntime {

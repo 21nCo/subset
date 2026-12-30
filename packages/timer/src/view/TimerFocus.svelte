@@ -3,8 +3,8 @@
   - meter: a large readout beside the whole step list;
   - display: the current phase's colour fills the view, with very large digits and what comes next;
   - ring: a large ring with the step and time inside, beside an "Up next" list.
-  Escape or the collapse button returns to the board. Space starts, pauses or resumes, L takes a lap and S skips,
-  wherever focus is inside the view. A previous-step control appears once the timer supports it (SET-222).
+  Escape or the collapse button returns to the board. Space starts, pauses or resumes, L takes a lap, S skips
+  and B goes back a step, wherever focus is inside the view.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
@@ -12,6 +12,7 @@
   import FlagIcon from 'phosphor-svelte/lib/FlagIcon';
   import PauseIcon from 'phosphor-svelte/lib/PauseIcon';
   import PlayIcon from 'phosphor-svelte/lib/PlayIcon';
+  import SkipBackIcon from 'phosphor-svelte/lib/SkipBackIcon';
   import SkipForwardIcon from 'phosphor-svelte/lib/SkipForwardIcon';
   import ArrowCounterClockwiseIcon from 'phosphor-svelte/lib/ArrowCounterClockwiseIcon';
   import CaretLeftIcon from 'phosphor-svelte/lib/CaretLeftIcon';
@@ -108,7 +109,7 @@
 
   /**
    * The expanded view's keys, on the window so they work wherever focus is (after a click anywhere, for example):
-   * Escape, Space, L, S, and Left/Right along the controls. A field, an open dialog (Help, Appearance, New timer) and Space on a
+   * Escape, Space, L, S, B, and Left/Right along the controls. A field, an open dialog (Help, Appearance, New timer) and Space on a
    * focused button keep the key, and a key another handler already took (a menu's Escape) is left alone.
    */
   function onkeydown(event: KeyboardEvent) {
@@ -149,6 +150,9 @@
   <div class="controls" role="group" aria-label="{definition.name} controls">
     {#if table.lap !== 'hidden'}
       <IconButton icon={FlagIcon} size="lg" label="Lap" hint="Lap (L)" disabled={table.lap === 'disabled' || busy} onclick={() => act('lap')} />
+    {/if}
+    {#if table.back !== 'hidden'}
+      <IconButton icon={SkipBackIcon} weight="fill" size="lg" label="Back" hint="Back (B)" disabled={table.back === 'disabled' || busy} onclick={() => act('back')} />
     {/if}
     <IconButton
       icon={primary === 'pause' ? PauseIcon : PlayIcon}

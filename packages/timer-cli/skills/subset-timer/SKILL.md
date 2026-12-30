@@ -12,7 +12,7 @@ Use it when the user asks you to:
 - time something ("set a 25 minute timer", "remind me in 90 seconds");
 - count down to a time today ("until 17:30");
 - run a workout or focus interval (Tabata, EMOM, HIIT, Pomodoro, AMRAP, custom work and rest rounds, or a workout of named exercises);
-- check, pause, resume, lap, skip, reset or remove a timer.
+- check, pause, resume, lap, skip, go back a step in, reset or remove a timer.
 
 ## Rules
 
@@ -87,6 +87,7 @@ npx -y subset.dev timer pause t_ab12cd34 --json
 npx -y subset.dev timer resume t_ab12cd34 --json
 npx -y subset.dev timer lap t_ab12cd34 --json  # stopwatches and AMRAP countdowns
 npx -y subset.dev timer skip t_ab12cd34 --json # jump to the next interval step
+npx -y subset.dev timer back t_ab12cd34 --json # back to the start of the step, or to the step before in its first 2 seconds
 npx -y subset.dev timer reset t_ab12cd34 --json  # only when the user asks; then npx -y subset.dev timer start t_ab12cd34 runs it again
 npx -y subset.dev timer rm t_ab12cd34 --json     # only when the user asks
 ```

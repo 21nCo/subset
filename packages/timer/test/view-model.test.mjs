@@ -60,7 +60,7 @@ const KINDS = {
 };
 const STATES = { idle: [], running: [['start', 0]], paused: [['start', 0], ['pause', 5_000]], finished: [['start', 0]] };
 const FINISHED_AT = { countdown: 60_000, 'countdown with laps': 60_000, interval: 250_000 };
-const row = (start, pause, resume, lap, skip, reset, remove) => ({ start, pause, resume, lap, skip, reset, remove });
+const row = (start, pause, resume, lap, skip, reset, remove) => ({ start, pause, resume, lap, skip, back: skip, reset, remove });
 const E = 'enabled';
 const D = 'disabled';
 const H = 'hidden';
@@ -123,7 +123,7 @@ test('an until countdown can start only while its time is 1 s to 24 h away', () 
   assert.equal(controlStates(timer.definition, 'idle', ALL, T0 + 120_000).start, D);
 });
 
-test('Space runs the enabled primary control, L laps and S skips, and nothing else', () => {
+test('Space runs the enabled primary control, L laps, S skips and B goes back, and nothing else', () => {
   const running = row(D, E, D, E, H, E, E);
   const key = (value) => ({ key: value });
   assert.equal(primaryControl(running), 'pause');
@@ -134,6 +134,8 @@ test('Space runs the enabled primary control, L laps and S skips, and nothing el
   assert.equal(keyControl(key('r'), running), null);
   assert.equal(keyControl(key(' '), row(D, D, D, H, H, E, E)), null);
   assert.equal(keyControl(key('S'), row(D, D, E, H, E, E, E)), 'skip');
+  assert.equal(keyControl(key('b'), row(D, E, D, H, E, E, E)), 'back');
+  assert.equal(keyControl(key('b'), running), null, 'back is hidden');
   assert.equal(keyControl(key(' '), row(E, D, D, H, D, D, E)), 'start');
 });
 
@@ -339,6 +341,7 @@ const SCENARIOS = {
   resume: () => timerAfter(STOPWATCH, [['start', 0], ['pause', 5_000]]),
   lap: () => timerAfter(STOPWATCH, [['start', 0]]),
   skip: () => timerAfter({ preset: 'tabata' }, [['start', 0]]),
+  back: () => timerAfter({ preset: 'tabata' }, [['start', 0], ['skip', 1_000]]),
   reset: () => timerAfter(STOPWATCH, [['start', 0]]),
   remove: () => timerAfter(STOPWATCH)
 };
@@ -453,7 +456,7 @@ test('a change stays shown until a board observed after it committed, from the h
 // Changes to two timers, `a` and `b`, covering every timer operation.
 const STEPS = [
   ['create', () => ({ preset: 'tabata' })], ['create', () => STOPWATCH], ['start', ([a]) => ({ id: a })], ['start', ([, b]) => ({ id: b })],
-  ['lap', ([, b]) => ({ id: b })], ['skip', ([a]) => ({ id: a })], ['pause', ([a]) => ({ id: a })], ['pause', ([, b]) => ({ id: b })],
+  ['lap', ([, b]) => ({ id: b })], ['skip', ([a]) => ({ id: a })], ['back', ([a]) => ({ id: a })], ['pause', ([a]) => ({ id: a })], ['pause', ([, b]) => ({ id: b })],
   ['resume', ([a]) => ({ id: a })], ['reset', ([, b]) => ({ id: b })], ['remove', ([, b]) => ({ id: b })]
 ];
 

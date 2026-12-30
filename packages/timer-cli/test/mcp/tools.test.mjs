@@ -15,7 +15,7 @@ const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.me
 
 const READS = ['timer_get', 'timer_list', 'timer_presets'];
 const DESTRUCTIVE = ['timer_preset_remove', 'timer_remove', 'timer_reset'];
-const TOOLS = [...READS, 'timer_lap', 'timer_pause', 'timer_preset_save', 'timer_resume', 'timer_skip', 'timer_start', ...DESTRUCTIVE].sort();
+const TOOLS = [...READS, 'timer_back', 'timer_lap', 'timer_pause', 'timer_preset_save', 'timer_resume', 'timer_skip', 'timer_start', ...DESTRUCTIVE].sort();
 
 /** An MCP client connected in memory to the Timer server, over an in-process daemon on a fake clock. */
 async function mcpSession(t, { client: wrap = (client) => client, ...options } = {}) {
@@ -207,6 +207,13 @@ test('each write tool changes the daemon state and returns the board with the af
   assertWrite(await call('timer_skip', { id: 't_adygqpxx' }), 't_adygqpxx');
   assert.ok((await timer('t_adygqpxx')).runtime.skippedMs > before);
 
+  // Right after the skip, back returns to the step before it; the tool's reply names the timer.
+  const skippedTo = (await timer('t_adygqpxx')).projection.step.index;
+  const wentBack = await call('timer_back', { id: 't_adygqpxx' });
+  assertWrite(wentBack, 't_adygqpxx');
+  assert.match(wentBack.content[0].text, /^Went back in Tabata \(t_adygqpxx\)\. Ends at /);
+  assert.equal((await timer('t_adygqpxx')).projection.step.index, skippedTo - 1);
+
   assertWrite(await call('timer_lap', { id: 't_rcrt44q9' }), 't_rcrt44q9');
   assert.equal((await timer('t_rcrt44q9')).runtime.laps.length, 3);
 
@@ -311,6 +318,7 @@ test('invalid inputs return isError with the SET-74 or daemon code and change no
   assertError(await call('timer_resume', { id: 't_adygqpxx' }), 'invalid_state');
   assertError(await call('timer_lap', { id: 't_adygqpxx' }), 'invalid_state');
   assertError(await call('timer_skip', { id: 't_rcrt44q9' }), 'invalid_state');
+  assertError(await call('timer_back', { id: 't_rcrt44q9' }), 'invalid_state');
   assertError(await call('timer_start', { until: new Date(Date.UTC(2026, 9, 21, 9)).toISOString() }), 'invalid_input');
   assertError(await call('timer_preset_remove', { name: 'tabata' }), 'invalid_state');
   assertError(await call('timer_preset_remove', { id: 'p_00000000' }), 'not_found');

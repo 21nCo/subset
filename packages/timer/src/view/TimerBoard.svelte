@@ -407,6 +407,7 @@
           <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move between timers (Home and End: first and last)</dd>
           <dt><kbd>Space</kbd></dt><dd>Start, pause or resume the focused timer</dd>
           <dt><kbd>S</kbd></dt><dd>Skip to the next step</dd>
+          <dt><kbd>B</kbd></dt><dd>Go back to the start of the step, or to the step before in its first 2 seconds</dd>
           <dt><kbd>L</kbd></dt><dd>Take a lap (stopwatches and lap countdowns)</dd>
           <dt><kbd>Enter</kbd> <kbd>F</kbd></dt><dd>Expand the timer to fill the board (or click the card)</dd>
           <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>Enter</kbd></dt><dd>In the expanded view: move between its controls, and run the one in focus</dd>

@@ -39,6 +39,7 @@ Timers
   resume <ref>            Resume a paused timer
   lap <ref>               Record a lap on a stopwatch or a countdown with laps (amrap)
   skip <ref>              Jump to the next interval step
+  back <ref>              Return to the start of the interval step, or to the step before in its first 2 seconds
   reset <ref>             Return a timer to idle, clearing its progress
   rm <ref>                Remove a timer
 

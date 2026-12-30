@@ -1,6 +1,6 @@
 <!--
   One timer on the board, in the board's timer style (meter, display or ring). Focusable: Space starts, pauses
-  or resumes it, L takes a lap, S skips and F expands it; focus stays on the card after each action. Reset and
+  or resumes it, L takes a lap, S skips, B goes back a step and F expands it; focus stays on the card after each action. Reset and
   remove sit in the ⋯ menu and run on a second press within 3 s.
 -->
 <script lang="ts">
@@ -60,9 +60,9 @@
   const RADIUS = 45;
   const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-  const shortcuts = $derived([primary && 'Space', table.lap === 'enabled' && 'L', table.skip === 'enabled' && 'S', 'Enter', 'F'].filter(Boolean).join(' '));
+  const shortcuts = $derived([primary && 'Space', table.lap === 'enabled' && 'L', table.skip === 'enabled' && 'S', table.back === 'enabled' && 'B', 'Enter', 'F'].filter(Boolean).join(' '));
   const shortcutHelp = $derived(
-    [primary && `Space to ${primary}`, table.lap === 'enabled' && 'L for a lap', table.skip === 'enabled' && 'S to skip', 'Enter or F to expand'].filter(Boolean).join(', ')
+    [primary && `Space to ${primary}`, table.lap === 'enabled' && 'L for a lap', table.skip === 'enabled' && 'S to skip', table.back === 'enabled' && 'B to go back a step', 'Enter or F to expand'].filter(Boolean).join(', ')
   );
 
   /**
@@ -206,7 +206,7 @@
   {/if}
 {/snippet}
 
-<!-- The card takes focus and its own shortcuts (Space, L, S, F), as the board's keyboard contract requires. -->
+<!-- The card takes focus and its own shortcuts (Space, L, S, B, F), as the board's keyboard contract requires. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
 <article
   bind:this={card}

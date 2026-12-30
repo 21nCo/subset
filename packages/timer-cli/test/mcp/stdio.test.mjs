@@ -60,7 +60,7 @@ test('subset-timer mcp speaks MCP on stdio, exits 0 when stdin closes, and leave
   mcp.send({ method: 'notifications/initialized' });
 
   const listed = await mcp.request('tools/list', {});
-  assert.equal(listed.result.tools.length, 12);
+  assert.equal(listed.result.tools.length, 13);
   // The installed package serves its built MCP App view (SET-80).
   const board = await mcp.request('resources/read', { uri: 'ui://subset-timer/board@1' });
   assert.equal(board.result.contents[0].mimeType, 'text/html;profile=mcp-app');

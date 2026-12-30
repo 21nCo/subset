@@ -38,6 +38,7 @@ export const OPERATION_WRITE_CLASS = {
   resume: 'write',
   lap: 'write',
   skip: 'write',
+  back: 'write',
   reset: 'destructive',
   remove: 'destructive',
   list: 'read',
@@ -248,6 +249,29 @@ function skip(store: TimerStore, input: unknown, now: number): OperationOutcome<
   });
 }
 
+/** More than this long into a step, `back` returns to its start; earlier it goes to the step before, like a music player. */
+export const BACK_RESTART_MS = 2_000;
+
+/**
+ * Returns to the start of the current interval step, or of the step before it within the current step's first
+ * `BACK_RESTART_MS`. The first step only restarts. A paused timer stays paused. A running one begins a new
+ * stretch at `now`, so the step's alerts are due again at their new times.
+ */
+function back(store: TimerStore, input: unknown, now: number): OperationOutcome<TimerResult> {
+  return update(store, input, now, (timer) => {
+    const { definition, runtime } = timer;
+    if (definition.kind !== 'interval') return failure('invalid_state', `Timer ${definition.id} is a ${definition.kind}; only interval timers go back.`);
+    if (runtime.status !== 'running' && runtime.status !== 'paused') return notStatus(timer, 'only a running or paused timer can go back');
+    const { elapsedMs } = project(timer, now);
+    const step = intervalStep(definition, intervalStepIndexAt(definition, elapsedMs));
+    const target = elapsedMs - step.startMs > BACK_RESTART_MS || step.index === 0 ? step.startMs : intervalStep(definition, step.index - 1).startMs;
+    const skippedMs = Math.min(runtime.skippedMs, target);
+    return { ok: true, timer: { ...timer, runtime: {
+      ...runtime, skippedMs, accumulatedMs: target - skippedMs, startedAt: runtime.status === 'running' ? now : null
+    } } };
+  });
+}
+
 function reset(store: TimerStore, input: unknown, now: number): OperationOutcome<TimerResult> {
   return update(store, input, now, (timer) => ({ ok: true, timer: { ...timer, runtime: idleRuntime() } }));
 }
@@ -319,6 +343,7 @@ export const operations = {
   resume: atValidNow(resume),
   lap: atValidNow(lap),
   skip: atValidNow(skip),
+  back: atValidNow(back),
   reset: atValidNow(reset),
   remove: atValidNow(remove),
   list: atValidNow(list),

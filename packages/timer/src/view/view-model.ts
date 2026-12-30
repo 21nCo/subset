@@ -106,7 +106,7 @@ export function readBoardResult(value: unknown): { ok: true; result: TimerBoardR
   return { ok: true, result };
 }
 
-export const CONTROLS = ['start', 'pause', 'resume', 'lap', 'skip', 'reset', 'remove'] as const;
+export const CONTROLS = ['start', 'pause', 'resume', 'lap', 'skip', 'back', 'reset', 'remove'] as const;
 export type ControlName = (typeof CONTROLS)[number];
 /** `hidden` when the kind or the host's capabilities rule a control out; `disabled` when only the state does. */
 export type ControlState = 'enabled' | 'disabled' | 'hidden';
@@ -129,6 +129,7 @@ export function controlStates(definition: TimerDefinition, status: TimerStatus, 
     resume: when(status === 'paused'),
     lap: lapCapable ? when(status === 'running') : 'hidden',
     skip: definition.kind === 'interval' ? when(underWay) : 'hidden',
+    back: definition.kind === 'interval' ? when(underWay) : 'hidden',
     reset: capabilities.destructive ? when(status !== 'idle') : 'hidden',
     remove: capabilities.destructive ? 'enabled' : 'hidden'
   };
@@ -139,10 +140,10 @@ export function primaryControl(table: ControlTable): 'start' | 'pause' | 'resume
   return (['pause', 'resume', 'start'] as const).find((control) => table[control] === 'enabled') ?? null;
 }
 
-const SHORTCUTS = new Map<string, ControlName>([['l', 'lap'], ['s', 'skip']]);
+const SHORTCUTS = new Map<string, ControlName>([['l', 'lap'], ['s', 'skip'], ['b', 'back']]);
 
 /**
- * A control keyed on a card: Space for the primary control, L for lap and S for skip. A key held
+ * A control keyed on a card: Space for the primary control, L for lap, S for skip and B for back. A key held
  * down repeats its keydown; only the first press acts, so holding L takes one lap.
  */
 export function keyControl({ key, repeat = false }: { key: string; repeat?: boolean }, table: ControlTable): ControlName | null {
@@ -199,7 +200,7 @@ export interface ActionFailure {
 }
 
 const OPERATION_LABELS: Record<OperationName, string> = {
-  create: 'Create', start: 'Start', pause: 'Pause', resume: 'Resume', lap: 'Lap', skip: 'Skip', reset: 'Reset', remove: 'Remove',
+  create: 'Create', start: 'Start', pause: 'Pause', resume: 'Resume', lap: 'Lap', skip: 'Skip', back: 'Back', reset: 'Reset', remove: 'Remove',
   list: 'List', get: 'Get', 'presets.list': 'Loading presets', 'presets.save': 'Saving the preset', 'presets.remove': 'Removing the preset'
 };
 
@@ -235,7 +236,7 @@ export function readOutcome(operation: OperationName, timerId: string | null, ou
 }
 
 /** The operations that change timers. */
-export const MUTATIONS: ReadonlySet<OperationName> = new Set(['create', 'start', 'pause', 'resume', 'lap', 'skip', 'reset', 'remove']);
+export const MUTATIONS: ReadonlySet<OperationName> = new Set(['create', 'start', 'pause', 'resume', 'lap', 'skip', 'back', 'reset', 'remove']);
 
 /**
  * Whether the board reads the host's board after `operation` gave back `outcome`: after every change

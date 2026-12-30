@@ -297,7 +297,8 @@ export function timerTools({ client, now = Date.now, log = () => {} }) {
       ['timer_pause', 'pause', 'Pause a timer', 'Pause a running timer; it keeps its place.', 'Paused'],
       ['timer_resume', 'resume', 'Resume a timer', 'Resume a paused timer from where it stopped.', 'Resumed'],
       ['timer_lap', 'lap', 'Record a lap', 'Record a lap on a running stopwatch or a countdown with laps (amrap).', 'Recorded a lap on'],
-      ['timer_skip', 'skip', 'Skip a step', 'Jump a running or paused interval timer to the start of its next step.', 'Skipped a step of']
+      ['timer_skip', 'skip', 'Skip a step', 'Jump a running or paused interval timer to the start of its next step.', 'Skipped a step of'],
+      ['timer_back', 'back', 'Go back a step', 'Return a running or paused interval timer to the start of its current step, or to the step before when the current one began at most 2 seconds ago.', 'Went back in']
     ].map(([name, operation, title, what, verb]) => ({
       name,
       title,

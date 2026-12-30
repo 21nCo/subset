@@ -313,6 +313,7 @@ test('each board action calls the matching tool with its arguments, and its repl
   assert.equal((await timer('t_adygqpxx')).runtime.status, 'paused');
   await act('resume', { id: 't_adygqpxx' }, { name: 'timer_resume', arguments: { id: 't_adygqpxx' } });
   await act('skip', { id: 't_adygqpxx' }, { name: 'timer_skip', arguments: { id: 't_adygqpxx' } });
+  await act('back', { id: 't_adygqpxx' }, { name: 'timer_back', arguments: { id: 't_adygqpxx' } });
   await act('lap', { id: 't_rcrt44q9' }, { name: 'timer_lap', arguments: { id: 't_rcrt44q9' } });
   await act('reset', { id: 't_dk1facen' }, { name: 'timer_reset', arguments: { id: 't_dk1facen' } });
   assert.equal((await timer('t_dk1facen')).runtime.status, 'idle');

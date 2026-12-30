@@ -94,7 +94,7 @@ const READS: ReadonlySet<OperationName> = new Set<OperationName>(['list', 'prese
 
 /** The tool for each operation the board runs on one timer by id. */
 const ID_TOOLS: Partial<Record<OperationName, string>> = {
-  get: 'timer_get', pause: 'timer_pause', resume: 'timer_resume', lap: 'timer_lap', skip: 'timer_skip', reset: 'timer_reset', remove: 'timer_remove'
+  get: 'timer_get', pause: 'timer_pause', resume: 'timer_resume', lap: 'timer_lap', skip: 'timer_skip', back: 'timer_back', reset: 'timer_reset', remove: 'timer_remove'
 };
 
 class InputError extends Error {
