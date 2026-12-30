@@ -29,9 +29,10 @@ export const RETRY_MIN_MS = 1_000;
 export const RETRY_MAX_MS = 15_000;
 /** The daemon sends a heartbeat every 15 s; a stream silent for three of them is reopened. */
 export const STALE_MS = 45_000;
+const FIRST_STATE_MS = 5_000;
 
 /** `no-session`: the server is there but does not know this page, which must be opened again from its URL. */
-export type Connection = 'connecting' | 'live' | 'unavailable' | 'no-session';
+export type Connection = 'connecting' | 'live' | 'unavailable' | 'no-session' | 'stalled';
 
 function errorMessage(body: unknown): string | null {
   const error = body && typeof body === 'object' ? (body as { error?: { message?: unknown } }).error : undefined;
@@ -76,30 +77,39 @@ function parseFrame(block: string): { event: string; data: unknown } | null {
  * Follows the daemon's state: calls `onState` with each `state` event's `structuredContent` and
  * `onConnection` as the stream opens and fails. A failed, refused, ended or silent stream is reopened after
  * a wait that grows from 1 s to 15 s and starts again at 1 s once a state arrives, so a page without a
- * session recovers when another tab of this browser gets one. Returns a stop function.
+ * session recovers when another tab of this browser gets one. A stream without its first state gets one retry.
+ * Returns a stop function.
  */
 export function followState({ onState, onConnection }: { onState(result: TimerBoardResult): void; onConnection(connection: Connection): void }): () => void {
   let stopped = false;
   let controller: AbortController | null = null;
   let retryHandle: ReturnType<typeof setTimeout> | undefined;
   let delay = RETRY_MIN_MS;
+  let retriedStart = false;
 
   async function open() {
     const current = new AbortController();
     controller = current;
     let failure: Connection = 'unavailable';
     let staleHandle: ReturnType<typeof setTimeout> | undefined;
+    let firstStateHandle: ReturnType<typeof setTimeout> | undefined;
+    let waitingForState = false;
+    const firstStateDeadline = () => setTimeout(() => current.abort(), FIRST_STATE_MS);
     const touch = () => {
       clearTimeout(staleHandle);
       staleHandle = setTimeout(() => current.abort(), STALE_MS);
     };
     try {
       touch();
+      if (retriedStart) firstStateHandle = firstStateDeadline();
       await browser.startSession();
-      if (stopped || current.signal.aborted) return;
+      if (stopped) return;
+      if (current.signal.aborted) throw current.signal.reason;
       const response = await fetch('/api/events', { headers: apiHeaders(), cache: 'no-store', signal: current.signal });
       if (response.status === 401) failure = 'no-session';
       if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+      waitingForState = true;
+      firstStateHandle ??= firstStateDeadline();
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = '';
       for (;;) {
@@ -112,6 +122,9 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
           const frame = parseFrame(buffer.slice(0, end));
           buffer = buffer.slice(end + 2);
           if (frame?.event !== 'state') continue;
+          clearTimeout(firstStateHandle);
+          waitingForState = false;
+          retriedStart = false;
           delay = RETRY_MIN_MS;
           onConnection('live');
           onState((frame.data as { structuredContent: TimerBoardResult }).structuredContent);
@@ -121,8 +134,19 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
       // A refused, failed or aborted stream is retried below.
     } finally {
       clearTimeout(staleHandle);
+      clearTimeout(firstStateHandle);
     }
     if (stopped) return;
+    if (failure === 'no-session') retriedStart = false;
+    if (retriedStart) {
+      onConnection('stalled');
+      return;
+    }
+    if (waitingForState) {
+      retriedStart = true;
+      retryHandle = setTimeout(open, RETRY_MIN_MS);
+      return;
+    }
     onConnection(failure);
     retryHandle = setTimeout(open, delay);
     delay = Math.min(delay * 2, RETRY_MAX_MS);

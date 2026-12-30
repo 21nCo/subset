@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import TimerIcon from 'phosphor-svelte/lib/TimerIcon';
   import { Access } from '@subset.dev/local-access/browser-access';
+  import Button from '@subset.dev/ui/components/Button.svelte';
   import BrowserGate from '@subset.dev/ui/components/BrowserGate.svelte';
   import AllowedBrowsers from '@subset.dev/ui/components/AllowedBrowsers.svelte';
   import Icon from '@subset.dev/ui/components/Icon.svelte';
@@ -43,6 +44,7 @@
   });
   function follow() {
     stopFollowing?.();
+    connection = 'connecting';
     stopFollowing = followState({
       onState: (next) => (result = next),
       onConnection: (next) => {
@@ -67,9 +69,12 @@
     </BrowserGate>
   {:else}
   <main>
-    <p class="status" class:unavailable={connection === 'unavailable'} role="status">
-      {#if connection === 'unavailable'}Daemon unavailable — retrying…{:else if connection === 'connecting'}Connecting to the Timer daemon…{/if}
+    <p class="status" class:unavailable={connection === 'unavailable' || connection === 'stalled'} role="status">
+      {#if connection === 'unavailable'}Daemon unavailable — retrying…{:else if connection === 'connecting'}Connecting to the Timer daemon…{:else if connection === 'stalled'}Timer didn’t receive a state update.{/if}
     </p>
+    {#if connection === 'stalled'}
+      <div class="startup-retry"><Button size="sm" onclick={follow}>Try again</Button></div>
+    {/if}
     {#if result && connection !== 'no-session'}
       <TimerBoard {result} {actions} capabilities={{ create: true, destructive: true }} density="full" {appearance} onappearancechange={keepAppearance} pageKeys>
         {#snippet settings()}
@@ -115,6 +120,7 @@
     margin: 0 var(--ui-space-5);
     color: var(--ui-color-text-secondary);
   }
+  .startup-retry { margin: var(--ui-space-3) var(--ui-space-5) 0; }
   .unavailable {
     color: var(--ui-color-danger-text);
   }
