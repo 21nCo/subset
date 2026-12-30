@@ -6,7 +6,8 @@ import { catalog } from '../providers/catalog.js';
 export interface ConnectedProfile {
   id: string; label: string; provider: UsageProvider; managed: boolean; current: boolean;
   login?: string; entryId?: string; pinned?: true; hidden?: true;
-  credentials?: Record<string, string>; scope?: string; collectCommand?: string;
+  /** `credentials` names variables. `storedKeys` says of the other keys that this computer keeps them, never what they are. */
+  credentials?: Record<string, string>; storedKeys?: Record<string, StoredKey>; scope?: string; collectCommand?: string;
   claudeConfigDir?: string; defaultClaude?: boolean; claudeSettingsFile?: string; claudeLaunchCommand?: string;
   factoryHome?: string; apiKeyConfigured?: boolean; factoryLaunchCommand?: string;
   collector?: {
@@ -15,6 +16,16 @@ export interface ConnectedProfile {
     lastRun?: { at: string; result: 'saved' | 'no-quota' | 'wrong-directory' } | null; installedAt?: string | null;
   };
 }
+export interface StoredKey { since?: string; removed?: true; /** The variable it was copied from, while that is set. */ variable?: { name: string; same: boolean } }
+export interface KeyStore { ok: boolean; reason?: 'unavailable' | 'locked'; platform: 'mac' | 'windows' | 'linux' }
+export interface CheckResult { state: string; errors: UsageAccount['errors']; gives: string[] }
+export interface Access { browser: string; command?: string; platform: KeyStore['platform'] }
+export type BrowserState = 'waiting' | 'queued' | 'no' | 'late' | 'unavailable' | 'paused' | 'full' | 'yes';
+export interface BrowserRequest { id: string; number: string; secret: string; state: BrowserState }
+export interface BrowserAnswer { state: BrowserState; retryAt?: string }
+export interface AllowedBrowser { id: string; name: string; addedAt: string; lastUsedAt: string; current: boolean }
+export interface AllowedBrowsers { browsers: AllowedBrowser[]; /** Sign-ins go on after Usage stops. */ lasting: boolean; /** A newer DevFn would make them last. */ update: boolean }
+export interface LoginStart { supported: boolean; on: boolean; reason?: 'npx' | 'platform' | 'moved'; /** The question was never answered. */ offer: boolean }
 export interface Connection {
   id: string; authUrl?: string | null; state: 'starting' | 'pending' | 'validating' | 'connected' | 'cancelled' | 'error';
   error?: string | null;
@@ -24,7 +35,7 @@ export type StoredLogins = Record<string, Array<{ kind: string; entryId?: string
 export type Variables = Record<string, Record<string, string[]>>;
 export type Changes = { label?: string; hidden?: boolean; pinned?: boolean };
 export interface Addition {
-  provider: Exclude<UsageProvider, 'unknown'>; label?: string; credentials?: Record<string, string>; scope?: string;
+  provider: Exclude<UsageProvider, 'unknown'>; label?: string; credentials?: Record<string, string>; /** Pasted keys by slot. */ keys?: Record<string, string>; scope?: string;
   claudeConfigDir?: string; factoryHome?: string; login?: string; entryId?: string;
 }
 export interface CheckResult { state: UsageAccount['state']; errors: UsageAccount['errors']; gives: string[] }
@@ -41,6 +52,25 @@ export interface LocalActions {
   quickAdd(which: 'current' | 'claude-default'): Promise<{ id: string }>;
   patch(id: string, change: Changes): Promise<unknown>;
   remove(id: string): Promise<unknown>;
+  keyStore(): Promise<KeyStore>;
+  /** The teams a pasted token can read, or null when it may not list them. */
+  teams(body: Pick<Addition, 'provider' | 'keys' | 'credentials'>): Promise<Array<{ id: string; name: string }> | null>;
+  /** Asks the provider first. The old key stays until the new one is accepted and saved. */
+  setKeys(id: string, keys: Record<string, string> | 'variables', unchecked?: boolean): Promise<{ saved: boolean; check: CheckResult | null }>;
+  removeKeys(id: string): Promise<unknown>;
+  /** The next five work without a session. */
+  access(): Promise<Access>;
+  askBrowser(): Promise<BrowserRequest | BrowserAnswer>;
+  /** With 'yes' this page has its session. */
+  browserAnswer(request: BrowserRequest): Promise<BrowserAnswer>;
+  showAgain(request: BrowserRequest): Promise<BrowserAnswer>;
+  stopAsking(request: BrowserRequest): Promise<unknown>;
+  browsers(): Promise<AllowedBrowsers>;
+  dropBrowsers(which: string | 'others'): Promise<string[]>;
+  restoreBrowsers(ids: string[]): Promise<string[]>;
+  loginStart(): Promise<LoginStart>;
+  setLoginStart(on: boolean): Promise<LoginStart>;
+  endLoginOffer(): Promise<LoginStart>;
   collector(id: string, install: boolean): Promise<unknown>;
   reset(id: string, idempotencyKey: string): Promise<{ outcome: string }>;
   clearHistory(): Promise<unknown>;
@@ -57,7 +87,10 @@ export interface UsageClient {
   measureHistory?(): Promise<MeasureHistory>;
   local?: LocalActions;
 }
-export class DashboardError extends Error {}
+export class DashboardError extends Error {
+  /** `no_session`, `stopped` when nothing answers, or a code of the server such as `key_store_locked`. */
+  constructor(message: string, readonly code?: string) { super(message); }
+}
 /** The server names the command it was started with. Anything that is not such a name is left out. */
 const sessionMessage = (command: unknown) => `This page has no dashboard session. ${typeof command === 'string'
   && /^subset[ -][a-z0-9-]{1,40}$/.test(command) ? `Run "${command}"` : 'Start Usage'} again to reopen the dashboard.`;
@@ -67,11 +100,15 @@ const pathId = (id: string) => {
   return id;
 };
 
+/** A key as it is pasted, without the spaces and line ends around it. */
+export const validKey = (key: unknown) => typeof key === 'string' && /^[\x21-\x7e]{1,2048}$/.test(key.trim());
 export function validAddition(body: Addition) {
   if (!Object.hasOwn(catalog, body.provider)) return false;
   const { credentials, scopeField } = catalog[body.provider];
   const fields = body.credentials ?? {};
-  return credentials.every(({ required, slot }) => !required || Object.hasOwn(fields, slot))
+  const keys = body.keys ?? {};
+  return credentials.every(({ required, slot }) => !required || Object.hasOwn(fields, slot) || Object.hasOwn(keys, slot))
+    && Object.entries(keys).every(([slot, key]) => !Object.hasOwn(fields, slot) && credentials.some((field) => field.slot === slot) && validKey(key))
     && Object.entries(fields).every(([slot, name]) => credentialEnvAllowed(body.provider, name, slot))
     && (body.scope === undefined ? !scopeField?.required : !!scopeField && !/[/\\?#\p{Cc}]/u.test(body.scope)
       && new RegExp(scopeField.pattern).test(body.scope));
@@ -82,21 +119,29 @@ export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
   const key = () => {
     try { return localStorage.getItem(sessionKeyName) ?? unstored; } catch { return unstored; }
   };
-  async function api<T>(path: string, method = 'GET', body?: object): Promise<T> {
+  async function api<T>(path: string, method = 'GET', body?: object, more?: Record<string, string>, allow: number[] = []): Promise<T> {
     const response = await send('/api/' + path, {
       method, cache: 'no-store', redirect: 'error',
-      headers: { 'X-Subset-Request': '1', 'X-Subset-Session': key(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { 'X-Subset-Request': '1', 'X-Subset-Session': key(), ...(body ? { 'Content-Type': 'application/json' } : {}), ...more },
       body: body ? JSON.stringify(body) : undefined,
-    });
-    if (response.status === 401) throw new DashboardError(sessionMessage((await response.json().catch(() => null))?.command));
+    }).catch(() => { throw new DashboardError('Status service is unavailable.', 'stopped'); });
+    if (response.status === 401) throw new DashboardError(sessionMessage((await response.json().catch(() => null))?.command), 'no_session');
     const data = await response.json().catch(() => null);
     // The local service returns its own allowlisted messages. Never forward fetch exceptions.
-    if (!response.ok || !data) throw new DashboardError(typeof data?.error === 'string' ? data.error : 'Account service is unavailable.');
+    if (data && allow.includes(response.status)) return data;
+    if (!response.ok || !data) throw new DashboardError(typeof data?.error === 'string' ? data.error : 'Account service is unavailable.', typeof data?.code === 'string' ? data.code : undefined);
     return data;
   }
   const submit = <T>(path: string, body: Addition) => validAddition(body)
     ? api<T>(path, 'POST', body) : Promise.reject(new DashboardError('Check the variable name and ID.'));
   const profile = (id: string) => 'profiles/' + pathId(id);
+  const keep = (session: unknown) => {
+    if (typeof session !== 'string' || !session) return;
+    unstored = session;
+    try { localStorage.setItem(sessionKeyName, session); } catch { /* It then lasts as long as this page. */ }
+  };
+  const asked = (request: BrowserRequest, method: string, end = '') =>
+    api<BrowserAnswer & { session?: string }>('browser-request/' + pathId(request.id) + end, method, undefined, { 'X-Subset-Browser-Request': request.secret }, [409, 429]);
   return {
     async status() {
       const read = readUsageStatus(await api('status'));
@@ -120,10 +165,7 @@ export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
         history.replaceState(null, '', location.pathname + location.search);
         try {
           const opened = await api<{ session: string }>('session', 'POST', { nonce });
-          if (typeof opened.session === 'string' && opened.session) {
-            unstored = opened.session;
-            localStorage.setItem(sessionKeyName, unstored);
-          }
+          keep(opened.session);
         } catch { /* Already used links may still have a valid session. */ }
         return true;
       },
@@ -137,6 +179,25 @@ export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
       quickAdd: (which) => api('profiles/' + which, 'POST'),
       patch: (id, change) => api(profile(id), 'PATCH', change),
       remove: (id) => api(profile(id), 'DELETE', { confirmation: id }),
+      keyStore: () => api('key-store'),
+      teams: async (body) => (await api<{ teams: Array<{ id: string; name: string }> | null }>('teams', 'POST', body)).teams,
+      setKeys: (id, keys, unchecked) => api(profile(id) + '/keys', 'PUT', { ...(keys === 'variables' ? { fromVariables: true } : { keys }), ...(unchecked ? { unchecked } : {}) }),
+      removeKeys: (id) => api(profile(id) + '/keys', 'DELETE', { confirmation: id }),
+      access: () => api('access'),
+      askBrowser: () => api('browser-request', 'POST', {}, undefined, [409, 429]),
+      async browserAnswer(request) {
+        const { session, ...answer } = await asked(request, 'GET');
+        if (answer.state === 'yes') keep(session);
+        return answer;
+      },
+      showAgain: (request) => asked(request, 'POST', '/show'),
+      stopAsking: (request) => asked(request, 'DELETE'),
+      browsers: () => api('browsers'),
+      dropBrowsers: async (which) => (await (which === 'others' ? api<{ removed: string[] }>('browsers', 'DELETE', { confirmation: 'others' }) : api<{ removed: string[] }>('browsers/' + pathId(which), 'DELETE'))).removed,
+      restoreBrowsers: async (ids) => (await api<{ restored: string[] }>('browsers/restore', 'POST', { ids })).restored,
+      loginStart: () => api('login-start'),
+      setLoginStart: (on) => api('login-start', 'PUT', { on }),
+      endLoginOffer: () => api('login-start', 'PUT', { offerAnswered: true }),
       collector: (id, install) => api(profile(id) + '/collector', install ? 'POST' : 'DELETE'),
       reset: (id, idempotencyKey) => api(profile(id) + '/reset', 'POST', { idempotencyKey }),
       clearHistory: () => api('history', 'DELETE'),
