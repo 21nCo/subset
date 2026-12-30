@@ -316,7 +316,7 @@
           </svg>
           <div class="dial-text">
             <p class="label" class:step={model.isStep}>{model.label}</p>
-            <p class="time" role="timer">{model.time}</p>
+            <p class="time" class:long-time={model.time.length >= 7} style:--time-length={model.time.length} role="timer">{model.time}</p>
             {#if model.detail}<p class="detail">{model.detail}</p>{/if}
           </div>
         </div>
@@ -426,7 +426,7 @@
   /* Ring: a large ring beside the upcoming steps. */
   .ring-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: var(--ui-space-6); align-items: center; }
   .ring-stage { display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-5); }
-  .dial { position: relative; width: min(60vmin, 30rem); aspect-ratio: 1; display: grid; place-items: center; }
+  .dial { position: relative; container-type: inline-size; width: min(60vmin, 30rem); aspect-ratio: 1; display: grid; place-items: center; }
   .dial svg { position: absolute; inset: 0; transform: rotate(-90deg); }
   .dial circle { fill: none; stroke-width: 2.5; }
   .track { stroke: var(--ui-color-surface-sunken); }
@@ -434,6 +434,7 @@
   .dial-text { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-2); text-align: center; max-width: 75%; }
   .style-ring .label { font-size: clamp(1.25rem, 3.5vw, 2.25rem); }
   .style-ring .time { font-size: clamp(3.5rem, 11vmin, 7.5rem); font-weight: var(--ui-font-weight-light); letter-spacing: -0.04em; }
+  .style-ring .long-time { font-size: min(clamp(3.5rem, 11vmin, 7.5rem), calc(120cqi / var(--time-length))); }
   .style-ring .steps { align-self: stretch; padding: var(--ui-space-3); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); max-height: calc(100dvh - 14rem); }
 
   @media (max-width: 760px) {

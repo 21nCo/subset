@@ -257,7 +257,7 @@
             <circle class="arc" cx="50" cy="50" r={RADIUS} stroke-dasharray={CIRCUMFERENCE} stroke-dashoffset={CIRCUMFERENCE * (1 - model.progress)} />
           {/if}
         </svg>
-        <span class="time" role="timer">{model.time}</span>
+        <span class="time" class:long-time={model.time.length >= 7} style:--time-length={model.time.length} role="timer">{model.time}</span>
       </div>
       <div class="ring-side">
         {@render header()}
@@ -372,13 +372,14 @@
 
   /* Ring: a progress ring with the time beside the name, label and controls. */
   .ring-layout { flex: 1; display: flex; align-items: center; gap: var(--ui-space-4); }
-  .dial { position: relative; width: 6.5rem; aspect-ratio: 1; flex: none; display: grid; place-items: center; }
+  .dial { position: relative; container-type: inline-size; width: 6.5rem; aspect-ratio: 1; flex: none; display: grid; place-items: center; }
   .compact .dial { width: 5rem; }
   .dial svg { position: absolute; inset: 0; transform: rotate(-90deg); }
   .dial circle { fill: none; stroke-width: 4; }
   .track { stroke: var(--ui-color-surface-sunken); }
   .arc { stroke: var(--phase); stroke-linecap: round; transition: stroke-dashoffset 250ms linear; }
   .style-ring .time { position: relative; font-size: 1.5rem; font-weight: var(--ui-font-weight-medium); }
+  .style-ring .long-time { font-size: min(1.5rem, calc(120cqi / var(--time-length))); }
   .ring-side { flex: 1; align-self: stretch; min-width: 0; display: flex; flex-direction: column; gap: var(--ui-space-1); }
   .style-ring .label { font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
   .style-ring .meta { font-size: var(--ui-font-size-sm); color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
