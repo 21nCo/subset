@@ -221,7 +221,7 @@ The server accepts only the name that this start got, `127.0.0.1` and `localhost
 
 ## Browsers
 
-`subset usage` opens the dashboard in your default browser, signed in. Any other browser that opens the address shows **Use this browser**. Your computer then asks once in a window of its own, with the same four-digit code as the page. A browser is named only when it says its own name; otherwise the page says **This browser** and Settings says **Unnamed browser**. **Settings, Browsers** lists the allowed browsers and removes them; a removed one is out at once.
+`subset usage` opens the dashboard in your default browser, signed in. Any other browser that opens the address shows **Use this browser**. Your computer then asks in a window of its own, with the same four-digit code as the page. A browser is named only when it says its own name; otherwise the page says **This browser** and Settings says **Unnamed browser**. **Settings, Browsers** lists the allowed browsers and removes them; a removed one is out at once.
 
 An allowed browser has to ask again after Usage stops. Nothing about it is written to disk.
 

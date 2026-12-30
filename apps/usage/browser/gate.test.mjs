@@ -12,13 +12,13 @@ const text = (page, words) => page.getByText(words, { exact: true });
 const code = (page) => page.locator('.code > [aria-hidden]');
 
 for (const [viewport, mode] of [[sizes[0], 'light'], [sizes[1], 'dark']]) {
-  test(`${viewport.width}px ${mode}: a browser asks once and goes on at its address`, { timeout: 25000 }, async () => {
+  test(`${viewport.width}px ${mode}: a browser asks and goes on at its address`, { timeout: 25000 }, async () => {
     await scenario(browser, { viewport, mode, allowFailure }, async ({ page, server }) => {
       await page.goto(`${server.origin}/#/coding`);
       await heading(page, 'Chrome isn’t allowed yet').waitFor();
-      await text(page, 'Your Mac asks you once. Choose Allow there, and Chrome can show and change your accounts.').waitFor();
+      await text(page, 'Your Mac asks whether you want that. Choose Allow there, and Chrome can show and change your accounts.').waitFor();
       // The name, one sentence and the button. A command would open another browser, and there is nothing to remove yet.
-      assert.equal((await page.locator('.card').innerText()).replace(/\s+/g, ' ').trim(), 'Subset Usage Chrome isn’t allowed yet Your Mac asks you once. Choose Allow there, and Chrome can show and change your accounts. Use this browser');
+      assert.equal((await page.locator('.card').innerText()).replace(/\s+/g, ' ').trim(), 'Subset Usage Chrome isn’t allowed yet Your Mac asks whether you want that. Choose Allow there, and Chrome can show and change your accounts. Use this browser');
       assert.doesNotMatch(await page.locator('body').innerText(), /account[s]? \d|\d accounts|OpenRouter|Claude/);
       await fits(page, 'the question');
       await namedControls(page.locator('body'));
@@ -68,7 +68,7 @@ test('refused, late, no window, a pause after three times, and Cancel', { timeou
     server.change({ platform: 'linux', browser: null, lasting: false });
     await page.goto(server.origin);
     await heading(page, 'This browser isn’t allowed yet').waitFor();
-    await text(page, 'Your computer asks you once. Choose Allow there, and this browser can show and change your accounts.').waitFor();
+    await text(page, 'Your computer asks whether you want that. Choose Allow there, and this browser can show and change your accounts.').waitFor();
     await button(page, 'Use this browser').click();
     await heading(page, 'Choose Allow on your computer').waitFor();
     server.answerWindow('unavailable');

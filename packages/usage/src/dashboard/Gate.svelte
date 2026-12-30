@@ -44,7 +44,7 @@
   {#if step === 'ask'}
     {#if access.about}
       <h1>{access.name} isn’t allowed yet</h1>
-      <p>{Computer} asks you once. Choose Allow there, and {access.inText} can show and change your accounts.</p>
+      <p>{Computer} asks whether you want that. Choose Allow there, and {access.inText} can show and change your accounts.</p>
       <Button variant="primary" disabled={access.asking} onclick={() => void access.ask()}>Use this browser</Button>
     {/if}
   {:else if step === 'waiting'}
