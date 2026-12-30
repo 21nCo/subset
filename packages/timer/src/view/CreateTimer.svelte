@@ -95,7 +95,7 @@
   {#if open}
     <form id="{uid}-form" onsubmit={submit} novalidate>
       {#if variant === 'dialog'}
-        <SegmentedControl label="Create from" options={MODES} bind:value={mode} />
+        <SegmentedControl label="Create from" options={MODES} bind:value={mode} wrap />
       {:else}
         <fieldset class="modes">
           <legend>Create from</legend>
