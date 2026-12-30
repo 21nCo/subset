@@ -198,7 +198,7 @@ test('each accepted host goes with its own origin, and every other host is refus
     assert.equal(await run.status('/api/preferences', { host, origin: own, headers: session(own) }), 200, host);
     assert.equal(await run.status('/api/preferences', { host, origin: own, headers: session(own) === plain ? secure : plain }), 401, host);
     assert.equal(await rename(host, own, session(own)), 200, host);
-    assert.equal(await rename(host, undefined), 403, `${host} without an origin`);
+    assert.equal(await rename(host, undefined, session(own)), 403, `${host} without an origin`);
     // An accepted origin of another address does not count either.
     for (const origin of [...foreign, ...pairs.map(([, item]) => item).filter((item) => item !== own)]) {
       assert.equal(await run.status('/', { host, origin }), 403, `${host} from ${origin}`);
