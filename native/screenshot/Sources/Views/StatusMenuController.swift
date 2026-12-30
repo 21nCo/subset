@@ -1,21 +1,36 @@
 import AppKit
+import Combine
 
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
     private let appState: AppState
-    private let statusItem: NSStatusItem
+    let statusItem: NSStatusItem
     private let menu = NSMenu()
+    private var statusUpdates: AnyCancellable?
 
     init(appState: AppState) {
         self.appState = appState
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
-        statusItem.button?.image = NSImage(systemSymbolName: "viewfinder.circle.fill", accessibilityDescription: "Screenshot")
-        statusItem.button?.image?.isTemplate = true
         statusItem.button?.toolTip = "Screenshot"
+        statusItem.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .regular), weight: .regular)
+        // The recorded time changes several times a second, the text only once.
+        statusUpdates = appState.$isRecording.combineLatest(appState.$recordingDuration)
+            .map { MenuBarStatus(isRecording: $0, duration: $1) }
+            .removeDuplicates()
+            .sink { [weak self] in self?.show($0) }
         menu.delegate = self
         statusItem.menu = menu
         rebuild()
+    }
+
+    private func show(_ status: MenuBarStatus) {
+        guard let button = statusItem.button else { return }
+        statusItem.length = status.icon == .recording ? NSStatusItem.variableLength : NSStatusItem.squareLength
+        button.image = status.icon.image
+        button.imagePosition = status.text.isEmpty ? .imageOnly : .imageLeading
+        button.title = status.text
+        button.setAccessibilityLabel(status.accessibilityLabel)
     }
 
     func menuWillOpen(_ menu: NSMenu) {

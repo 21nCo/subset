@@ -191,6 +191,7 @@ end
 %w[
   BreaksMacApp.swift
   MacBreakController.swift
+  MenuBarIcon.swift
   ActivitySignals.swift
   BreakOverlay.swift
   FloatingPanels.swift
@@ -209,7 +210,8 @@ hard_stop_quick_add = mac_group.new_file("HardStopQuickAdd.swift")
 [mac_target, mac_tests_target].each { |target| target.add_file_references([hard_stop_quick_add]) }
 mac_tests_target.add_file_references([tests_group.new_file("HardStopSettingsTests.swift")])
 mac_assets = mac_group.new_file("Assets.xcassets")
-mac_target.resources_build_phase.add_file_reference(mac_assets)
+# The Mac tests read the menu bar icons from their own bundle.
+[mac_target, mac_tests_target].each { |target| target.resources_build_phase.add_file_reference(mac_assets) }
 
 assets = app_group.new_file("Assets.xcassets")
 app_target.resources_build_phase.add_file_reference(assets)

@@ -25,8 +25,22 @@ final class AppState: ObservableObject {
     var videoEditorController: VideoEditorWindowController?
     var settingsOpener: ((SettingsTab) -> Void)?
 
-    @Published var isRecording = false
+    @Published var isRecording = false {
+        didSet {
+            guard isRecording != oldValue else { return }
+            isRecording ? startRecordingClock() : stopRecordingClock()
+        }
+    }
+    /// The unpaused time recorded so far, matching what the saved recording contains. It counts for every recording,
+    /// also with the recording controls turned off.
     @Published var recordingDuration: TimeInterval = 0
+    /// `recordingDuration` as minutes and seconds, as the menu bar and the recording controls show it.
+    static func recordingTime(_ duration: TimeInterval) -> String {
+        let total = Int(duration)
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+    private var recordingTimer: Timer?
+    private var lastRecordingTick: Date?
     @Published var lastError: String?
     @Published var uploadProgress: Double?
     /// Global shortcuts that macOS refused to register, usually because another app owns them.
@@ -307,6 +321,29 @@ final class AppState: ObservableObject {
         }
         showError("Screenshot closed before a recording was finished. What was recorded is kept as \(url.path) and listed in Capture History; the last seconds may be missing.")
         reportHistoryPersistenceError()
+    }
+
+    private func startRecordingClock() {
+        recordingTimer?.invalidate()
+        recordingDuration = 0
+        lastRecordingTick = Date()
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let last = self.lastRecordingTick else { return }
+                let now = Date()
+                if !self.recordingService.isPaused { self.recordingDuration += now.timeIntervalSince(last) }
+                self.lastRecordingTick = now
+            }
+        }
+        // Common modes, so the time in the menu bar also runs while the menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        recordingTimer = timer
+    }
+
+    private func stopRecordingClock() {
+        recordingTimer?.invalidate()
+        recordingTimer = nil
+        lastRecordingTick = nil
     }
 
     private func tearDownRecordingUI() {

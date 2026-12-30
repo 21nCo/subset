@@ -1,0 +1,36 @@
+import AppKit
+
+/// The Screenshot mark in the menu bar: the frame, or the recording sign with the running time beside it.
+enum MenuBarIcon: String, CaseIterable {
+    case ready = "MenuBarReady"
+    case recording = "MenuBarRecording"
+
+    /// The template image, 18 by 18 points. Each image is made once and kept.
+    @MainActor var image: NSImage {
+        if let image = Self.images[self] { return image }
+        guard let image = Bundle.main.image(forResource: rawValue) else {
+            assertionFailure("\(rawValue) is missing from the asset catalog")
+            return NSImage()
+        }
+        image.isTemplate = true
+        Self.images[self] = image
+        return image
+    }
+
+    @MainActor private static var images: [MenuBarIcon: NSImage] = [:]
+}
+
+/// What the menu bar shows for the recording state.
+struct MenuBarStatus: Equatable {
+    var icon: MenuBarIcon
+    /// The text beside the icon.
+    var text: String
+    /// The app and its state, for VoiceOver.
+    var accessibilityLabel: String
+
+    init(isRecording: Bool, duration: TimeInterval) {
+        icon = isRecording ? .recording : .ready
+        text = isRecording ? AppState.recordingTime(duration) : ""
+        accessibilityLabel = isRecording ? "Screenshot: Recording, \(text)" : "Screenshot: Ready"
+    }
+}
