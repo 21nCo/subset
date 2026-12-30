@@ -7,7 +7,7 @@ import { inspect } from 'node:util';
 import { createAccounts } from '../src/accounts.mjs';
 import { createKeyStore } from '../src/key-store.mjs';
 import { createReader } from '../src/reads.mjs';
-import { credentialsOf, removedName, storedName, storedNamesIn } from '../src/stored-keys.mjs';
+import { credentialsOf, keyListTaken, removedName, storedName, storedNamesIn } from '../src/stored-keys.mjs';
 import { createMemoryKeyStore } from './memory-key-store.mjs';
 
 const secret = /test-key/;
@@ -497,4 +497,24 @@ test('a hanging store ends at the deadline of the read', { timeout: 20_000 }, as
   const account = await reader.read(await profileOf(accounts, id));
   assert.equal(account.errors[0].code, 'read_timed_out');
   assert.deepEqual(sent, []);
+});
+
+test('a file that only has the name of the list of key changes is left alone', async (t) => {
+  const { root, open, memory } = await fixture(t);
+  // The profiles file of another dashboard of this folder.
+  const name = 'usage-key-changes-profiles.json';
+  const text = JSON.stringify([{ id: 'codex_one', label: 'Work', codexHome: join(root, 'codex') }]);
+  await writeFile(join(root, name), text);
+  const said = t.mock.method(process.stderr, 'write', () => true);
+  const accounts = open();
+  await accounts.sweepKeys();
+  await assert.rejects(accounts.addProvider(kinds.openrouter.input('test-key-one')), { message: keyListTaken });
+  assert.match(said.mock.calls.map(({ arguments: [line] }) => line).join(''), new RegExp(`${name} is not a list of key changes and was left as it is`));
+  said.mock.restore();
+  assert.equal(await readFile(join(root, name), 'utf8'), text);
+  assert.deepEqual((await readdir(root)).filter((entry) => entry.startsWith('usage-key-changes-')), [name]);
+  assert.equal(memory.entries.size, 0);
+  // Without a key of its own an account is still added.
+  setVariable(t, 'OPENROUTER_TEST_KEY', 'test-key-two');
+  await accounts.addProvider({ provider: 'openrouter', credentials: { key: 'OPENROUTER_TEST_KEY' } });
 });

@@ -2,7 +2,7 @@
 // variable that is never set, so an older version reads such an account as "variable not set".
 import { randomBytes } from 'node:crypto';
 import { reasonOf } from './key-store.mjs';
-import { isRecord, readStateFile, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
+import { isRecord, readStateFile, writeStateFile } from '@subset.dev/local-access/state-files';
 
 export const pasteKey = 'Paste the key without spaces or line breaks.';
 export const keyTooLong = 'Windows keeps keys of at most 1,280 characters, and this one is longer. Put it in a variable instead.';
@@ -13,8 +13,9 @@ export const keyStoreUnavailable = 'This computer has no safe place where Subset
 export const keyStoreLocked = 'The key store is locked, so the key is not saved.';
 export const keyStoreRefused = 'The key store refused access or could not show its window, so the key is not saved.';
 export const keyStoreFailed = 'The key could not be saved. The key store may be locked, the password may have been wrong, or access was not allowed. Unlock it and try again.';
+export const keyListTaken = 'Keys can’t be changed now: the file “usage-key-changes-….json” in the folder of your accounts holds something else. Rename it and try again. The terminal shows its full name.';
 /** Every message above, for the list of errors that may reach the page. */
-export const keyMessages = [pasteKey, keyTooLong, oneKeyEach, accountKeyLeft, oldKeyLeft, keyStoreUnavailable, keyStoreLocked, keyStoreRefused, keyStoreFailed];
+export const keyMessages = [pasteKey, keyTooLong, oneKeyEach, accountKeyLeft, oldKeyLeft, keyStoreUnavailable, keyStoreLocked, keyStoreRefused, keyStoreFailed, keyListTaken];
 
 const notSaved = { unavailable: keyStoreUnavailable, locked: keyStoreLocked, refused: keyStoreRefused, failed: keyStoreFailed };
 /** The change itself is saved; only a key is left behind. */
@@ -131,7 +132,14 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
       if (!state.ok) throw storeError(reasonOf(state));
     }
     await sweep();
-    const names = (await valueToReplace(file, valid))?.names ?? [];
+    // Another program's file, or somebody's accounts, can have the name of this list. It is never moved for that.
+    const read = await readStateFile(file, valid);
+    if (read.state === 'failed') throw read.error;
+    if (read.state === 'unreadable') {
+      process.stderr.write(`${file} is not a list of key changes and was left as it is. Rename it to change keys here.\n`);
+      throw new Error(keyListTaken);
+    }
+    const names = read.state === 'ok' ? read.value.names : [];
     await write([...new Set([...names, ...old, ...fresh.keys()])]);
     let stored = false;
     if (fresh.size) {
