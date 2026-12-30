@@ -161,10 +161,27 @@ test('Home and the page of the provider say the same about a half used quota tha
     await card.getByText(/Runs out in \d/).waitFor();
     assert.equal(await page.getByText('Every budget and quota has room.').count(), 0);
     const words = (await card.getByText(/Runs out in \d/).first().innerText()).trim();
+    assert.match(await card.locator('.which').first().innerText(), /^Runs out in \S+(?: \S+)? · \S/, 'A space on both sides of the dot');
     await at(page, 'runs-out', 'Running out');
     await text(page, words).waitFor();
     assert.equal(await page.getByText('All have room').count(), 1, 'Only the budgets');
+    const figure = page.locator('.figures > div', { hasText: 'Quotas over 85%' });
+    assert.equal(await figure.innerText(), 'Quotas over 85%\n0\n1 runs out before the reset');
+    assert.equal(await figure.locator('.hot').count(), 0, 'None is over 85%, so the 0 is no warning');
     await at(page, 'coding/codex-chatgpt', /ChatGPT/);
     await text(page, new RegExp(words.replace('Runs out', '(Runs o|O)ut'))).waitFor();
+  });
+  // One quota is nearly full and another one runs out early: the figure says both.
+  await scenario(browser, { set: 'states' }, async ({ page, server }) => {
+    await page.route('**/api/status*', async (route) => {
+      const response = await route.fetch(); const body = await response.json();
+      const account = body.accounts.find((item) => item.id === 'current'); const now = Date.parse(body.generatedAt ?? account.observedAt);
+      const week = { ...account.windows[0], durationMinutes: 7 * 1440, usedPercent: 50, remainingPercent: 50, resetsAt: new Date(now + 5 * 86_400_000).toISOString() };
+      account.windows = [week, { ...week, id: 'short', durationMinutes: 300, usedPercent: 95, remainingPercent: 5, resetsAt: new Date(now + 60_000).toISOString() }];
+      await route.fulfill({ response, json: { ...body, accounts: [account] } });
+    });
+    await open(page, server);
+    await at(page, 'runs-out', 'Running out');
+    assert.match(await page.locator('.figures > div', { hasText: 'Quotas over 85%' }).innerText(), /\n1\nFullest: .+\. 1 more runs out before the reset$/);
   });
 });
