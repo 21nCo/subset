@@ -14,7 +14,8 @@
   import PlusIcon from 'phosphor-svelte/lib/PlusIcon';
   import QuestionIcon from 'phosphor-svelte/lib/QuestionIcon';
   import { appearanceAttributes } from '@subset.dev/ui';
-  import AppearancePicker from '@subset.dev/ui/components/AppearancePicker.svelte';
+  import AppearancePanel from '@subset.dev/ui/components/AppearancePanel.svelte';
+  import AppearanceRow from '@subset.dev/ui/components/AppearanceRow.svelte';
   import Button from '@subset.dev/ui/components/Button.svelte';
   import Dialog from '@subset.dev/ui/components/Dialog.svelte';
   import IconButton from '@subset.dev/ui/components/IconButton.svelte';
@@ -419,21 +420,24 @@
     </div>
   </Dialog>
 
-  <Dialog title="Appearance" bind:open={appearanceOpen}>
-    <div class="appearance">
-      <SegmentedControl
-        label="Timer style"
-        options={TIMER_STYLES.map((style) => ({ value: style, label: TIMER_STYLE_LABELS[style] }))}
-        value={appearance.timerStyle}
-        onchange={(timerStyle) => changeAppearance({ timerStyle })}
-      />
-      <AppearancePicker
-        appearance={{ family: appearance.family, mode: appearance.mode }}
-        onchange={(next) => changeAppearance(next.family !== appearance.family ? { family: next.family } : { mode: next.mode })}
-      />
-      {@render settings?.()}
-    </div>
-  </Dialog>
+  <AppearancePanel
+    bind:open={appearanceOpen}
+    appearance={{ family: appearance.family, mode: appearance.mode }}
+    onchange={(next) => changeAppearance(next.family !== appearance.family ? { family: next.family } : { mode: next.mode })}
+  >
+    {#snippet rows()}
+      <AppearanceRow label="Timer style">
+        <SegmentedControl
+          label="Timer style"
+          hideLabel
+          options={TIMER_STYLES.map((style) => ({ value: style, label: TIMER_STYLE_LABELS[style] }))}
+          value={appearance.timerStyle}
+          onchange={(timerStyle) => changeAppearance({ timerStyle })}
+        />
+      </AppearanceRow>
+    {/snippet}
+    {@render settings?.()}
+  </AppearancePanel>
 </section>
 
 <style>
@@ -491,7 +495,6 @@
   [data-timer-style='ring'] .list { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); }
   .compact .list { grid-template-columns: 1fr; grid-auto-rows: auto; }
   .list:focus-visible { outline: 2px solid transparent; box-shadow: var(--ui-focus-ring); }
-  .appearance { display: grid; gap: var(--ui-space-5); }
   .elsewhere-gap { margin-top: var(--ui-space-4); }
   .help { display: grid; gap: var(--ui-space-5); }
   .help section { display: grid; gap: var(--ui-space-3); }

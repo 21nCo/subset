@@ -253,8 +253,6 @@ export function without(account: Account, off: readonly string[]): Account {
 }
 /** A page of the provider's own that is the same for every account. */
 export const LINKS: Record<string, { text: string; href: string; tip: string }> = { 'claude-code': { text: 'Limit resets on claude.ai', href: 'https://claude.ai/settings/usage', tip: 'Opens claude.ai with your browser sign-in. A limit reset can only be used there' } };
-/** The two pages the foot of the dashboard links to. */
-export const SITES = { maker: 'https://21n.co', code: 'https://github.com/21nCo/subset' };
 /** Only for the provider's own sign-in: a Claude login kept in another tool may not be the one the browser has. */
 export const linkOf = (group: Group) => group.accounts.some((account) => account.usage.provider === group.provider.id && !['signed-out', 'sign-in-refused', 'sign-in-ran-out'].includes(account.state) && !unread(account)) ? LINKS[group.provider.id] : undefined;
 export const inTime = (days: number) => days < 1 / 24 ? 'under 1h' : days < 1 ? `${Math.round(days * 24)}h` : days < 2 ? `1d ${Math.round((days - 1) * 24)}h` : `${Math.round(days)} days`;
