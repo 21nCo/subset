@@ -7,6 +7,8 @@ import { prepareRequests } from '@subset.dev/usage-core/providers/request';
 import { referencesOf } from './stored-keys.mjs';
 
 const minute = 60_000;
+/** So long callers share a read that is not used again after that: long enough for several that come together. */
+const togetherMs = 2_000;
 const kindOf = (error) => error.kind ?? (/rate_limited$/.test(error.code) ? 'rate_limited' : undefined);
 
 function delay(error, interval, shortRefusal) {
@@ -231,7 +233,7 @@ export function createReader({ now = Date.now, clock = now, env = process.env, f
       }
       const variable = profile.credentialEnv;
       const set = credentialEnvAllowed(provider, variable) && Object.hasOwn(env, variable) && !!env[variable];
-      return cached([own, variable, set], await adapter.reusable?.(profile, ctx) === false ? 0 : minIntervalMs, async (previous) => {
+      return cached([own, variable, set], await adapter.reusable?.(profile, ctx) === false ? Math.min(togetherMs, minIntervalMs) : minIntervalMs, async (previous) => {
         if (!stored.length) return adapter.read(profile, ctx);
         // An account that names a key reads only that key's account, also where a key is optional.
         const { env: keyed, missing } = await keysFor(profile);

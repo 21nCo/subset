@@ -167,8 +167,8 @@ test('a new Codex sign-in is read at once, in the same folder and in the keychai
   const codexHome = await mkdtemp(join(tmpdir(), 'usage-codex-'));
   t.after(() => rm(codexHome, { recursive: true, force: true }));
   const write = (file, text) => writeFile(join(codexHome, file), text);
-  let count = 0;
-  const reader = createReader({ lookup: () => ({ ...adapter, read: async () => ({ ...good(++count), windows: [] }) }) });
+  let count = 0, even = 0;
+  const reader = createReader({ clock: () => even, lookup: () => ({ ...adapter, read: async () => ({ ...good(++count), windows: [] }) }) });
   const profile = { id: 'one', label: 'One', provider: 'codex-chatgpt', codexHome };
   const read = async (localCredentials = true) => (await reader.read(profile, { localCredentials })).used;
   await write('auth.json', '{"made-up":"first"}');
@@ -180,13 +180,16 @@ test('a new Codex sign-in is read at once, in the same folder and in the keychai
   for (const store of ['keyring', 'auto']) {
     await write('config.toml', `cli_auth_credentials_store = "${store}"\n`);
     const before = count;
-    assert.deepEqual([await read(), await read()], [before + 1, before + 2]);
-    assert.deepEqual(await Promise.all([read(), read()]), [before + 3, before + 3], 'one read at a time');
+    assert.deepEqual([await read(), await read()], [before + 1, before + 1], 'callers of the same moment share a read');
+    even += 2_000;
+    assert.equal(await read(), before + 2);
   }
   await rm(join(codexHome, 'config.toml'));
   await rm(join(codexHome, 'auth.json'));
   const before = count;
-  assert.deepEqual([await read(), await read()], [before + 1, before + 2]);
+  assert.equal(await read(), before + 1);
+  even += 2_000;
+  assert.equal(await read(), before + 2);
   const ctx = { localCredentials: false };
   assert.equal(await adapter.cacheKey(profile, ctx), JSON.stringify([codexHome, false]));
   await write('auth.json', '{"made-up":"third"}');

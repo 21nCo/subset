@@ -99,7 +99,7 @@ export interface PresentAdapter<P> extends AdapterBase<P> {
   reset?: (profile: P, options: { idempotencyKey: string }) => Promise<string>;
   shortRefusal?(profile: P): boolean;
   cacheKey(account: P, ctx: PresentContext): string | null | Promise<string | null>;
-  /** False when a new sign-in cannot be seen from here, so a finished read is never used again. */
+  /** False when a new sign-in cannot be seen from here, so a read serves only the callers of the same moment. */
   reusable?(account: P, ctx: PresentContext): Promise<boolean>;
   read(account: P, ctx: PresentContext): Promise<UsageAccount>;
 }
