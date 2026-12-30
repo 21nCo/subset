@@ -53,6 +53,8 @@ public enum DaemonError: Error, Equatable, LocalizedError {
     case unsupportedSchema(Int)
     /// No daemon starts: a newer Timer wrote `state.json`, with this schema version (store.mjs `StoreTooNewError`).
     case storeTooNew(Int)
+    /// The daemon is an older one an update left running because a timer runs, and does not know this operation.
+    case olderDaemon(String)
 
     /// What `storeTooNew` says, a sentence for each line of the menu. The versions go to the log.
     public static let storeTooNewLines = ["This data was saved by a newer version of Timer.", "Update Timer to use it."]
@@ -66,6 +68,8 @@ public enum DaemonError: Error, Equatable, LocalizedError {
         case .shuttingDown: "The Timer daemon is shutting down."
         case .rejected(_, let error): error.message
         case .unsupportedSchema(let version): "The Timer daemon uses schema version \(version); this app reads version \(supportedSchemaVersion). Update the app and the CLI together."
+        // The sentence of client.mjs `explainOlderDaemon`.
+        case .olderDaemon(let operation): "An older version of Timer is still running and cannot do \"\(operation)\". The update takes effect when no timer runs: pause the running timers or let them finish, then try again."
         case .storeTooNew: Self.storeTooNewLines.joined(separator: " ")
         }
     }
@@ -159,7 +163,11 @@ public struct DaemonClient: Sendable {
     public func perform<T: Decodable>(_ operation: String, _ input: OperationInput, as type: T.Type = TimerResult.self) async throws -> T {
         await retireOlderDaemon()
         let reply = try await send("POST", "/v1/ops/\(operation)", body: try JSONEncoder().encode(input))
-        return try Self.decode(T.self, status: reply.status, body: reply.body)
+        do {
+            return try Self.decode(T.self, status: reply.status, body: reply.body)
+        } catch DaemonError.rejected(404, let error) where error.message == "Unknown operation \(operation)." {
+            throw DaemonError.olderDaemon(operation)
+        }
     }
 
     /// Opens `/v1/events`. Returns once the daemon accepts the stream; the stream then yields its bytes until the
