@@ -49,16 +49,33 @@ export async function scenario(browser, { set, viewport = sizes[0], mode = 'ligh
     page.setDefaultTimeout(3500);
     page.setDefaultNavigationTimeout(6500);
     // WebKit refuses a read that the old page starts once its reload has begun, and raises an error for it. The read is never sent.
+    // Its message names no method, so the page notes each call before making it. A write that is refused stays a fault.
     let reloading = false;
     const sent = new Set();
+    const asked = new Map();
+    await page.addInitScript(() => {
+      const send = window.fetch;
+      window.fetch = (input, init) => {
+        console.debug(`fixture fetch ${(init?.method ?? input?.method ?? 'GET').toUpperCase()} ${input?.url ?? input}`);
+        return send(input, init);
+      };
+    });
+    page.on('console', (message) => {
+      const [, method, path] = /^fixture fetch (\S+) (\S+)$/.exec(message.text()) ?? [];
+      if (!method) return;
+      const url = new URL(path, server.origin).href;
+      asked.set(url, [...(asked.get(url) ?? []), method]);
+    });
     const reload = page.reload.bind(page);
-    page.reload = (...options) => { reloading = true; sent.clear(); return reload(...options); };
+    page.reload = (...options) => { reloading = true; sent.clear(); asked.clear(); return reload(...options); };
     page.on('request', (request) => sent.add(request.url()));
     page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) reloading = false; });
     const neverSent = ({ name, message }) => {
       // Playwright splits "Fetch API cannot load http://… due to access control checks." after the first colon.
       const url = `http:/${/^(\/\S+) due to access control checks\.$/.exec(message)?.[1]}`;
-      return reloading && name === 'Fetch API cannot load http' && url.startsWith(`${server.origin}/api/`) && !sent.has(url);
+      return reloading && name === 'Fetch API cannot load http' && !sent.has(url)
+        && ['history', 'measure-history'].some((path) => url === `${server.origin}/api/${path}`)
+        && !!asked.get(url)?.every((method) => method === 'GET' || method === 'HEAD');
     };
     page.on('pageerror', (error) => {
       if (neverSent(error)) return;
