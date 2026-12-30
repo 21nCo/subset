@@ -85,6 +85,8 @@ To open the address in another browser, choose **Use this browser** on the page,
 
 With `--no-open`, on Linux, or when the macOS opener fails, Timer prints a one-time link. Keep the link private. It disappears from the address bar when the page exchanges it. `--json` always includes this link.
 
+`--app-channel` is for the Timer Mac app: it asks for links and answers browser requests over the command's standard input and output (`src/app-channel.mjs`), and the server stops when that input closes. Without a clear Allow from the app, no browser is let in.
+
 `src/serve.mjs` holds no timer state: it serves the built board (`web/`) and passes requests to the daemon with the same client as every other command, so the first request for timers starts the daemon if it is not running, and a page left open keeps it from idling out.
 
 - **Session:** Timer and Usage bundle `@subset.dev/local-access`. It hands the system opener a private forwarding page, exchanges the one-time link for an HttpOnly cookie and an origin-scoped page key, and handles browser requests and revocation through the desktop confirmation. A session ends when the host stops. Timer uses the same Devroll version as Usage for the optional HTTPS address.
