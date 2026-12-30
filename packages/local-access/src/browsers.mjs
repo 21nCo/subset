@@ -13,10 +13,10 @@ const digest = (value) => createHash('sha256').update(value).digest();
 const matches = (value, expected) => typeof value === 'string' && timingSafeEqual(digest(value), expected);
 
 /**
- * Whether a browser stays allowed after the program stops, and so may be written to disk. This is the only place that says so.
- * Only on the https name, and only when Devroll says that its settings go through a socket file (`settingsAccess: 'owner'`).
+ * Whether a browser stays allowed after the program stops, and so may be written to disk. This is the only place that
+ * says so, and for now none does: every browser is allowed until the program stops.
  */
-export const outlivesProgram = ({ https, settingsAccess }) => https === true && settingsAccess === 'owner';
+export const outlivesProgram = () => false;
 
 // Browsers share cookies between the ports of 127.0.0.1, so that name carries the port. The https name has one owner.
 export const cookieName = (cookie, https, port) => (https ? `__Host-${cookie}` : `${cookie}_${port}`);

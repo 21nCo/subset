@@ -709,7 +709,7 @@ if (flag('--help') || flag('-h')) {
       if (path === '/api/measure-history' && request.method === 'GET') { json(response, 200, await measureHistory.load()); return; }
       if (path === '/api/key-store' && request.method === 'GET') { json(response, 200, { ...await accounts.keyStoreState(), platform: system }); return; }
       if (path === '/api/browsers' && request.method === 'GET') {
-        json(response, 200, { browsers: browsers.list().map((item) => ({ ...item, current: item.id === browser })), lasting: mayLast(https), update: settingsAccess === 'open' }); return;
+        json(response, 200, { browsers: browsers.list().map((item) => ({ ...item, current: item.id === browser })), lasting: mayLast(https), update: false }); return;
       }
       if (path === '/api/login-start' && request.method === 'GET') { json(response, 200, await loginStartState()); return; }
       if (path === '/api/variables' && request.method === 'GET') { json(response, 200, variables()); return; }

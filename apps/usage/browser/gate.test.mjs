@@ -86,7 +86,8 @@ test('a second browser waits in line, and too many are sent away', { timeout: 20
     await text(page, 'Answer the window on your Mac first. Yours opens after that.').waitFor();
     server.answerWindow('no');
     await heading(page, 'Choose Allow on your Mac').waitFor();
-    await button(page, 'Cancel').click();
+    // The others ask only after this one has left the line.
+    await Promise.all([page.waitForResponse((response) => response.request().method() === 'DELETE'), button(page, 'Cancel').click()]);
     for (let count = 0; count < 4; count++) server.askElsewhere();
     await button(page, 'Use this browser').click();
     await heading(page, 'Too many browsers are waiting').waitFor();

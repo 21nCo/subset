@@ -36,9 +36,8 @@ test('a browser needs its own cookie and its own page key together, on the addre
   assert.equal(await exists(file), false);
 });
 
-test('only the https name with closed Devroll settings outlives the program', () => {
-  assert.equal(outlivesProgram({ https: true, settingsAccess: 'owner' }), true);
-  for (const given of [{ https: false, settingsAccess: 'owner' }, { https: true, settingsAccess: 'open' }, { https: true }, { settingsAccess: 'owner' }]) assert.equal(outlivesProgram(given), false);
+test('no browser outlives the program, whatever Devroll says', () => {
+  for (const given of [{ https: true, settingsAccess: 'owner' }, { https: true, settingsAccess: 'open' }, { https: false, settingsAccess: 'owner' }]) assert.equal(outlivesProgram(given), false);
 });
 
 test('a lasting browser is there after a restart, and only digests are on disk', async (t) => {

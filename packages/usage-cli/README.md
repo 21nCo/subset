@@ -224,7 +224,7 @@ The server accepts only the name that this start got, `127.0.0.1` and `localhost
 
 The browser that Usage opens itself is signed in. Any other browser that opens the address shows **Use this browser**. Your computer then asks once in a window of its own, with the same four-digit code as the page. **Settings, Browsers** lists the allowed browsers and removes them; a removed one is out at once.
 
-An allowed browser has to ask again after Usage stops. On the `https` address it stays allowed when the installed Devroll supports it; Settings says which of the two you have. Only digests are kept, in `usage-browsers.json` in the data folder.
+An allowed browser has to ask again after Usage stops. Nothing about it is written to disk.
 
 Where no window can be shown, such as on Windows, over SSH or on Linux without `zenity` or `kdialog`, use the link that the command prints.
 
