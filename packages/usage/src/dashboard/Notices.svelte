@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon'; import Button from '@subset.dev/ui/components/Button.svelte'; import TextLink from '@subset.dev/ui/components/TextLink.svelte'; import type { UsageStore } from './store.svelte.js';
   import { focusPageHeading } from './focus.js';
-  import Text from './Text.svelte';
+  import Text from '@subset.dev/ui/components/InlineCode.svelte';
   let { store, agent = false }: { store: UsageStore; agent?: boolean } = $props();
   const local = $derived(!agent && !store.readonly);
   const showingValues = $derived(store.visible.some((account) => !!(account.quota?.length || account.credits?.length || account.spends?.length || account.caps?.length || account.includes?.length)));

@@ -1,8 +1,8 @@
 // Bundles the CLI, its daemon and alert sinks with the private @subset.dev/timer-core package (and its zod
 // dependency) inlined into dist/cli.mjs, and copies the built board from apps/timer/dist into web/
 // for `serve`. The apps/timer build writes the MCP App view to mcp-app/board.html itself. The MCP server and @mcpfn/core, which `subset-timer mcp` alone loads, go to
-// dist/mcp-server.mjs, and code both use to dist/common.mjs. The published package has no runtime dependencies,
-// so dist/THIRD_PARTY_NOTICES.md carries the licences of the packages bundled into it. The build also stages
+// dist/mcp-server.mjs, and code both use to dist/common.mjs. Devroll stays an optional dependency because it launches programs from its own files.
+// The dist/THIRD_PARTY_NOTICES.md carries the licences of the packages bundled into it. The build also stages
 // app-runtime, the copy the Timer macOS app embeds (dist, web, mcp-app and skills); it is not part of the npm package.
 import { builtinModules } from 'node:module';
 import { chmod, cp, lstat, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -27,7 +27,7 @@ if (process.argv.includes('--check')) {
   const sources = await Promise.all(chunks.map((name) => readFile(path.join(root, 'dist', name), 'utf8')));
   // Code lines only: a kept JSDoc type such as import('@subset.dev/timer-core').TimerDefinition is not an import.
   const code = (source) => source.split('\n').filter((line) => !/^\s*(?:\*|\/\/)/.test(line)).join('\n');
-  if (sources.some((source) => /(?:\bfrom|\bimport\()\s*["'](?!node:)[^."'/]/.test(code(source)))) { console.error('dist/ still imports a package; bundle it instead.'); process.exit(1); }
+  if (sources.some((source) => /(?:\bfrom|\bimport\()\s*["'](?!node:|@devroll\/dev\/proxy\/attach["'])[^."'/]/.test(code(source)))) { console.error('dist/ still imports a package; bundle it instead.'); process.exit(1); }
   process.exit(0);
 }
 
@@ -42,7 +42,7 @@ await rm(path.join(root, 'dist'), { recursive: true, force: true });
 const { output } = await build({
   input: { cli: path.join(root, 'src/cli.mjs') },
   platform: 'node',
-  external: [/^node:/],
+  external: [/^node:/, '@devroll/dev/proxy/attach'],
   // Bundled packages (the MCP SDK) import some built-ins without the node: prefix.
   plugins: [{ name: 'node-prefix', resolveId: (id) => (builtinModules.includes(id) ? { id: `node:${id}`, external: true } : null) }],
   output: {

@@ -93,8 +93,31 @@ export function createSession({ directory, file, pagePrefix, product, cookie: co
     return false;
   }
 
+  async function manageBrowsers(request, response, { path, https, origin, ownOrigin }, { browser, json, readBody, settled, onRemove }) {
+    if (!browser || !path.startsWith('/api/browsers')) return false;
+    if (path === '/api/browsers' && request.method === 'GET') {
+      json(response, 200, { browsers: browsers.list().map((item) => ({ ...item, current: item.id === browser })), lasting: mayLast(https), update: false }); return true;
+    }
+    if (request.method !== 'GET' && origin !== ownOrigin) { response.writeHead(403).end(); return true; }
+    const browserMatch = path.match(/^\/api\/browsers(?:\/([\da-f-]{36}))?$/);
+    if (browserMatch && request.method === 'DELETE') {
+      const [, id] = browserMatch;
+      if (!id && (await readBody())?.confirmation !== 'others') throw new Error('Invalid settings.');
+      if (id === browser) throw new Error('This browser cannot remove itself.');
+      const removed = await browsers.remove(id ? [id] : browsers.list().map((item) => item.id).filter((item) => item !== browser), settled);
+      onRemove?.(removed);
+      json(response, 200, { removed }); return true;
+    }
+    if (path === '/api/browsers/restore' && request.method === 'POST') {
+      const ids = (await readBody())?.ids;
+      if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw new Error('Invalid settings.');
+      json(response, 200, { restored: await browsers.restore(ids) }); return true;
+    }
+    return false;
+  }
+
   return {
     openingUrl: (address) => `${address}/#session=${links.nonce()}`,
-    browsers, requests, mayLast, signedIn, handle,
+    browsers, requests, mayLast, signedIn, handle, manageBrowsers,
   };
 }

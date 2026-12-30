@@ -7,7 +7,7 @@
   and when the board reads again.
 -->
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
   import type { Preset } from '../model.js';
   import type { OperationName } from '../operations.js';
   import PaletteIcon from 'phosphor-svelte/lib/PaletteIcon';
@@ -29,7 +29,7 @@
     type ActionFailure, type AnnouncedStates, type Armed, type ControlName, type TimerBoardAppearance, type TimerBoardProps
   } from './view-model.js';
 
-  let { result, actions, now = Date.now, capabilities, density, appearance: hostAppearance, onappearancechange, onexpandedchange, pageKeys = false }: TimerBoardProps = $props();
+  let { result, actions, now = Date.now, capabilities, density, appearance: hostAppearance, onappearancechange, onexpandedchange, pageKeys = false, settings }: TimerBoardProps & { settings?: Snippet } = $props();
   const uid = $props.id();
   const titleId = `${uid}-title`;
 
@@ -431,6 +431,7 @@
         appearance={{ family: appearance.family, mode: appearance.mode }}
         onchange={(next) => changeAppearance(next.family !== appearance.family ? { family: next.family } : { mode: next.mode })}
       />
+      {@render settings?.()}
     </div>
   </Dialog>
 </section>

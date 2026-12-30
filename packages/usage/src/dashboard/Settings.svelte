@@ -3,7 +3,7 @@
   import ArrowClockwiseIcon from 'phosphor-svelte/lib/ArrowClockwiseIcon'; import CaretLeftIcon from 'phosphor-svelte/lib/CaretLeftIcon'; import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon'; import BrowsersIcon from 'phosphor-svelte/lib/BrowsersIcon'; import ClockCounterClockwiseIcon from 'phosphor-svelte/lib/ClockCounterClockwiseIcon'; import PaletteIcon from 'phosphor-svelte/lib/PaletteIcon'; import RobotIcon from 'phosphor-svelte/lib/RobotIcon'; import SignInIcon from 'phosphor-svelte/lib/SignInIcon';
   import type { Appearance } from '@subset.dev/ui'; import { tick, type Snippet } from 'svelte';
   import Button from '@subset.dev/ui/components/Button.svelte'; import Icon from '@subset.dev/ui/components/Icon.svelte'; import IconButton from '@subset.dev/ui/components/IconButton.svelte'; import ListButton from '@subset.dev/ui/components/ListButton.svelte'; import SegmentedControl from '@subset.dev/ui/components/SegmentedControl.svelte'; import Switch from '@subset.dev/ui/components/Switch.svelte';
-  import Browsers from './Browsers.svelte'; import Text from './Text.svelte';
+  import Browsers from './Browsers.svelte'; import Text from '@subset.dev/ui/components/InlineCode.svelte';
   import { accountName } from './login-start.svelte.js';
   import Look from './Look.svelte'; import type { Entry } from './SideMenu.svelte'; import type { UsageStore } from './store.svelte.js';
   let { store, appearance = $bindable(), phone = false, look }: { store: UsageStore; appearance: Appearance; phone?: boolean; /** Opens Appearance beside the app. */ look: () => void } = $props();

@@ -1,7 +1,7 @@
 [
-  { "slug": "usage", "path": "packages/usage-cli", "name": "@subset.dev/usage", "inputs": ["packages/usage-cli", "packages/usage", "apps/usage"] },
+  { "slug": "usage", "path": "packages/usage-cli", "name": "@subset.dev/usage", "inputs": ["packages/usage-cli", "packages/usage", "apps/usage", "packages/local-access", "packages/ui"] },
   { "slug": "minutes", "path": "packages/minutes-cli", "name": "@subset.dev/minutes", "inputs": ["packages/minutes-cli", "packages/minutes"] },
-  { "slug": "timer", "path": "packages/timer-cli", "name": "@subset.dev/timer", "inputs": ["packages/timer-cli", "packages/timer", "apps/timer"] },
+  { "slug": "timer", "path": "packages/timer-cli", "name": "@subset.dev/timer", "inputs": ["packages/timer-cli", "packages/timer", "apps/timer", "packages/local-access", "packages/ui"] },
   { "slug": "links", "path": "packages/links", "name": "@subset.dev/links", "inputs": ["packages/links"] },
   { "slug": "subset-dev", "path": "packages/subset-dev", "name": "subset.dev", "inputs": ["packages/subset-dev"] },
   { "slug": "link-capture", "path": "packages/link-capture", "name": "@subset.dev/link-capture", "inputs": ["packages/link-capture"] }

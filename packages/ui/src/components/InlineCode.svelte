@@ -9,5 +9,5 @@
 {#each parts as part}{#if part.name}<span class="keep"><span class={part.name} data-ui-tip={part.text}>{part.text}</span>{part.after}</span>{:else}{part.text}{/if}{/each}
 
 <style>
-  .keep { display: inline-flex; max-width: 100%; vertical-align: bottom; } .keep > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .code { font-family: var(--ui-usage-mono); font-size: .92em; }
+  .keep { display: inline-flex; max-width: 100%; vertical-align: bottom; } .keep > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .code { font-family: var(--ui-usage-mono, monospace); font-size: .92em; }
 </style>

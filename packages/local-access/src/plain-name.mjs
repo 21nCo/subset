@@ -60,10 +60,13 @@ export async function attachFirstName({ names, port, signal, interactive, load }
  * The hosts the page is reached on, each with the one origin that belongs to it. A plain name counts only once it is
  * added, which is after Devroll has given it to this run: until then it can belong to another program.
  */
-export function createHosts(port) {
+export function createHosts(port, { explicitDefaultPort = false } = {}) {
   const origins = new Map();
   const add = (url) => { const { host, origin } = new URL(url); origins.set(host, origin); };
-  for (const name of ['127.0.0.1', 'localhost']) add(`http://${name}:${port}`);
+  for (const name of ['127.0.0.1', 'localhost']) {
+    add(`http://${name}:${port}`);
+    if (explicitDefaultPort && port === 80) origins.set(`${name}:80`, `http://${name}`);
+  }
   return { add, originOf: (host) => origins.get(host) };
 }
 

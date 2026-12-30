@@ -6,7 +6,7 @@
   import Button from '@subset.dev/ui/components/Button.svelte';
   import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon';
   import Chip from '@subset.dev/ui/components/Chip.svelte'; import Icon from '@subset.dev/ui/components/Icon.svelte'; import ListButton from '@subset.dev/ui/components/ListButton.svelte'; import TextField from '@subset.dev/ui/components/TextField.svelte';
-  import Mark from './Mark.svelte'; import Text from './Text.svelte'; import { ago, stale, bySeverity, nameOf, needsLook, nextTry, provider, sourceText, STATE, type Account } from './model.js'; import type { UsageStore } from './store.svelte.js';
+  import Mark from './Mark.svelte'; import Text from '@subset.dev/ui/components/InlineCode.svelte'; import { ago, stale, bySeverity, nameOf, needsLook, nextTry, provider, sourceText, STATE, type Account } from './model.js'; import type { UsageStore } from './store.svelte.js';
   let { store, look = $bindable(false) }: { store: UsageStore; /** Only the accounts that need a look, worst first. */ look?: boolean } = $props();
   let query = $state('');
   let filteringHidden = $state(false);

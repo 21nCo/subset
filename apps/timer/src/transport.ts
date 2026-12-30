@@ -1,38 +1,28 @@
-// The page's transport to `subset-timer serve`: each operation is POST /api/ops/<name>, and the daemon's
-// state arrives as a server-sent event stream from /api/events. Every request carries the header
-// X-Subset-Timer: 1, which the server requires on /api/*. EventSource cannot send a header, so the
-// stream is read with fetch.
-//
-// The server also requires its session cookie. The board's URL holds the server's token in its fragment
-// (`#token=…`); the page posts it to /api/session for the cookie and drops it from the address bar. The
-// answer's X-Subset-Session header is a key the page sends back with each request, because a browser sends
-// the cookie to other servers on this computer too. The page keeps it in its origin's storage.
+// Browser access comes from the shared local page; Timer operations and the daemon's stream live here.
+import { browserClient, linkNonce, sessionStorageFor } from '@subset.dev/local-access/browser-client';
 import type { TimerBoardResult } from '@subset.dev/timer-core';
 import type { TimerActionOutcome, TimerBoardActions } from '@subset.dev/timer-core/view-model';
 
-const SESSION_KEY = 'subset-timer.session';
-/** The key when the browser keeps no storage; it then lasts until the page is reloaded. */
-let unstoredKey = '';
+const { key, keep } = sessionStorageFor('subset-timer.session');
+const apiHeaders = () => ({ 'X-Subset-Request': '1', 'X-Subset-Session': key() });
 
-function keepKey(key: string): void {
-  unstoredKey = key;
-  try {
-    localStorage.setItem(SESSION_KEY, key);
-  } catch {
-    // Storage is off or full.
+async function accessRequest<T>(path: string, method = 'GET', body?: object, more?: Record<string, string>, allow: number[] = []): Promise<T> {
+  const response = await fetch('/api/' + path, {
+    method, cache: 'no-store', redirect: 'error',
+    headers: { ...apiHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}), ...more },
+    body: body ? JSON.stringify(body) : undefined,
+  }).catch(() => { throw Object.assign(new Error('Subset Timer doesn’t answer.'), { code: 'stopped' }); });
+  const data = await response.json().catch(() => null);
+  if (!data || (!response.ok && !allow.includes(response.status))) {
+    throw new Error(errorMessage(data) ?? 'The Timer board could not open this browser.');
   }
+  return data as T;
 }
 
-/** The headers of every request. The stored key is read each time, as another tab may have a newer one. */
-function apiHeaders(): Record<string, string> {
-  let key: string | null = null;
-  try {
-    key = localStorage.getItem(SESSION_KEY);
-  } catch {
-    // Storage is off.
-  }
-  return { 'X-Subset-Timer': '1', 'X-Subset-Session': key ?? unstoredKey };
-}
+export const browser = browserClient(accessRequest, keep, (id) => {
+  if (!/^[\w-]{1,64}$/.test(id)) throw new Error('Invalid browser.');
+  return id;
+});
 
 /** The first wait before reopening a stream that failed; it doubles after each failure, up to the maximum. */
 export const RETRY_MIN_MS = 1_000;
@@ -42,27 +32,6 @@ export const STALE_MS = 45_000;
 
 /** `no-session`: the server is there but does not know this page, which must be opened again from its URL. */
 export type Connection = 'connecting' | 'live' | 'unavailable' | 'no-session';
-
-const urlToken = () => /^#token=(.+)$/.exec(location.hash)?.[1];
-
-/**
- * Trades the token in the page's URL, if there is one, for the session cookie. A token the server refuses
- * is dropped too: the page may still hold a session, and the event stream tells.
- */
-async function takeSession(signal: AbortSignal): Promise<void> {
-  const token = urlToken();
-  if (!token) return;
-  const response = await fetch('/api/session', {
-    method: 'POST',
-    headers: { ...apiHeaders(), 'content-type': 'application/json' },
-    body: JSON.stringify({ token }),
-    signal
-  });
-  if (!response.ok && response.status !== 401) throw new Error(`HTTP ${response.status}`);
-  const key = response.headers.get('x-subset-session');
-  if (key) keepKey(key);
-  history.replaceState(null, '', location.pathname + location.search);
-}
 
 function errorMessage(body: unknown): string | null {
   const error = body && typeof body === 'object' ? (body as { error?: { message?: unknown } }).error : undefined;
@@ -126,7 +95,8 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
     };
     try {
       touch();
-      await takeSession(current.signal);
+      await browser.startSession();
+      if (stopped || current.signal.aborted) return;
       const response = await fetch('/api/events', { headers: apiHeaders(), cache: 'no-store', signal: current.signal });
       if (response.status === 401) failure = 'no-session';
       if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
@@ -160,7 +130,7 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
 
   // A board URL pasted into this tab changes only the fragment, which does not load the page again.
   const onHashChange = () => {
-    if (urlToken()) location.reload();
+    if (linkNonce()) location.reload();
   };
   addEventListener('hashchange', onHashChange);
 

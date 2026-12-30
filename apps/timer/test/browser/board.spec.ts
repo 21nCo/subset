@@ -73,9 +73,10 @@ test('the Back button and B in the full page return to the start of the step, th
   await expect.poll(() => step().step.phase).toBe('work');
 });
 
-test('a page opened without its link says how to open the board', async ({ page, board }) => {
+test('a browser without a link can ask to open the board', async ({ page, board }) => {
   board.run(...WORKOUT);
   await page.goto(board.url.split('#')[0]);
-  await expect(page.getByRole('status')).toContainText('subset timer serve');
+  await expect(page.getByRole('heading', { name: /isn’t allowed yet/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use this browser' })).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(0);
 });

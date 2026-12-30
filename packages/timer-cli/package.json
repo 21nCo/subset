@@ -40,8 +40,12 @@
   "devDependencies": {
     "@mcpfn/core": "0.0.7",
     "@mcpfn/testing": "0.0.5",
+    "@subset.dev/local-access": "*",
     "@subset.dev/timer-core": "*",
     "rolldown": "1.2.11",
     "svelte": "^5.57.1"
+  },
+  "optionalDependencies": {
+    "@devroll/dev": "0.1.1"
   }
 }

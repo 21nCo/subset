@@ -26,13 +26,14 @@ test('the manifest is ready to publish as @subset.dev/timer 0.1.1 with the subse
     { name: manifest.name, version: manifest.version, private: manifest.private, bin: manifest.bin, files: manifest.files, engines: manifest.engines },
     { name: '@subset.dev/timer', version: '0.1.1', private: false, bin: { 'subset-timer': 'dist/cli.mjs' }, files: ['dist', 'web', 'mcp-app', 'skills', 'README.md', 'LICENSE'], engines: { node: '>=22.13' } }
   );
-  // Workspaces are bundled, so nothing installs at runtime.
+  // Workspaces are bundled. Only Devroll, which starts its own programs, is optional at runtime.
   assert.equal(manifest.dependencies, undefined);
+  assert.deepEqual(manifest.optionalDependencies, { '@devroll/dev': '0.1.1' });
   const releases = JSON.parse(readFileSync(join(PACKAGE_ROOT, '../../release-packages.json'), 'utf8'));
-  assert.deepEqual(releases.find((entry) => entry.slug === 'timer'), { slug: 'timer', path: 'packages/timer-cli', name: '@subset.dev/timer', inputs: ['packages/timer-cli', 'packages/timer', 'apps/timer'] });
+  assert.deepEqual(releases.find((entry) => entry.slug === 'timer'), { slug: 'timer', path: 'packages/timer-cli', name: '@subset.dev/timer', inputs: ['packages/timer-cli', 'packages/timer', 'apps/timer', 'packages/local-access', 'packages/ui'] });
 });
 
-test('the bundle is executable, imports only Node built-ins and its own chunks, and prints its version', () => {
+test('the bundle is executable, bundles its workspaces and loads Devroll only for serve', () => {
   const source = readFileSync(CLI, 'utf8');
   assert.ok(source.startsWith('#!/usr/bin/env node\n'));
   assert.equal(statSync(CLI).mode & 0o111, 0o111);
@@ -43,7 +44,8 @@ test('the bundle is executable, imports only Node built-ins and its own chunks, 
   };
   assert.ok(imports('cli.mjs').includes('node:child_process'));
   // `subset-timer mcp` alone loads the MCP server and @mcpfn/core.
-  assert.deepEqual(imports('cli.mjs').filter((specifier) => !specifier.startsWith('node:')).sort(), ['./common.mjs', './mcp-server.mjs']);
+  assert.deepEqual(imports('cli.mjs').filter((specifier) => !specifier.startsWith('node:')).sort(), ['./common.mjs', './mcp-server.mjs', '@devroll/dev/proxy/attach']);
+  assert.match(source, /\bimport\(\s*["']@devroll\/dev\/proxy\/attach["']\s*\)/);
   assert.ok(!readFileSync(join(PACKAGE_ROOT, 'dist/common.mjs'), 'utf8').includes('@modelcontextprotocol'));
   // Relative specifiers in the chunks are the chunks themselves, or JSDoc types kept from bundled packages.
   for (const file of ['common.mjs', 'mcp-server.mjs']) {

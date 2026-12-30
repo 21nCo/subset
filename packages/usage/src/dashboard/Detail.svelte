@@ -4,7 +4,7 @@
   import { provideBars } from './bars.js';
   import TextLink from '@subset.dev/ui/components/TextLink.svelte'; import PencilSimpleIcon from 'phosphor-svelte/lib/PencilSimpleIcon';
   import Button from '@subset.dev/ui/components/Button.svelte'; import TextField from '@subset.dev/ui/components/TextField.svelte'; import AlsoIn from './AlsoIn.svelte';
-  import Mark from './Mark.svelte'; import Measures from './Measures.svelte'; import Problem from './Problem.svelte'; import Status from './Status.svelte'; import Text from './Text.svelte'; import TrendBlock from './TrendBlock.svelte'; import { cardTrend, moneyTrends, trendLater } from './trend.js';
+  import Mark from './Mark.svelte'; import Measures from './Measures.svelte'; import Problem from './Problem.svelte'; import Status from './Status.svelte'; import Text from '@subset.dev/ui/components/InlineCode.svelte'; import TrendBlock from './TrendBlock.svelte'; import { cardTrend, moneyTrends, trendLater } from './trend.js';
   import { bankedText, collectorHint, dayStamp, upper, stale, statusLineJson, wrapperScript, exact, readAt, keepsKey, nameOf, needsKey, provider, sinceText, sourceText, unavailableText, type Account } from './model.js';
   import type { UsageStore } from './store.svelte.js';
   let { account, store, wide = false, head = true, readonly = false, onCollectorChange }: { account: Account; store: UsageStore; wide?: boolean; head?: boolean; readonly?: boolean; onCollectorChange?: () => void } = $props();

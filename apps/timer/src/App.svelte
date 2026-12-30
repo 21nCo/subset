@@ -3,16 +3,21 @@
   with the HTTP transport in transport.ts and shows the daemon's state as it changes. The person at the
   keyboard is the user, so the board may create timers and run reset and remove. The appearance chosen on
   the board (timer style, colour scheme, mode) is kept in this browser's localStorage. Without a session, the page
-  shows how to open the board again instead.
+  asks the person to allow this browser.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import TimerIcon from 'phosphor-svelte/lib/TimerIcon';
+  import { Access } from '@subset.dev/local-access/browser-access';
+  import BrowserGate from '@subset.dev/ui/components/BrowserGate.svelte';
+  import AllowedBrowsers from '@subset.dev/ui/components/AllowedBrowsers.svelte';
+  import Icon from '@subset.dev/ui/components/Icon.svelte';
   import GithubLogoIcon from 'phosphor-svelte/lib/GithubLogoIcon';
   import { appearanceAttributes } from '@subset.dev/ui';
   import type { TimerBoardResult } from '@subset.dev/timer-core';
   import TimerBoard from '@subset.dev/timer-core/view';
   import { parseBoardAppearance, type TimerBoardAppearance } from '@subset.dev/timer-core/view-model';
-  import { actions, followState, type Connection } from './transport.js';
+  import { actions, browser, followState, type Connection } from './transport.js';
 
   const APPEARANCE_KEY = 'subset-timer-appearance';
   // timer.subset.dev shows as plain text until that site is deployed (as usage.subset.dev on the Usage dashboard).
@@ -40,21 +45,53 @@
     }
   }
 
-  onMount(() =>
-    followState({
+  let now = $state(Date.now());
+  let stopFollowing: (() => void) | undefined;
+  const access = new Access({
+    client: () => browser,
+    fallbackCommand: 'subset timer',
+    product: 'Subset Timer',
+    enabled: () => true,
+    forget: () => { result = null; },
+    tick: () => { now = Date.now(); },
+    say: () => {},
+    load: follow,
+  });
+  function follow() {
+    stopFollowing?.();
+    stopFollowing = followState({
       onState: (next) => (result = next),
-      onConnection: (next) => (connection = next)
-    })
-  );
+      onConnection: (next) => {
+        connection = next;
+        if (next === 'no-session') access.close();
+        if (next === 'live' && access.gate) access.open();
+      }
+    });
+  }
+
+  onMount(() => {
+    follow();
+    const tick = setInterval(() => { now = Date.now(); }, 1000);
+    return () => { clearInterval(tick); stopFollowing?.(); access.stop(); };
+  });
 </script>
 
 <div class="ui-root page" {...appearanceAttributes(appearance)}>
+  {#if access.gate}
+    <BrowserGate {access} {now} product="Subset Timer" description="show and change your timers" startCommand={access.command + ' serve'}>
+      {#snippet mark()}<Icon icon={TimerIcon} size={32} />{/snippet}
+    </BrowserGate>
+  {:else}
   <main>
     <p class="status" class:unavailable={connection === 'unavailable'} role="status">
-      {#if connection === 'unavailable'}Daemon unavailable — retrying…{:else if connection === 'no-session'}This page can no longer reach your timers, or was opened without its full link. Choose Open Board in the Timer menu, or run <code>subset timer serve</code>, to open it again. Your timers keep running.{:else if connection === 'connecting'}Connecting to the Timer daemon…{/if}
+      {#if connection === 'unavailable'}Daemon unavailable — retrying…{:else if connection === 'connecting'}Connecting to the Timer daemon…{/if}
     </p>
     {#if result && connection !== 'no-session'}
-      <TimerBoard {result} {actions} capabilities={{ create: true, destructive: true }} density="full" {appearance} onappearancechange={keepAppearance} pageKeys />
+      <TimerBoard {result} {actions} capabilities={{ create: true, destructive: true }} density="full" {appearance} onappearancechange={keepAppearance} pageKeys>
+        {#snippet settings()}
+          <AllowedBrowsers {access} {now} product="Subset Timer" />
+        {/snippet}
+      </TimerBoard>
     {/if}
   </main>
   <footer class="site-footer">
@@ -64,6 +101,7 @@
     <span aria-hidden="true">·</span>
     <a href="https://github.com/21nCo/subset" target="_blank" rel="noopener noreferrer" class="star"><GithubLogoIcon size={15} weight="fill" aria-hidden="true" />Star on GitHub</a>
   </footer>
+  {/if}
 </div>
 
 <style>

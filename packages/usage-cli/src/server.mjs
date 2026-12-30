@@ -441,9 +441,8 @@ const pagePrefix = 'usage-open-';
 /** What the way into the dashboard says and calls itself. */
 const access = { product: 'Subset Usage', cookie: 'subset_usage', sentence: 'It can then see your accounts and change them.' };
 
-const notItself = 'This browser cannot remove itself.';
 const publicErrors = new Set([
-  needsInstall, notOurs, notItself, ...keyMessages,
+  needsInstall, notOurs, 'This browser cannot remove itself.', ...keyMessages,
   full, busy, collectorOffAfterFailedRemoval, localSignInsOff, 'The account was removed, but its history could not be cleared.',
   'Expected a JSON request.', 'Request is too large.', 'Invalid JSON request.',
   'Codex on this computer is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
@@ -650,6 +649,7 @@ if (flag('--help') || flag('-h')) {
       // A browser can be removed while its request is still arriving or waits for a provider: then nothing is changed any more.
       const stillIn = () => { if (!signedIn()) throw new Error('The browser was removed.'); };
       const readBody = async () => { const value = await readJson(request); stillIn(); return value; };
+      if (await session.manageBrowsers(request, response, caller, { browser, json, readBody, settled: accounts.settled })) return;
       if (path === '/api/status' && request.method === 'GET') {
         if (!searchParams.has('quiet')) keyStore.forget();
         json(response, 200, await recordedStatus()); return;
@@ -665,9 +665,6 @@ if (flag('--help') || flag('-h')) {
       if (path === '/api/history' && request.method === 'GET') { json(response, 200, await quotaHistory.load()); return; }
       if (path === '/api/measure-history' && request.method === 'GET') { json(response, 200, await measureHistory.load()); return; }
       if (path === '/api/key-store' && request.method === 'GET') { json(response, 200, { ...await accounts.keyStoreState(), platform: system }); return; }
-      if (path === '/api/browsers' && request.method === 'GET') {
-        json(response, 200, { browsers: browsers.list().map((item) => ({ ...item, current: item.id === browser })), lasting: mayLast(https), update: false }); return;
-      }
       if (path === '/api/login-start' && request.method === 'GET') { json(response, 200, await loginStartState()); return; }
       if (path === '/api/variables' && request.method === 'GET') { json(response, 200, variables()); return; }
       if (path === '/api/profiles' && request.method === 'GET') {
@@ -709,19 +706,6 @@ if (flag('--help') || flag('-h')) {
           if ((await readBody())?.confirmation !== keysMatch[1]) throw new Error('Invalid account ID.');
           try { await accounts.removeKeys(keysMatch[1]); } finally { reader.forget(keysMatch[1]); }
           json(response, 200, { removed: true }); return;
-        }
-        const browserMatch = path.match(/^\/api\/browsers(?:\/([\da-f-]{36}))?$/);
-        if (browserMatch && request.method === 'DELETE') {
-          const [, id] = browserMatch;
-          if (!id && (await readBody())?.confirmation !== 'others') throw new Error('Invalid settings.');
-          if (id === browser) throw new Error(notItself);
-          // They are out at once. A key that is being stored right now comes before the removal, so the answer waits for it.
-          json(response, 200, { removed: await browsers.remove(id ? [id] : browsers.list().map((item) => item.id).filter((item) => item !== browser), accounts.settled) }); return;
-        }
-        if (path === '/api/browsers/restore' && request.method === 'POST') {
-          const ids = (await readBody())?.ids;
-          if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw new Error('Invalid settings.');
-          json(response, 200, { restored: await browsers.restore(ids) }); return;
         }
         if (path === '/api/login-start' && request.method === 'PUT') {
           const { on, offerAnswered } = await readBody() ?? {};

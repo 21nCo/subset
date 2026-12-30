@@ -1,3 +1,6 @@
+import { browserClient, sessionStorageFor } from '@subset.dev/local-access/browser-client';
+import type { BrowserClient } from '@subset.dev/local-access/browser-client';
+export type { Access, AllowedBrowsers } from '@subset.dev/local-access/browser-client';
 import { credentialEnvAllowed, readUsageStatus, type UsageAccount, type UsageProvider, type UsageStatus } from '../index.js';
 import { isUsageHistory, type UsageHistory } from '../history.js';
 import { isMeasureHistory, type MeasureHistory } from '../measure-history.js';
@@ -18,12 +21,6 @@ export interface ConnectedProfile {
 }
 export interface StoredKey { since?: string; removed?: true; /** The variable it was copied from, while that is set. */ variable?: { name: string; same: boolean } }
 export interface KeyStore { ok: boolean; reason?: 'unavailable' | 'locked'; platform: 'mac' | 'windows' | 'linux' }
-export interface Access { /** Null when the browser does not say its own name. */ browser: string | null; command?: string; platform: KeyStore['platform']; /** Missing in a program from before 0.5.0. */ version?: string }
-export type BrowserState = 'waiting' | 'queued' | 'no' | 'late' | 'unavailable' | 'paused' | 'full' | 'yes';
-export interface BrowserRequest { id: string; number: string; secret: string; state: BrowserState }
-export interface BrowserAnswer { state: BrowserState; retryAt?: string }
-export interface AllowedBrowser { id: string; name: string | null; addedAt: string; lastUsedAt: string; current: boolean }
-export interface AllowedBrowsers { browsers: AllowedBrowser[]; /** Sign-ins go on after Usage stops. */ lasting: boolean; /** A newer Devroll would make them last. */ update: boolean }
 export interface LoginStart { supported: boolean; on: boolean; reason?: 'npx' | 'platform' | 'moved'; /** The question was never answered. */ offer: boolean }
 export interface Connection {
   id: string; authUrl?: string | null; state: 'starting' | 'pending' | 'validating' | 'connected' | 'cancelled' | 'error';
@@ -39,8 +36,7 @@ export interface Addition {
 }
 export interface CheckResult { state: UsageAccount['state']; errors: UsageAccount['errors']; gives: string[] }
 export interface Snapshot { status: UsageStatus; leftOut: number; history?: UsageHistory; measures?: MeasureHistory }
-export interface LocalActions {
-  startSession(): Promise<boolean>;
+export interface LocalActions extends BrowserClient {
   profiles(): Promise<ConnectedProfile[]>;
   preferences(): Promise<Preferences>;
   setPreferences(localCredentials: boolean): Promise<Preferences>;
@@ -57,16 +53,6 @@ export interface LocalActions {
   /** Asks the provider first. The old key stays until the new one is accepted and saved. */
   setKeys(id: string, keys: Record<string, string> | 'variables', unchecked?: boolean): Promise<{ saved: boolean; check: CheckResult | null }>;
   removeKeys(id: string): Promise<unknown>;
-  /** The next five work without a session. */
-  access(): Promise<Access>;
-  askBrowser(): Promise<BrowserRequest | BrowserAnswer>;
-  /** With 'yes' this page has its session. */
-  browserAnswer(request: BrowserRequest): Promise<BrowserAnswer>;
-  showAgain(request: BrowserRequest): Promise<BrowserAnswer>;
-  stopAsking(request: BrowserRequest): Promise<unknown>;
-  browsers(): Promise<AllowedBrowsers>;
-  dropBrowsers(which: string | 'others'): Promise<string[]>;
-  restoreBrowsers(ids: string[]): Promise<string[]>;
   loginStart(): Promise<LoginStart>;
   setLoginStart(on: boolean): Promise<LoginStart>;
   endLoginOffer(): Promise<LoginStart>;
@@ -115,10 +101,7 @@ export function validAddition(body: Addition) {
 }
 
 export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
-  let unstored = '';
-  const key = () => {
-    try { return localStorage.getItem(sessionKeyName) ?? unstored; } catch { return unstored; }
-  };
+  const { key, keep } = sessionStorageFor(sessionKeyName);
   async function api<T>(path: string, method = 'GET', body?: object, more?: Record<string, string>, allow: number[] = []): Promise<T> {
     const response = await send('/api/' + path, {
       method, cache: 'no-store', redirect: 'error',
@@ -135,13 +118,6 @@ export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
   const submit = <T>(path: string, body: Addition) => validAddition(body)
     ? api<T>(path, 'POST', body) : Promise.reject(new DashboardError('Check the variable name and ID.'));
   const profile = (id: string) => 'profiles/' + pathId(id);
-  const keep = (session: unknown) => {
-    if (typeof session !== 'string' || !session) return;
-    unstored = session;
-    try { localStorage.setItem(sessionKeyName, session); } catch { /* It then lasts as long as this page. */ }
-  };
-  const asked = (request: BrowserRequest, method: string, end = '') =>
-    api<BrowserAnswer & { session?: string }>('browser-request/' + pathId(request.id) + end, method, undefined, { 'X-Subset-Browser-Request': request.secret }, [409, 429]);
   return {
     async status({ quiet } = {}) {
       const read = readUsageStatus(await api(quiet ? 'status?quiet=1' : 'status'));
@@ -159,16 +135,7 @@ export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
       return value;
     },
     local: {
-      async startSession() {
-        const nonce = /^#session=([\w-]+)$/.exec(location.hash)?.[1];
-        if (!nonce) return false;
-        history.replaceState(null, '', location.pathname + location.search);
-        try {
-          const opened = await api<{ session: string }>('session', 'POST', { nonce });
-          keep(opened.session);
-        } catch { /* Already used links may still have a valid session. */ }
-        return true;
-      },
+      ...browserClient(api, keep, pathId),
       profiles: async () => (await api<{ profiles: ConnectedProfile[] }>('profiles')).profiles,
       preferences: () => api('preferences'),
       setPreferences: (localCredentials) => api('preferences', 'PUT', { localCredentials }),
@@ -183,18 +150,6 @@ export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
       teams: async (body) => (await api<{ teams: Array<{ id: string; name: string }> | null }>('teams', 'POST', body)).teams,
       setKeys: (id, keys, unchecked) => api(profile(id) + '/keys', 'PUT', { ...(keys === 'variables' ? { fromVariables: true } : { keys }), ...(unchecked ? { unchecked } : {}) }),
       removeKeys: (id) => api(profile(id) + '/keys', 'DELETE', { confirmation: id }),
-      access: () => api('access'),
-      askBrowser: () => api('browser-request', 'POST', {}, undefined, [409, 429]),
-      async browserAnswer(request) {
-        const { session, ...answer } = await asked(request, 'GET');
-        if (answer.state === 'yes') keep(session);
-        return answer;
-      },
-      showAgain: (request) => asked(request, 'POST', '/show'),
-      stopAsking: (request) => asked(request, 'DELETE'),
-      browsers: () => api('browsers'),
-      dropBrowsers: async (which) => (await (which === 'others' ? api<{ removed: string[] }>('browsers', 'DELETE', { confirmation: 'others' }) : api<{ removed: string[] }>('browsers/' + pathId(which), 'DELETE'))).removed,
-      restoreBrowsers: async (ids) => (await api<{ restored: string[] }>('browsers/restore', 'POST', { ids })).restored,
       loginStart: () => api('login-start'),
       setLoginStart: (on) => api('login-start', 'PUT', { on }),
       endLoginOffer: () => api('login-start', 'PUT', { offerAnswered: true }),

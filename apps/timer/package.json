@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@21n/fonts": "1.0.1",
+    "@subset.dev/local-access": "*",
     "@subset.dev/timer-core": "*",
     "@subset.dev/ui": "*",
     "phosphor-svelte": "3.1.0",
