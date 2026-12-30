@@ -363,7 +363,7 @@ test('each way a needed key can be missing has its own code, and only a closed s
   const { id } = await accounts.addProvider(kinds.openrouter.input('test-key-one'));
   const profile = await profileOf(accounts, id);
   for (const [given, code, kept] of [['locked', 'key_store_locked', 11], ['refused', 'key_store_refused', 11],
-    ['unavailable', 'key_store_unavailable', undefined], ['failed', 'key_store_failed', undefined], ['gone', 'key_gone', undefined]]) {
+    ['unavailable', 'key_store_unavailable', undefined], ['failed', 'key_store_failed', 11], ['gone', 'key_gone', undefined]]) {
     const { reader, sent, pass } = clockedReader(accounts, routerAnswer);
     reason = undefined;
     memory.entries.set(profile.credentials.key, 'test-key-one');

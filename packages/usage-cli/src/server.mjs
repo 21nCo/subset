@@ -135,12 +135,15 @@ async function recordedStatus() {
 }
 
 // Keys the key store refused. A page that refreshes by itself must not bring the system's question back each time.
-const refusedKeys = new Set();
+// macOS says 'failed' for a wrong password, a locked keychain and a forbidden entry alike.
+const refusedKeys = new Map();
+const wasRefused = (reason) => reason === 'refused' || (reason === 'failed' && process.platform === 'darwin');
 async function keysFor(profile) {
   const reference = JSON.stringify(referencesOf(profile));
-  if (refusedKeys.has(reference)) return { env: process.env, missing: referencesOf(profile).map(([slot]) => ({ slot, reason: 'refused' })) };
+  if (refusedKeys.has(reference)) return { env: process.env, missing: referencesOf(profile).map(([slot]) => ({ slot, reason: refusedKeys.get(reference) })) };
   const answer = await accounts.keysFor(profile);
-  if (answer.missing.some(({ reason }) => reason === 'refused')) refusedKeys.add(reference);
+  const refused = answer.missing.find(({ reason }) => wasRefused(reason));
+  if (refused) refusedKeys.set(reference, refused.reason);
   return answer;
 }
 const reader = createReader({ keysFor });

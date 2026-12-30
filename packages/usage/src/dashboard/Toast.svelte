@@ -9,6 +9,7 @@
   let box = $state<HTMLElement>();
   let undo = $state<HTMLElement>();
   let otherWindow = $state(false);
+  let closed = $state(0);
   let previousUndo: string | null = null;
   /** Nothing behind or above an open window can be clicked, so a message there has words only. */
   const above = $derived(!!store.detailId || !!store.resetsId || !!store.trendId || otherWindow);
@@ -18,10 +19,16 @@
     if (previousUndo && !id && undo?.contains(document.activeElement)) focusPageHeading();
     previousUndo = id;
   });
+  $effect(() => {
+    const again = () => { closed++; };
+    document.addEventListener('close', again, true);
+    return () => document.removeEventListener('close', again, true);
+  });
   // The top layer shows the last one opened in front, so a message is opened again once a window is there.
   $effect(() => {
     const has = !!store.toast || !!store.undoId;
-    void above;
+    // Not `above`: it holds the answer from before, so it does not change when the window that was open has closed.
+    void [store.detailId, store.resetsId, store.trendId, closed];
     otherWindow = has && !!document.querySelector('dialog[open]');
     if (!box?.showPopover) return;
     const shown = box.matches(':popover-open');

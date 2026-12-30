@@ -5,15 +5,16 @@ import { reasonOf } from './key-store.mjs';
 import { isRecord, readStateFile, valueToReplace, writeStateFile } from './state-files.mjs';
 
 export const pasteKey = 'Paste the key without spaces or line breaks.';
+export const keyTooLong = 'Windows keeps keys of at most 1,280 characters, and this one is longer. Put it in a variable instead.';
 export const oneKeyEach = 'Each field needs a key of its own.';
 export const accountKeyLeft = 'The account was removed, but its key could not be deleted. Subset tries again when it next starts.';
 export const oldKeyLeft = 'The key was changed, but the old one could not be deleted. Subset tries again when it next starts.';
 export const keyStoreUnavailable = 'This computer has no safe place where Subset can keep a key.';
 export const keyStoreLocked = 'The key store is locked, so the key is not saved.';
-export const keyStoreRefused = 'The key store refused access, so the key is not saved.';
-export const keyStoreFailed = 'The key could not be saved.';
+export const keyStoreRefused = 'The key store refused access or could not show its window, so the key is not saved.';
+export const keyStoreFailed = 'The key could not be saved. The key store may be locked, the password may have been wrong, or access was not allowed. Unlock it and try again.';
 /** Every message above, for the list of errors that may reach the page. */
-export const keyMessages = [pasteKey, oneKeyEach, accountKeyLeft, oldKeyLeft, keyStoreUnavailable, keyStoreLocked, keyStoreRefused, keyStoreFailed];
+export const keyMessages = [pasteKey, keyTooLong, oneKeyEach, accountKeyLeft, oldKeyLeft, keyStoreUnavailable, keyStoreLocked, keyStoreRefused, keyStoreFailed];
 
 const notSaved = { unavailable: keyStoreUnavailable, locked: keyStoreLocked, refused: keyStoreRefused, failed: keyStoreFailed };
 const storeError = (reason) => Object.assign(new Error(notSaved[reason]), { code: `key_store_${reason}` });
@@ -56,9 +57,10 @@ export function copiedOf(item) {
 }
 
 export const isKey = (value) => typeof value === 'string' && /^[\x21-\x7e]{1,2048}$/.test(value);
-export function cleanKey(value) {
+export function cleanKey(value, platform = process.platform) {
   const key = typeof value === 'string' && /^[ \r\n]*([\x21-\x7e]{1,2048})[ \r\n]*$/.exec(value)?.[1];
   if (!key) throw new Error(pasteKey);
+  if (platform === 'win32' && key.length > 1280) throw new Error(keyTooLong);
   return key;
 }
 

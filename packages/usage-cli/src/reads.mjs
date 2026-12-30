@@ -117,13 +117,14 @@ const lostKey = {
   removed: { code: 'key_removed', message: 'The key was removed. Paste a new one.' },
   gone: { code: 'key_gone', message: 'The key is no longer in the system\'s key store. Paste it again.' },
   locked: { code: 'key_store_locked', message: 'The system\'s key store is locked. Unlock it and refresh.' },
-  refused: { code: 'key_store_refused', message: 'The system\'s key store refused access. Refresh, and allow it when you are asked.' },
+  refused: { code: 'key_store_refused', message: 'The system\'s key store refused access or could not show its window. Refresh at the computer itself, and allow it when you are asked.' },
   unavailable: { code: 'key_store_unavailable', message: unusable },
-  failed: { code: 'key_store_failed', message: unusable },
+  // macOS does not say which of these it was.
+  failed: { code: 'key_store_failed', message: 'The system\'s key store did not give the key. It may be locked, the password may have been wrong, or access was not allowed. Unlock it, refresh, and allow it when you are asked.' },
 };
 const lostError = (reason) => ({ ...(lostKey[reason] ?? lostKey.failed), kind: 'missing_key' });
 // The key is still there, so what it last read is still this account's.
-const passing = (reason) => reason === 'locked' || reason === 'refused';
+const passing = (reason) => ['locked', 'refused', 'failed'].includes(reason);
 
 /** The answer for an account that cannot be asked, because the key it needs is not there. */
 function withoutKey(profile, reason, previous) {

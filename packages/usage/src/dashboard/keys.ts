@@ -62,8 +62,8 @@ export function stopText(item: Provider, stop: KeyStop, words: PlaceWords): stri
     id: `${from} doesn’t know this ID, or it doesn’t belong to this ${word}. Check it.`,
     offline: `${from} isn’t answering, so your ${word} couldn’t be checked. It is still in the field.`,
     locked: `${unsaved}: ${words.store} is locked. Try again, and enter ${words.password} when ${words.computer} asks for it.`,
-    denied: `${unsaved}: ${words.computer} didn’t let Subset use ${words.short}. Try again, and choose Allow when ${words.computer} asks.`,
-    unsaved: `${unsaved}. Try again.`,
+    denied: `${unsaved}: ${words.computer} didn’t let Subset use ${words.short}, or couldn’t ask you. Try again at ${words.computer}, and choose Allow when it asks.`,
+    unsaved: `${unsaved}. ${words.store[0].toUpperCase()}${words.store.slice(1)} may be locked, ${words.password} may have been wrong, or access wasn’t allowed. Unlock it and try again.`,
     nowhere: 'This computer has no safe place where Subset can keep a key.',
     other: `Subset couldn’t check your ${word}. It is still in the field. Try again.`,
   }[stop.fail];

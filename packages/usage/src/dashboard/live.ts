@@ -75,7 +75,8 @@ function lostText(code: string): string {
   if (code === 'key_removed') return 'You removed its key. Paste one to read this account again.';
   if (code === 'key_gone') return `Its key is no longer in ${store}. Paste it again to read this account.`;
   if (code === 'key_store_locked') return `${upper(store)} is locked, so Subset can’t get this key. Try again, and enter ${password} when ${computer} asks for it.`;
-  if (code === 'key_store_refused') return `${upper(computer)} didn’t let Subset use ${short}, so it can’t get this key. Try again, and choose Allow when ${computer} asks.`;
+  if (code === 'key_store_refused') return `${upper(computer)} didn’t let Subset use ${short}, or couldn’t ask you, so it can’t get this key. Try again at ${computer}, and choose Allow when it asks.`;
+  if (code === 'key_store_failed') return `Subset couldn’t get this key. ${upper(store)} may be locked, ${password} may have been wrong, or access wasn’t allowed. Unlock it, try again, and choose Allow when ${computer} asks.`;
   return `Subset can’t use ${store} now, so it can’t get this key. Try again.`;
 }
 /** How the service ends its message about a refused key that this computer keeps. The agent's view has no profile that says so. */
