@@ -43,6 +43,10 @@ final class TimerController {
     private let alertDaemon: AlertHandlerDaemon
     private let notifications: UserNotifying
     private let presenter: AlertPresenter
+    private let browserPrompt: BrowserPrompting
+    /// Opens a link in the default browser; false when macOS could not.
+    private let openURL: (URL) -> Bool
+    private let boardLimits: BoardServer.Limits
     /// Counts permission checks, so an older answer that arrives late is ignored.
     private var permissionChecks = 0
     /// Set while macOS may be asking the user; its answer is the one that counts.
@@ -78,11 +82,16 @@ final class TimerController {
     }
 
     init(paths: DaemonPaths = .resolve(), services: Services? = nil, alertDaemon: AlertHandlerDaemon? = nil,
-         notifications: UserNotifying = SystemUserNotifications(), sounds: SoundPlaying = SystemSoundPlayer()) {
+         notifications: UserNotifying = SystemUserNotifications(), sounds: SoundPlaying = SystemSoundPlayer(),
+         browserPrompt: BrowserPrompting? = nil, boardLimits: BoardServer.Limits = .init(),
+         openURL: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
         self.paths = paths
         self.services = services ?? .live(paths)
         self.alertDaemon = alertDaemon ?? DaemonClient(paths: paths)
         self.notifications = notifications
+        self.browserPrompt = browserPrompt ?? BrowserPrompt()
+        self.boardLimits = boardLimits
+        self.openURL = openURL
         presenter = AlertPresenter(notifications: notifications, sounds: sounds)
     }
 
@@ -227,100 +236,41 @@ final class TimerController {
         }
     }
 
-    /// Opens the web board: runs `cli serve`, which opens the browser, or reopens the one already serving.
+    /// Opens the web board with a new one-time link from the board server, which is started first if none runs.
     func openBoard() {
         guard case .ready(let runtime) = setup else { return }
         openBoard(runtime)
     }
 
-    /// The one `serve` process this app runs: while it starts, Open Board waits for it (`serve` opens the browser
-    /// once it listens) instead of starting another, so Quit always has every board process to stop.
+    /// The one `serve` process this app runs: Open Board while it starts waits for it instead of starting another, so
+    /// Quit always has every board process to stop.
     func openBoard(_ runtime: Runtime) {
-        if let board, board.process.isRunning {
-            if let url = board.url { NSWorkspace.shared.open(url) }
-            return
-        }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: runtime.node)
-        process.arguments = [runtime.cli, "serve", "--json"]
-        var environment = ProcessInfo.processInfo.environment
-        environment["SUBSET_TIMER_DATA_DIR"] = paths.dataDir
-        process.environment = environment
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
-        process.standardInput = FileHandle.nullDevice
-        let firstLine = Task { await Self.served(output) }
-        process.terminationHandler = { [weak self] process in
-            let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            let failed = process.terminationReason == .exit && process.terminationStatus != 0
-            Task { @MainActor in
-                let served = await firstLine.value
-                guard let self else { return }
-                if self.board?.process === process { self.board = nil }
-                if failed { self.onError(Served.failureMessage(served, errors: message, status: process.terminationStatus)) }
-            }
-        }
+        if let board { return board.openBoard() }
         do {
-            try process.run()
+            var started: BoardServer?
+            let server = try BoardServer(runtime: runtime, dataDir: paths.dataDir, limits: boardLimits, prompt: browserPrompt, open: openURL) { [weak self] problem in
+                guard let self else { return }
+                if board === started { board = nil }
+                if let problem { onError(problem) }
+            }
+            started = server
+            server.onProblem = { [weak self, weak server] problem in
+                // A server that was stopped for not answering is replaced by the next Open Board.
+                if let self, let server, board === server, server.isStopping { board = nil }
+                self?.onError(problem)
+            }
+            board = server
+            server.openBoard()
         } catch {
-            try? output.fileHandleForWriting.close()
             onError("Could not open the Timer board: \(error.localizedDescription)")
-            return
-        }
-        board = Board(process: process)
-        Task { [weak self] in
-            if case .serving(let url)? = await firstLine.value, let self, self.board?.process === process { self.board?.url = url }
         }
     }
 
-    /// The board process, and its URL once `serve` is listening. The URL's fragment holds that run's token, which lets a
-    /// browser use the board, so it is only ever opened: never shown or logged.
-    struct Board {
-        let process: Process
-        var url: URL?
-    }
-
-    private(set) var board: Board?
-
-    /// `serve --json`'s first stdout line: `{"url":…,"port":…}` once listening, or `{"error":{"code":…,"message":…}}`,
-    /// since `--json` reports failures on stdout rather than stderr.
-    enum Served: Equatable {
-        case serving(URL)
-        case failed(String)
-
-        init?(line: Data) {
-            struct Line: Decodable {
-                struct Failure: Decodable { var message: String }
-                var url: URL?
-                var error: Failure?
-            }
-            guard let decoded = try? JSONDecoder().decode(Line.self, from: line) else { return nil }
-            if let url = decoded.url { self = .serving(url) } else if let message = decoded.error?.message { self = .failed(message) } else { return nil }
-        }
-
-        /// The CLI's own error, else what `serve` wrote to stderr, else its exit code.
-        static func failureMessage(_ served: Served?, errors: String, status: Int32) -> String {
-            if case .failed(let message)? = served { return message }
-            let errors = errors.trimmingCharacters(in: .whitespacesAndNewlines)
-            return errors.isEmpty ? "The Timer board stopped (exit code \(status))." : errors
-        }
-    }
-
-    nonisolated private static func served(_ output: Pipe) async -> Served? {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                var line = Data()
-                while let byte = try? output.fileHandleForReading.read(upToCount: 1), let first = byte.first, first != 0x0A { line.append(first) }
-                continuation.resume(returning: Served(line: line))
-            }
-        }
-    }
+    private(set) var board: BoardServer?
 
     /// Stops the board server this app started, whether it is still starting or serving. The daemon keeps running.
     func stopBoard() {
-        board?.process.terminate()
+        board?.stop()
     }
 }
 

@@ -62,6 +62,7 @@ Web
   serve                   Open the local Timer board in the browser until Ctrl-C
     --port <n>            Use this port, failing when it is taken (default: 4175, or the next free one)
     --no-open             Print a one-time link without opening the browser
+    --app-channel         For the Timer Mac app: talk with it on stdin and stdout, and stop when it quits
 
 Options
   --json                  Print the result, or {"error":{"code","message"}}, as JSON on stdout
@@ -196,6 +197,7 @@ export async function main(io) {
       loadName: io.loadName,
       version: VERSION,
       untilStopped: io.untilStopped,
+      appPipes: io.appPipes,
       serveMcp: io.serveMcp,
       cli,
       print

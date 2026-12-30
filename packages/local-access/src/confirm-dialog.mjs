@@ -34,18 +34,27 @@ function runProgram(program, args, { signal }) {
 const clean = (name) => String(name ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').replace(/[<>&\\]/g, '').trim().slice(0, 60);
 
 /**
+ * What the window says, for a program that shows it itself: the question and the text below it, as plain text. Null
+ * when the number is none, and then there is nothing to ask.
+ */
+export function confirmText({ product, sentence, name, number }) {
+  if (!/^\d{4}$/.test(number)) return null;
+  const shown = clean(name);
+  return { question: question(shown, product), message: text(shown, number, sentence) };
+}
+
+/**
  * Asks the person at this computer. Everything but a clear "Allow" is 'no', or 'late' after two minutes;
  * 'unavailable' means that no window can be shown here.
  * `name` is the browser's own, or null when it says none. `product` is the program's name, and `sentence` says what the browser can do then.
  * @returns {Promise<'yes' | 'no' | 'late' | 'unavailable'>}
  */
 export async function confirmBrowser({ product, sentence, name, number, signal, run = runProgram, platform = process.platform, env = process.env, exists = existsSync }) {
-  if (signal?.aborted || !/^\d{4}$/.test(number)) return 'no';
-  const shown = clean(name);
-  const message = text(shown, number, sentence);
+  const shown = confirmText({ product, sentence, name, number });
+  if (signal?.aborted || !shown) return 'no';
   const allowed = (result) => !signal?.aborted && result.code === 0;
   if (platform === 'darwin') {
-    const result = await run('/usr/bin/osascript', ['-e', SCRIPT, question(shown, product), message], { signal });
+    const result = await run('/usr/bin/osascript', ['-e', SCRIPT, shown.question, shown.message], { signal });
     if (result.missing || (result.code && NO_DESKTOP.test(result.stderr))) return 'unavailable';
     const said = allowed(result) ? result.stdout.trim() : '';
     return said === 'allow' ? 'yes' : said === 'late' ? 'late' : 'no';
@@ -53,10 +62,10 @@ export async function confirmBrowser({ product, sentence, name, number, signal, 
   if (platform !== 'linux' || !(env.DISPLAY || env.WAYLAND_DISPLAY)) return 'unavailable';
   let result;
   if (exists('/usr/bin/zenity')) {
-    result = await run('/usr/bin/zenity', ['--question', '--no-markup', '--default-cancel', '--timeout=120', `--title=${product}`, `--text=${question(shown, product)}\n\n${message}`, '--ok-label=Allow', '--cancel-label=Don’t Allow'], { signal });
+    result = await run('/usr/bin/zenity', ['--question', '--no-markup', '--default-cancel', '--timeout=120', `--title=${product}`, `--text=${shown.question}\n\n${shown.message}`, '--ok-label=Allow', '--cancel-label=Don’t Allow'], { signal });
     if (result.code === 5) return 'late';
   } else if (exists('/usr/bin/kdialog')) {
-    result = await run('/usr/bin/kdialog', ['--title', product, '--yes-label', 'Allow', '--no-label', 'Don’t Allow', '--warningyesno', `${question(shown, product)}\n\n${message}`], { signal });
+    result = await run('/usr/bin/kdialog', ['--title', product, '--yes-label', 'Allow', '--no-label', 'Don’t Allow', '--warningyesno', `${shown.question}\n\n${shown.message}`], { signal });
   } else return 'unavailable';
   if (result.missing) return 'unavailable';
   return allowed(result) ? 'yes' : 'no';

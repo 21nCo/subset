@@ -188,7 +188,15 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         if alert.runModal() == .alertFirstButtonReturn { then() }
     }
 
+    /// Shown from the run loop, not from the task that reports it: a modal alert inside a task would hold back every
+    /// other one, such as the alerts and the window that allows a browser, until it is closed.
     private func showError(_ message: String) {
+        RunLoop.main.perform(inModes: [.common]) {
+            MainActor.assumeIsolated { Self.presentError(message) }
+        }
+    }
+
+    private static func presentError(_ message: String) {
         NSApp.activate()
         let alert = NSAlert()
         alert.alertStyle = .warning

@@ -34,7 +34,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/build.mjs && node --test --test-timeout=60000 test/daemon/*.test.mjs test/cli/*.test.mjs test/serve.test.mjs test/mcp/*.test.mjs",
+    "test": "node scripts/build.mjs && node --test --test-timeout=60000 test/daemon/*.test.mjs test/cli/*.test.mjs test/serve.test.mjs test/app-channel.test.mjs test/mcp/*.test.mjs",
     "prepack": "node scripts/build.mjs && node scripts/build.mjs --check"
   },
   "devDependencies": {
