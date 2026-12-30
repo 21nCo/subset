@@ -99,10 +99,11 @@ npx -y subset.dev timer rm t_ab12cd34 --json     # only when the user asks
 Only when the user asks to see or control their timers in a browser:
 
 ```sh
-npx -y subset.dev timer serve --json   # prints { "url", "port" }, opens the board on 127.0.0.1 port 4175 (or the next free one) and runs until stopped
+npx -y subset.dev timer serve --json             # opens the board and gives its plain address
+npx -y subset.dev timer serve --json --no-open   # prints a private one-time link for the user
 ```
 
-`serve` does not exit by itself, so run it in the background or ask the user to run it in their own terminal, and give them the `url` as printed, including its `#token=` part. It is only a view: timers keep running without it.
+Both commands print `{ "url", "port", "address" }` and keep running until stopped. Give the user the plain `address` after asking Timer to open the board. If you mean to hand the user a one-time link, start with `--no-open` and give them the `url` privately, including its `#session=` part. It is spent when opened. The address is `https://timer.localhost` when available, `https://subset-timer.localhost` when the first name is taken and the second is available, or the loopback address with the port. Timers keep running after `serve` stops.
 
 ## Errors
 

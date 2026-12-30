@@ -10,7 +10,7 @@ import { test as base } from '@playwright/test';
 const CLI = fileURLToPath(new URL('../../../../packages/timer-cli/dist/cli.mjs', import.meta.url));
 
 export interface Board {
-  /** The page's address with this run's token. */
+  /** A one-time link to this test's board. */
   url: string;
   /** Runs one Timer command on the made-up data folder; resolves its JSON. */
   run: (...args: string[]) => any;

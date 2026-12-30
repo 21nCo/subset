@@ -35,7 +35,7 @@ Components: `import Button from '@subset.dev/ui/components/Button.svelte'` (also
 
 `npm run gallery --workspace=@subset.dev/ui` serves a page with every primitive, the appearance picker, and every scheme family in light and dark (development only; never built or shipped).
 
-For each local tool, use `AppearancePanel`, `rememberAppearance`, the shared default scheme and `SiteFooter`, with app-specific settings supplied as snippets. Use `@subset.dev/local-access` for the page’s short name and browser access.
+For each local tool, use `AppearancePanel`, `rememberAppearance`, the shared default scheme and `SiteFooter`, with app-specific settings supplied as snippets. Use `@subset.dev/local-access` for the page’s short name, one-time link and **Use this browser** flow at the plain address.
 
 ## Tokens
 
@@ -77,7 +77,7 @@ Each family pairs a light and a dark scheme. **Default** uses Usage’s blue acc
 
 ## Appearance
 
-Subset fixes the typeface (Twenty One Native) and the shape (Nucleum's semi-rounded app style, TIDY-492). People choose a scheme family and `system`, `light` or `dark`. `parseAppearance` reads a stored value and replaces anything unknown or malformed with the defaults (Default, system); `serializeAppearance` writes one. Hosts decide where to keep it (the standalone hosts use `localStorage`, guarded by try/catch); the package never touches storage.
+Subset fixes the typeface (Twenty One Native) and the shape (Nucleum's semi-rounded app style, TIDY-492). People choose a scheme family and `system`, `light` or `dark`. `parseAppearance` reads a stored value and replaces anything unknown or malformed with the defaults (Default, system); `serializeAppearance` writes one. Standalone hosts use `rememberAppearance` with their own storage key and parser. The helper reads and writes `localStorage` when available, so each browser origin keeps its own choices.
 
 ## Superfunctions and Nucleum reuse review
 
