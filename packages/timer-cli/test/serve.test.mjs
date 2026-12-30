@@ -7,6 +7,7 @@ import { basename, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { build } from 'rolldown';
+import { freePort } from '../../../scripts/fixtures/serve-on-free-port.mjs';
 import { createClient } from '../src/daemon/index.mjs';
 import { removeOpeningPages, writeOpeningPage } from '@subset.dev/local-access/opening-page';
 import { startWebServer, PAGE_PREFIX, PortInUseError } from '../src/serve.mjs';
@@ -26,14 +27,6 @@ async function busyPort(t) {
   await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => blocker.close(resolve)));
   return blocker.address().port;
-}
-
-async function freePort() {
-  const probe = createServer();
-  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const { port } = probe.address();
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
 }
 
 /** One request to the web host with exact headers (a Host or Origin fetch would rewrite). */
