@@ -48,7 +48,7 @@ function assertWrite(result, id) {
   return board;
 }
 
-test('tools/list returns the 12 tools with their schemas, annotations and descriptions', async (t) => {
+test('tools/list returns the 13 tools with their schemas, annotations and descriptions', async (t) => {
   const { mcp, declaration } = await mcpSession(t);
   const tools = await assertManifestContract(mcp, declaration.manifest(), { expectedToolNames: TOOLS });
   assert.deepEqual(tools.map((tool) => tool.name).sort(), TOOLS);
