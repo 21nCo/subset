@@ -200,7 +200,7 @@ test('agent structured content keeps marks but drops internal fields, and text c
 });
 
 test('text keeps the observation time but marks amounts kept after a refused key', () => {
-  const result = text({ state: 'unauthorized', measures: [credit],
+  const result = text({ provider: 'openrouter', state: 'unauthorized', measures: [credit],
     errors: [{ code: 'key_rejected', kind: 'key_rejected', message: 'Key refused.' }] });
   assert.match(result, /observed .*; Key refused\)/);
   assert.match(result, /USD /);
