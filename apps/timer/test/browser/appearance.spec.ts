@@ -37,9 +37,11 @@ test('the keyboard keeps the focus ring in Appearance, on its trigger and on the
   await page.goto(board.url);
   const palette = page.getByRole('button', { name: 'Appearance' });
   await palette.press('Enter');
-  const title = page.getByRole('dialog', { name: 'Appearance' }).getByRole('heading', { name: 'Appearance', exact: true });
-  await expect(title).toBeFocused();
-  await expect(title).not.toHaveCSS('box-shadow', 'none');
+  const dialog = page.getByRole('dialog', { name: 'Appearance' });
+  // Native dialogs can focus the heading or the first control, depending on the browser.
+  const initialFocus = dialog.locator(':focus');
+  await expect(initialFocus).toBeVisible();
+  await expect(initialFocus).not.toHaveCSS('box-shadow', 'none');
   await page.keyboard.press('Escape');
   await expect(palette).toBeFocused();
   await expect(palette).not.toHaveCSS('box-shadow', 'none');
