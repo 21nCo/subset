@@ -40,6 +40,18 @@ for (const viewport of sizes) test(`${viewport.width}px: a Claude account whose 
   });
 });
 
+test('the form says before the button that adding writes into the settings of Claude Code', { timeout: 15000 }, async () => {
+  await scenario(browser, {}, async ({ page, server }) => {
+    await open(page, server);
+    await setup(page, /^Claude\b/);
+    await button(page, /Another Claude Code folder/).click();
+    await page.getByRole('textbox', { name: 'Folder' }).fill('~/.claude-work');
+    await page.getByText('Adding the account then writes a status line command into Claude Code’s settings file, so that it passes its numbers to Subset. Your existing status line keeps working.').waitFor();
+    assert.equal(await page.getByText(/Subset only reads it/).count(), 0);
+    assert.equal(posted(server, 'POST /api/profiles'), 0);
+  });
+});
+
 test('the dashboard explains why local sign-in history is hidden', { timeout: 15000 }, async () => {
   await scenario(browser, {}, async ({ page, server }) => {
     const history = server.snapshot().history;

@@ -3,7 +3,7 @@
   import CheckCircleIcon from 'phosphor-svelte/lib/CheckCircleIcon'; import ArrowClockwiseIcon from 'phosphor-svelte/lib/ArrowClockwiseIcon'; import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon'; import WarningCircleIcon from 'phosphor-svelte/lib/WarningCircleIcon';
   import Icon from '@subset.dev/ui/components/Icon.svelte'; import ListButton from '@subset.dev/ui/components/ListButton.svelte'; import SegmentedControl from '@subset.dev/ui/components/SegmentedControl.svelte'; import Switch from '@subset.dev/ui/components/Switch.svelte'; import TextField from '@subset.dev/ui/components/TextField.svelte'; import TextLink from '@subset.dev/ui/components/TextLink.svelte';
   import KeyField from './KeyField.svelte'; import KeyNeed from './KeyNeed.svelte'; import KeyNote from './KeyNote.svelte'; import type { PlaceWords } from './place.js';
-  import { keyNeed, keyWord, MEASURES, nameOf, secondHint, type Measure, type Method } from './model.js'; import type { SetupForm } from './store.svelte.js'; import { setVariable } from '../providers/set-variable.js';
+  import { keyNeed, keyWord, MEASURES, nameOf, programOf, secondHint, type Measure, type Method } from './model.js'; import type { SetupForm } from './store.svelte.js'; import { setVariable } from '../providers/set-variable.js';
   let { form, words, part = 'all', keep }: { form: SetupForm; words: PlaceWords; part?: 'all' | 'source' | 'name' | 'check'; /** Adds the key without a check. */ keep?: () => void } = $props();
   const names: Record<Method, string> = { key: 'Key', env: 'Environment variable', signin: 'Local sign-in' };
   const item = $derived(form.item!);
@@ -25,7 +25,7 @@
       {#if form.needsLocal}<p class="note">Turn on local sign-ins in Settings to read this sign-in.</p>{/if}
       {#if form.signins.length}<fieldset><legend>Which sign-in</legend>{#each form.signins as option (option.value)}{@const on = form.draft.value === option.value}<ListButton selected={on} aria-pressed={on} disabled={!!option.usedBy} onclick={() => { form.draft.value = option.value; form.draft.folder = ''; form.reset(); }}><span class="way">{option.text}{#if option.from}<small>{option.from}</small>{/if}</span>{#if option.usedBy}<small>Used by {option.usedBy}</small>{/if}</ListButton>{/each}</fieldset>
         {#if picked?.ask === 'folder'}<TextField label="Folder" mono required bind:value={form.draft.folder} oninput={() => form.reset()} maxlength={1024} placeholder={`~/.${item.name.toLowerCase()}-work`} hint="The CLAUDE_CONFIG_DIR you start that account with." />{:else if picked?.ask === 'browser'}<p class="note">Subset opens {item.name} in your browser and keeps this sign-in in a folder of its own. {picked.note ?? ''}</p>{:else}<p class="note">Subset only reads it.</p>{/if}
-      {:else if !form.needsLocal}<p class="note">Uses {item.reads} already on this computer. Subset only reads it.</p>{/if}
+      {:else if !form.needsLocal}<p class="note">Uses {item.reads} already on this computer.{form.canInstall && form.draft.install ? '' : ' Subset only reads it.'}</p>{/if}
     {:else if form.draft.method === 'key'}
       <KeyNeed {item} />
       <KeyField label={`${item.name} ${keyWord(item.id)}`} word={keyWord(item.id)} bind:value={form.draft.keys[first]} focus busy={form.busy} change={() => form.typed(first)} settled={() => void form.lookUp()}
@@ -65,7 +65,7 @@
       {#if form.variablesError}<p class="note error" role="alert">{form.variablesError}</p>{/if}
     {/if}
     {#if form.factory && !form.needsLocal}<TextField label="Home folder" optional mono bind:value={form.draft.folder} oninput={() => form.reset()} maxlength={1024} placeholder="~" hint="Use a separate home per account, started with FACTORY_HOME_OVERRIDE." />{/if}
-    {#if form.canInstall}<div class="collector"><p class="note"><strong>Install the collector</strong><br />Your existing status line keeps working.</p><Switch label="Install the collector" bind:checked={form.draft.install} disabled={form.busy} /></div>{/if}
+    {#if form.canInstall}<div class="collector"><p class="note"><strong>Install the collector</strong><br />Adding the account then writes a status line command into {programOf(item.id)}’s settings file, so that it passes its numbers to Subset. Your existing status line keeps working.</p><Switch label="Install the collector" bind:checked={form.draft.install} disabled={form.busy} /></div>{/if}
   {/if}
   {#if part === 'all' || part === 'name'}<TextField label="Account name" optional bind:value={form.draft.name} oninput={() => form.reset()} maxlength={80} placeholder="Client work" hint={form.siblings.length ? `Shown beside ${form.siblings.map(nameOf).join(', ')}.` : 'Shown wherever this account appears.'} />{/if}
   {#if (part === 'all' || part === 'check') && form.draft.method === 'key'}
