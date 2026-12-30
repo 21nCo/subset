@@ -337,7 +337,7 @@ async function status({ persist = true, identitySession, spendDays, independentI
     // the same reading makes a visible merged connection available to count.
     const { hidden, pinned, ...reading } = owner;
     published.push({ ...reading, id: profile.id, label: profile.label, provider: profile.provider,
-      service: owner.provider, sameAs: owner.sameAs ?? owner.id, resetCredits: null, ...marksOf(profile) });
+      service: profile.login === 'chatgpt' ? 'codex-chatgpt' : 'claude-code', sameAs: owner.sameAs ?? owner.id, resetCredits: null, ...marksOf(profile) });
     aliases?.add(profile.id);
   }
   const current = createUsageStatus(published);

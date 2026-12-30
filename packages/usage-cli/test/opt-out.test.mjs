@@ -278,3 +278,27 @@ test('switching off hides a login shared by a hidden account and a visible one, 
   assert.match(history, /shared/);
   assert.doesNotMatch(history, /pi_login/);
 });
+
+test('hiding either of two tools with one login keeps the other under Claude or ChatGPT', { timeout: 60_000 }, async (t) => {
+  const f = await fixture(t, () => []);
+  const claims = { 'https://api.openai.com/profile': { email: 'both@example.test' }, 'https://api.openai.com/auth': { chatgpt_account_id: 'ws_both' } };
+  const access = ['test', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'test'].join('.');
+  // The Claude login reads the made-up quota. The ChatGPT login has expired, so it is never sent and its reading names no service.
+  for (const [login, service, keys, expires, windows] of [
+    ['claude', 'claude-code', { pi: 'anthropic', opencode: 'anthropic' }, Date.now() + 3_600_000, 1],
+    ['chatgpt', 'codex-chatgpt', { pi: 'openai-codex', opencode: 'openai' }, Date.now() - 60_000, 0],
+  ]) {
+    for (const [tool, key] of Object.entries(keys)) {
+      await mkdir(join(f.env.HOME, tool), { recursive: true });
+      await writeFile(join(f.env.HOME, tool, 'auth.json'), JSON.stringify({ [key]: { type: 'oauth', access, expires } }));
+    }
+    for (const hidden of ['pi', 'opencode']) {
+      await writeFile(f.env.SUBSET_USAGE_PROFILES_FILE, JSON.stringify(Object.keys(keys).map((tool) => (
+        { id: tool, label: '', provider: tool, managed: false, login, dataDir: join(f.env.HOME, tool), ...(tool === hidden ? { hidden: true } : {}) }))));
+      const run = spawnSync(process.execPath, ['src/server.mjs', 'status'], { cwd: hostDirectory, encoding: 'utf8', timeout: 20_000, env: f.env });
+      assert.equal(run.status, 0, run.stderr);
+      const second = JSON.parse(run.stdout).accounts.find(({ id }) => id === 'opencode');
+      assert.deepEqual([second.sameAs, !!second.hidden, second.service, second.windows.length], ['pi', hidden === 'opencode', service, windows], `${login}, ${hidden} hidden`);
+    }
+  }
+});
