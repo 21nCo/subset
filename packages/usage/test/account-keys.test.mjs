@@ -81,7 +81,7 @@ test('the approved words, with each provider’s own word for its key', () => {
   assert.equal(say('openrouter', 'refused'), 'OpenRouter doesn’t accept this key. Copy it again, or make a new one.');
   assert.equal(say('openrouter', 'narrow'), 'OpenRouter accepts this key, but it can’t read quotas, credits, spend or budgets. Paste a management key with Billing, Activity and Budgets on Read Only.');
   assert.equal(say('openrouter', 'offline'), 'There was no answer from OpenRouter, so your key couldn’t be checked. Check your internet connection, wait a minute and try again. It is still in the field.');
-  assert.equal(say('openrouter', 'locked'), 'Your key works, but it isn’t saved yet: your Mac’s Keychain is locked. Try again, and enter your Mac password when your Mac asks for it.');
+  assert.equal(say('openrouter', 'locked'), 'Your key works, but it isn’t saved yet: your Mac’s Keychain is locked, or a window of your Mac is still waiting for you. Answer or close that window, try again, and enter your Mac password when it asks.');
   assert.equal(say('openrouter', 'denied'), 'Your key works, but it isn’t saved yet: your Mac didn’t let Subset use the Keychain, or couldn’t ask you. Try again at your Mac, and choose Allow when it asks.');
   assert.equal(say('openrouter', 'unsaved'), 'Your key works, but it isn’t saved yet. Your Mac’s Keychain may be locked, your Mac password may have been wrong, or access wasn’t allowed. Unlock it and try again.');
   assert.match(say('depot', 'refused'), /accept this token/);
