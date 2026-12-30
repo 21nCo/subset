@@ -10,6 +10,7 @@ on:
       - 'packages/timer/**'
       - 'packages/timer-cli/**'
       - 'apps/timer/**'
+      - 'packages/ui/**'
       - '.github/workflows/timer.yml'
   push:
     branches: [dev, main]
@@ -18,6 +19,7 @@ on:
       - 'packages/timer/**'
       - 'packages/timer-cli/**'
       - 'apps/timer/**'
+      - 'packages/ui/**'
       - '.github/workflows/timer.yml'
 
 permissions:
