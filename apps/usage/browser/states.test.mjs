@@ -166,7 +166,7 @@ test('Home and the page of the provider say the same about a half used quota tha
     await text(page, words).waitFor();
     assert.equal(await page.getByText('All have room').count(), 1, 'Only the budgets');
     const figure = page.locator('.figures > div', { hasText: 'Quotas over 85%' });
-    assert.equal(await figure.innerText(), 'Quotas over 85%\n0\n1 runs out before the reset');
+    assert.equal((await figure.innerText()).trim(), 'Quotas over 85%\n0\n1 runs out before the reset');
     assert.equal(await figure.locator('.hot').count(), 0, 'None is over 85%, so the 0 is no warning');
     await at(page, 'coding/codex-chatgpt', /ChatGPT/);
     await text(page, new RegExp(words.replace('Runs out', '(Runs o|O)ut'))).waitFor();
