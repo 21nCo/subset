@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { chmod, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,12 +17,17 @@ import { emptyMeasureHistory, isMeasureHistory, recordMeasureHistory, removeMeas
 import { measuresOf } from '@subset.dev/usage-core/measures';
 import { busy, full, marksOf, maxAccounts } from './key-accounts.mjs';
 import { collectorOffAfterFailedRemoval, createAccounts, independentUsage, localSignInsOff } from './accounts.mjs';
+import { browserName, cookieName, createBrowsers, createRequests, outlivesUsage } from './browsers.mjs';
+import { confirmBrowser } from './confirm-dialog.mjs';
 import { claimServe } from './instance.mjs';
+import { createLoginStart, needsInstall, notOurs } from './login-start.mjs';
 import { createReader, publicAccounts, withFallback } from './reads.mjs';
 import { removeOpeningPages, writeOpeningPage } from './opening-page.mjs';
 import { ownFolder, ownSignIns, removeForeignCollectors, safeAbove } from './own-folder.mjs';
-import { createSession } from './session.mjs';
+import { createLinks } from './session.mjs';
 import { readStateFile, setAsidePrefix, valueToReplace, writeStateFile } from './state-files.mjs';
+import { accountKeyLeft, credentialsOf, keyMessages, referencesOf } from './stored-keys.mjs';
+import { vercelTeams } from './vercel-teams.mjs';
 
 // Source (src/server.mjs) and bundle (dist/cli.mjs) both sit one level below the package root.
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -129,8 +134,30 @@ async function recordedStatus() {
   } finally { recording.delete(removed); }
 }
 
-const reader = createReader();
+// Keys the key store refused. A page that refreshes by itself must not bring the system's question back each time.
+const refusedKeys = new Set();
+async function keysFor(profile) {
+  const reference = JSON.stringify(referencesOf(profile));
+  if (refusedKeys.has(reference)) return { env: process.env, missing: referencesOf(profile).map(([slot]) => ({ slot, reason: 'refused' })) };
+  const answer = await accounts.keysFor(profile);
+  if (answer.missing.some(({ reason }) => reason === 'refused')) refusedKeys.add(reference);
+  return answer;
+}
+const reader = createReader({ keysFor });
 const checks = new Map();
+const checkSalt = randomBytes(32);
+
+/** A key is taken when the provider answered it and it reads something: also only a part, or when the account is over a limit. */
+const accepted = ({ state, errors, gives }) => ['ok', 'partial', 'blocked'].includes(state)
+  && !errors.some(({ kind }) => ['key_rejected', 'missing_key'].includes(kind) || (!gives.length && ['no_permission', 'plan_required', 'wrong_scope'].includes(kind)));
+
+/** The Vercel teams for a pasted token or a variable, or null. The token is used for this one question only. */
+async function teamsOf({ provider, keys, credentials } = {}) {
+  const pasted = keys?.team;
+  const name = pasted === undefined ? credentials?.team : 'VERCEL_TOKEN';
+  if (typeof name !== 'string' || (pasted !== undefined && typeof pasted !== 'string')) return null;
+  return vercelTeams({ id: 'teams', provider, credentials: { team: name } }, { env: pasted === undefined ? process.env : { [name]: pasted } });
+}
 
 function variables() {
   const names = Object.keys(process.env).sort();
@@ -141,11 +168,14 @@ function variables() {
 
 // Use the same validation and read pool as a saved account. A probe has its own
 // temporary ID so it cannot inherit old values, or change a saved account's wait.
-function checkProfile(input) {
-  const profile = accounts.candidateFor(input);
+function checkProfile(profile) {
   if (!profile.credentials && !profile.credentialEnv) throw new Error('Invalid usage account configuration.');
   const adapter = adapterFor(profile.provider);
-  const key = adapter.kind === 'key' ? adapter.sourceKey(profile)
+  // A pasted key has a new reference each time, so its keyed digest tells a repeated check from a new one.
+  const pasted = accounts.secretsOf(profile);
+  const key = pasted ? JSON.stringify([profile.provider, profile.scope, profile.cursorUserId, ...Object.entries(credentialsOf(profile))
+    .map(([slot, name]) => [slot, pasted.has(name) ? createHmac('sha256', checkSalt).update(pasted.get(name)).digest('hex') : name])])
+    : adapter.kind === 'key' ? adapter.sourceKey(profile)
     : JSON.stringify([profile.provider, profile.credentialEnv, profile.cursorUserId]);
   const now = Date.now();
   for (const [source, entry] of checks) if (entry.until <= now) checks.delete(source);
@@ -437,7 +467,9 @@ async function attachPlainName(port, signal) {
   }
 }
 
+const notItself = 'This browser cannot remove itself.';
 const publicErrors = new Set([
+  needsInstall, notOurs, notItself, ...keyMessages,
   full, busy, collectorOffAfterFailedRemoval, localSignInsOff, 'The account was removed, but its history could not be cleared.',
   'Expected a JSON request.', 'Request is too large.', 'Invalid JSON request.',
   'The current Codex home is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
@@ -565,12 +597,35 @@ if (flag('--help') || flag('-h')) {
       if (mac) await printLink(link);
     }
   };
-  // The browser cookie jar is shared by every port of 127.0.0.1, so the name carries the port.
-  const session = createSession(() => `subset_usage_${port}`);
+  const links = createLinks();
+  const browsers = createBrowsers({ file: resolve(dataRoot, 'usage-browsers.json') });
+  const requests = createRequests({ confirm: confirmBrowser });
+  const systems = { darwin: 'mac', win32: 'windows' };
+  const system = systems[process.platform] ?? 'linux';
+  const loginStart = createLoginStart({ programs: dirname(collectorShim), script: fileURLToPath(import.meta.url), settings: {
+    ...(dataDirectory ? { SUBSET_USAGE_DATA_DIR: dataDirectory } : {}), ...(customProfiles ? { SUBSET_USAGE_PROFILES_FILE: profilesFile } : {}),
+    ...(requested === undefined ? {} : { SUBSET_USAGE_PORT: String(requested) }),
+  } });
+  const loginStartState = async () => {
+    const state = await loginStart.state();
+    return { ...state, offer: state.supported && !state.on && !state.reason && !await accounts.loginStartOffered() };
+  };
+  /** What DevFn says about its settings, once the name works: 'owner', or 'open' for other programs too. */
+  let settingsAccess;
+  let settled;
+  const mayLast = (https) => outlivesUsage({ https, settingsAccess });
+  /** Lets a browser in: its cookie goes to the browser, and its page key is returned for the page. */
+  async function letIn(request, response, https) {
+    const name = browserName(request.headers['user-agent']);
+    const { cookie, key, lasting } = await browsers.add({ name, https, lasting: mayLast(https) });
+    // 400 days is the longest that browsers keep a cookie.
+    response.setHeader('Set-Cookie', `${cookieName(https, port)}=${cookie}; HttpOnly; ${https ? 'Secure; ' : ''}SameSite=Strict; Path=/${lasting ? '; Max-Age=34560000' : ''}`);
+    return key;
+  }
   // The link never has the plain name over http: browsers may look for a `.localhost` name on [::1] first, where
   // another user could listen on this port and read the code. With https, only DevFn's proxy has the certificate.
   let address;
-  const openingUrl = () => `${address}/#session=${session.nonce()}`;
+  const openingUrl = () => `${address}/#session=${links.nonce()}`;
   // Two servers must not write the same files: the data directory, and the profiles and preferences.
   const details = { profilesFile, dataRoot, web };
   let claim;
@@ -599,6 +654,9 @@ if (flag('--help') || flag('-h')) {
   removeOpeningPages(dataRoot);
   process.once('exit', () => removeOpeningPages(dataRoot));
   await accounts.sweepSignIns().catch((error) => logFailure('removing abandoned sign-ins', error));
+  // Not awaited: a key store that does not answer would hold the start.
+  void accounts.sweepKeys().catch((error) => logFailure('removing unused keys', error));
+  await loginStart.repair().catch((error) => logFailure('updating the start at login', error));
   await writeCollectorShim().catch(() => process.stderr.write('Could not write the collector shim; installed status lines may not collect.\n'));
   const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
   // Every accepted Host with the one Origin that belongs to it; filled once the port is known.
@@ -615,6 +673,10 @@ if (flag('--help') || flag('-h')) {
     if (path.startsWith('/api/') && (request.headers['x-subset-request'] !== '1' || ['cross-site', 'same-site'].includes(request.headers['sec-fetch-site']))) {
       response.writeHead(403).end(); return;
     }
+    // The https name works a moment before DevFn's answer about it is here.
+    const https = ownOrigin.startsWith('https:');
+    if (https) await settled;
+    const signedIn = () => browsers.accepts(request.headers.cookie, request.headers['x-subset-session'], { https, port });
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     // Another local page may frame only the embedded view, which has no controls and calls no API.
@@ -624,14 +686,35 @@ if (flag('--help') || flag('-h')) {
       if (path === '/api/session' && request.method === 'POST') {
         if (origin !== ownOrigin) { response.writeHead(403).end(); return; }
         const nonce = (await readJson(request))?.nonce;
-        const opened = session.exchange(nonce);
-        if (!opened) { json(response, 401, { error: 'This link was already used.' }); return; }
+        if (!links.use(nonce)) { json(response, 401, { error: 'This link was already used.' }); return; }
         removeOpeningPages(dataRoot, nonce);
-        response.setHeader('Set-Cookie', opened.cookie);
-        json(response, 200, { session: opened.key }); return;
+        // A browser that is allowed already stays the one it is.
+        json(response, 200, { session: signedIn() ? request.headers['x-subset-session'] : await letIn(request, response, https) }); return;
       }
-      if (path.startsWith('/api/') && !session.accepts(request.headers.cookie, request.headers['x-subset-session'])) { json(response, 401, { error: 'The dashboard has no session.', command: commandName }); return; }
+      if (path === '/api/access' && request.method === 'GET') {
+        json(response, 200, { browser: browserName(request.headers['user-agent']), command: commandName, platform: system }); return;
+      }
+      const askMatch = path.match(/^\/api\/browser-request(?:\/([\da-f-]{36})(\/show)?)?$/);
+      if (askMatch) {
+        if (request.method !== 'GET' && origin !== ownOrigin) { response.writeHead(403).end(); return; }
+        const [, id, again] = askMatch;
+        const sent = request.headers['x-subset-browser-request'];
+        if (!id) {
+          if (request.method !== 'POST') { response.writeHead(405).end(); return; }
+          await readJson(request);
+          const asked = requests.open({ name: browserName(request.headers['user-agent']) });
+          json(response, asked.id ? 201 : asked.state === 'full' ? 409 : 429, asked); return;
+        }
+        if (request.method === 'DELETE' && !again) { json(response, requests.cancel(id, sent) ? 200 : 404, {}); return; }
+        if (request.method !== (again ? 'POST' : 'GET')) { response.writeHead(405).end(); return; }
+        const answer = again ? requests.show(id, sent) : requests.answer(id, sent);
+        if (!answer) { json(response, 404, { error: 'The request was not found.' }); return; }
+        json(response, 200, answer.state === 'yes' ? { state: 'yes', session: await letIn(request, response, https) } : answer); return;
+      }
+      const browser = path.startsWith('/api/') ? signedIn() : null;
+      if (path.startsWith('/api/') && !browser) { json(response, 401, { error: 'The dashboard has no session.', command: commandName }); return; }
       if (path === '/api/status' && request.method === 'GET') {
+        if (!searchParams.has('quiet')) refusedKeys.clear();
         json(response, 200, await recordedStatus()); return;
       }
       if (path === '/api/stored-logins' && request.method === 'GET') {
@@ -644,6 +727,11 @@ if (flag('--help') || flag('-h')) {
       if (path === '/api/preferences' && request.method === 'GET') { json(response, 200, await accounts.usagePreferences()); return; }
       if (path === '/api/history' && request.method === 'GET') { json(response, 200, await quotaHistory.load()); return; }
       if (path === '/api/measure-history' && request.method === 'GET') { json(response, 200, await measureHistory.load()); return; }
+      if (path === '/api/key-store' && request.method === 'GET') { json(response, 200, { ...await accounts.keyStoreState(), platform: system }); return; }
+      if (path === '/api/browsers' && request.method === 'GET') {
+        json(response, 200, { browsers: browsers.list().map((item) => ({ ...item, current: item.id === browser })), lasting: mayLast(https), update: settingsAccess === 'open' }); return;
+      }
+      if (path === '/api/login-start' && request.method === 'GET') { json(response, 200, await loginStartState()); return; }
       if (path === '/api/variables' && request.method === 'GET') { json(response, 200, variables()); return; }
       if (path === '/api/profiles' && request.method === 'GET') {
         await accounts.ensureDefaultClaude().catch(() => null);
@@ -666,7 +754,42 @@ if (flag('--help') || flag('-h')) {
           json(response, 201, await accounts.addProvider(body)); return;
         }
         if (path === '/api/profiles/check' && request.method === 'POST') {
-          json(response, 200, await checkProfile(await readJson(request))); return;
+          json(response, 200, await checkProfile(accounts.candidateFor(await readJson(request)))); return;
+        }
+        if (path === '/api/teams' && request.method === 'POST') { json(response, 200, { teams: await teamsOf(await readJson(request)) }); return; }
+        const keysMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/keys$/);
+        if (keysMatch && request.method === 'PUT') {
+          const { unchecked, ...input } = await readJson(request) ?? {};
+          const candidate = await accounts.keysCandidate(keysMatch[1], input);
+          const check = unchecked === true ? null : await checkProfile(candidate);
+          // The old key goes on working until the provider took the new one and it is saved.
+          const saved = !check || accepted(check);
+          if (saved) try { await accounts.saveKeys(keysMatch[1], candidate); } finally { reader.forget(keysMatch[1]); }
+          json(response, 200, { saved, check }); return;
+        }
+        if (keysMatch && request.method === 'DELETE') {
+          if ((await readJson(request))?.confirmation !== keysMatch[1]) throw new Error('Invalid account ID.');
+          try { await accounts.removeKeys(keysMatch[1]); } finally { reader.forget(keysMatch[1]); }
+          json(response, 200, { removed: true }); return;
+        }
+        const browserMatch = path.match(/^\/api\/browsers(?:\/([\da-f-]{36}))?$/);
+        if (browserMatch && request.method === 'DELETE') {
+          const [, id] = browserMatch;
+          if (!id && (await readJson(request))?.confirmation !== 'others') throw new Error('Invalid settings.');
+          if (id === browser) throw new Error(notItself);
+          json(response, 200, { removed: await browsers.remove(id ? [id] : browsers.list().map((item) => item.id).filter((item) => item !== browser)) }); return;
+        }
+        if (path === '/api/browsers/restore' && request.method === 'POST') {
+          const ids = (await readJson(request))?.ids;
+          if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw new Error('Invalid settings.');
+          json(response, 200, { restored: await browsers.restore(ids) }); return;
+        }
+        if (path === '/api/login-start' && request.method === 'PUT') {
+          const { on, offerAnswered } = await readJson(request) ?? {};
+          if (on !== undefined ? typeof on !== 'boolean' : offerAnswered !== true) throw new Error('Invalid settings.');
+          if (on !== undefined) await loginStart[on ? 'enable' : 'disable']();
+          await accounts.endLoginStartOffer();
+          json(response, 200, await loginStartState()); return;
         }
         if (path === '/api/profiles/current' && request.method === 'POST') { json(response, 201, await accounts.addCurrent()); return; }
         if (path === '/api/profiles/claude-default' && request.method === 'POST') { json(response, 201, await accounts.ensureDefaultClaude({ force: true })); return; }
@@ -699,11 +822,18 @@ if (flag('--help') || flag('-h')) {
         if (profileMatch && request.method === 'DELETE') {
           const body = await readJson(request);
           if (body?.confirmation !== profileMatch[1]) throw new Error('Invalid account ID.');
-          const removed = await accounts.removeProfile(profileMatch[1]);
+          let keyLeft;
+          const removed = await accounts.removeProfile(profileMatch[1]).catch((error) => {
+            // The account is gone all the same, and so must be its history.
+            if (error?.message !== accountKeyLeft) throw error;
+            keyLeft = error;
+            return { id: profileMatch[1] };
+          });
           reader.forget(profileMatch[1]);
           for (const removedIds of recording) removedIds.add(removed.id);
           try { await Promise.all(histories.map((history) => history.remove(removed.id))); }
           catch (cause) { throw new Error('The account was removed, but its history could not be cleared.', { cause }); }
+          if (keyLeft) throw keyLeft;
           json(response, 200, removed); return;
         }
         if (path === '/api/connections' && request.method === 'POST') {
@@ -723,7 +853,8 @@ if (flag('--help') || flag('-h')) {
       // A known message without an underlying error is about the request; anything else failed here.
       const fault = !known || !!error?.cause;
       if (fault) logFailure(`${request.method} ${path}`, error);
-      json(response, fault ? 500 : 400, { error: known ? error.message : 'Could not update usage accounts. Check the connection configuration.' });
+      const code = known && typeof error.code === 'string' && error.code.startsWith('key_store_') ? { code: error.code } : {};
+      json(response, fault ? 500 : 400, { error: known ? error.message : 'Could not update usage accounts. Check the connection configuration.', ...code });
       return;
     }
     const target = resolve(web, `.${path === '/' ? '/index.html' : path}`);
@@ -759,15 +890,21 @@ if (flag('--help') || flag('-h')) {
   // DevFn may ask its one-time question or wait for its proxy, so stopping has to work from here on.
   const stop = new AbortController();
   const named = attachPlainName(port, stop.signal);
+  settled = named.then(async (name) => {
+    // Without the https name nothing is known, and nobody who was allowed on it can come in.
+    if (name.url.startsWith('https:')) settingsAccess = name.settingsAccess === 'owner' ? 'owner' : 'open';
+    await browsers.settle(settingsAccess && mayLast(true));
+  }).catch((error) => logFailure('reading the allowed browsers', error));
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
     if (stop.signal.aborted) process.exit(1);
     stop.abort();
+    requests.close();
     // Browser keep-alive connections would otherwise hold the process open after Ctrl-C.
     server.close();
     server.closeAllConnections();
     // DevFn may first have to finish starting its proxy (10 s) before it can release the name.
     setTimeout(() => process.exit(1), 20_000).unref();
-    void Promise.allSettled([accounts.close(), named.then((name) => name.release?.())]).then(([, released]) => {
+    void Promise.allSettled([accounts.close(), named.then((name) => name.release?.()), browsers.close()]).then(([, released]) => {
       if (released.status === 'rejected') process.stderr.write('Could not release https://subset-usage.localhost; DevFn frees it when it is next used.\n');
       process.exit(released.status === 'rejected' ? 1 : 0);
     });
@@ -775,6 +912,7 @@ if (flag('--help') || flag('-h')) {
   // A second `serve` gets an answer already while DevFn is asked.
   await claim.ready(address, port).catch((error) => logFailure('recording the dashboard address', error));
   const { url, urls = [], reason } = await named;
+  await settled;
   // The name on DevFn's own port, which a browser sends as part of Host and Origin.
   for (const { host, origin } of urls.map((item) => new URL(item))) origins.set(host, origin);
   if (url.startsWith('https:')) address = url;

@@ -10,6 +10,28 @@ const secret = () => randomBytes(32).toString('base64url');
 // Digests have one length, so the comparison takes the same time whatever was sent.
 const digest = (value) => createHash('sha256').update(value).digest();
 
+/** The one-time codes of the links that this program opens or prints. */
+export function createLinks() {
+  let nonces = [];
+  return {
+    /** A new code. Only its digest is kept. */
+    nonce() {
+      const nonce = secret();
+      nonces = [...nonces.slice(1 - MAX_NONCES), digest(nonce)];
+      return nonce;
+    },
+    /** Uses up a code. False when it is not a current one. */
+    use(nonce) {
+      if (typeof nonce !== 'string' || !nonce) return false;
+      const given = digest(nonce);
+      const left = nonces.filter((item) => !timingSafeEqual(item, given));
+      const found = left.length !== nonces.length;
+      nonces = left;
+      return found;
+    },
+  };
+}
+
 /** One server run's session. `cookieName` differs per port, because browsers share cookies between ports. */
 export function createSession(cookieName) {
   const value = secret();

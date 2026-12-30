@@ -82,7 +82,8 @@ export interface LocalActions {
 
 /** A host can push snapshots with store.receive, or supply them when asked to refresh. */
 export interface UsageClient {
-  status(): Promise<Snapshot | void>;
+  /** `quiet`: nobody asked for this read, so the system must not be made to ask for a key again. */
+  status(options?: { quiet?: boolean }): Promise<Snapshot | void>;
   history?(): Promise<UsageHistory>;
   measureHistory?(): Promise<MeasureHistory>;
   local?: LocalActions;
@@ -143,8 +144,8 @@ export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
   const asked = (request: BrowserRequest, method: string, end = '') =>
     api<BrowserAnswer & { session?: string }>('browser-request/' + pathId(request.id) + end, method, undefined, { 'X-Subset-Browser-Request': request.secret }, [409, 429]);
   return {
-    async status() {
-      const read = readUsageStatus(await api('status'));
+    async status({ quiet } = {}) {
+      const read = readUsageStatus(await api(quiet ? 'status?quiet=1' : 'status'));
       if (!read) throw new DashboardError('Status response is invalid.');
       return read;
     },

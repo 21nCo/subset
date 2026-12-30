@@ -61,13 +61,17 @@ For Vercel AI Gateway budgets, use a team role that can view budgets. Contributo
 
 ## Get the keys
 
-Make the key at the provider, put it in an environment variable, then enter the name of that variable in **Add account**. The form shows these same steps. On Windows, stop Subset, add the variable under **Edit environment variables for your account** in the Start menu, and start Subset again from a new terminal.
+Make the key at the provider, then paste it in **Add account** and choose **Check and add**. Subset asks the provider first, and then keeps the key in the key store of your computer: the Keychain on a Mac, Credential Manager on Windows, the desktop's secret service on Linux. It is never written to a file, and the page never gets it back. The account's window replaces or removes it.
+
+`status`, `mcp` and the dashboard read the same key store. macOS can ask once whether Node.js may use it, and again after an update of Node.js. On a Mac, any program that runs with the same Node.js can read these keys without a question.
+
+You can keep a key in an environment variable instead, under **Advanced** in the form. A computer without a key store, such as a server without a desktop, needs that. An account that uses a variable goes on working, and its window can copy the key to the key store. On Windows, stop Subset, add the variable under **Edit environment variables for your account** in the Start menu, and start Subset again from a new terminal.
 
 ### Set the variable
 
 1. If Subset is running, stop it with Ctrl-C in its terminal. In that terminal, run `read -rs OPENROUTER_BILLING_KEY && export OPENROUTER_BILLING_KEY`
 2. Paste the key and press Enter. Nothing is shown, and the variable lives only in this terminal.
-3. Start Subset again from this terminal. Enter only the variable name in the form, never the key.
+3. Start Subset again from this terminal. Enter the variable name under **Advanced**.
 
 ### OpenRouter
 
@@ -165,12 +169,13 @@ Make the key at the provider, put it in an environment variable, then enter the 
 
 ## Add two accounts
 
-1. Set the two keys where Subset runs, for example in `WORK_OPENROUTER_BILLING_KEY` and `PERSONAL_OPENROUTER_BILLING_KEY`. Use a separate key for each account. The variable name must contain the provider word between underscores. Vercel AI Gateway uses `AI_GATEWAY` for its gateway key and `VERCEL` for its separate team token.
-2. Restart Subset after setting or changing a variable. Start it from the environment that has both variables. If you use an MCP host, restart its Usage server too.
-3. In **Accounts**, choose **Add account**, then **OpenRouter**. Give the work account a name and enter `WORK_OPENROUTER_BILLING_KEY` in **Variable name**. For workspace budgets, also enter the workspace ID or short name. Choose **Check and add**.
-4. Repeat with `PERSONAL_OPENROUTER_BILLING_KEY` and a different name. Enter variable names only. Keep the key values in your environment.
+1. Make a key for each account.
+2. In **Accounts**, choose **Add account**, then **OpenRouter**. Give the work account a name, paste its key and choose **Check and add**. For workspace budgets, also enter the workspace ID or short name.
+3. Repeat with the other key and a different name.
 
-You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.json`**. The eleven new providers are saved in `usage-accounts.json` beside `codex-profiles.json` (by default in `~/.config/subset/`). It stores variable names, account names and any required IDs. It has the form `{ "schemaVersion": 1, "accounts": [] }`. When using `SUBSET_USAGE_PROFILES_FILE`, the directory of that file determines where Subset looks for `usage-accounts.json`. Two profiles files in the same directory share one `usage-accounts.json`.
+With variables, use one for each account, for example `WORK_OPENROUTER_BILLING_KEY` and `PERSONAL_OPENROUTER_BILLING_KEY`. The name must contain the provider word between underscores. Vercel AI Gateway uses `AI_GATEWAY` for its gateway key and `VERCEL` for its separate team token. Restart Subset after setting or changing a variable, and an MCP host's Usage server too.
+
+You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.json`**. The eleven new providers are saved in `usage-accounts.json` beside `codex-profiles.json` (by default in `~/.config/subset/`). It stores variable names, account names, any required IDs and, for a key in the key store, a reference that is no use without that store. It has the form `{ "schemaVersion": 1, "accounts": [] }`. When using `SUBSET_USAGE_PROFILES_FILE`, the directory of that file determines where Subset looks for `usage-accounts.json`. Two profiles files in the same directory share one `usage-accounts.json`.
 
 ## Refresh and history
 
@@ -214,6 +219,18 @@ The one-time link that opens the dashboard shows the `https` address when there 
 
 The server accepts only these hosts, each with its own origin. Browsers keep the view settings (such as appearance and sorting) per address, so they start from their defaults at a new one. `status`, `mcp` and `collect` do not use DevFn.
 
+## Browsers
+
+The browser that Usage opens itself is signed in. Any other browser that opens the address shows **Use this browser**. Your computer then asks once in a window of its own, with the same four-digit code as the page. **Settings, Browsers** lists the allowed browsers and removes them; a removed one is out at once.
+
+An allowed browser has to ask again after Usage stops. On `https://subset-usage.localhost` it stays allowed when the installed DevFn supports it; Settings says which of the two you have. Only digests are kept, in `usage-browsers.json` in the data folder.
+
+Where no window can be shown, such as on Windows, over SSH or on Linux without `zenity` or `kdialog`, use the link that the command prints.
+
+## Start when you log in
+
+On a Mac, **Settings, Refresh** has a switch for this. It is off until you turn it on. It needs an installed `@subset.dev/usage` (`npm install -g @subset.dev/usage`, then `subset-usage`), because a program run through `npx` or `subset usage` can be cleaned up. It writes `~/Library/LaunchAgents/dev.subset.usage.plist` and a small program named `Subset Usage` in the data folder, opens no browser, and starts Usage at your next login. A program started this way does not see the variables of your terminal, so copy those keys to the Keychain first. Turning it off removes both files.
+
 ## MCP server
 
 Use this stdio configuration in a host that supports MCP.
@@ -234,8 +251,8 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 - Managed Codex homes, quota snapshots, collector files and history live in `~/.local/share/subset/` by default. Set `SUBSET_USAGE_DATA_DIR` to change it.
 - **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys, ChatGPT accounts connected through the browser, and saved quota snapshots work independently of this setting.
 - Installing a collector edits the CLI's settings only when you ask. It keeps a backup and continues to run your previous status line. Collectors require macOS or Linux. Reading the Cursor app sign-in is unavailable on Windows.
-- If the dashboard has lost its session, run the command you started it with again to get a new session link. The page names `subset usage` or `subset-usage`; with npx, run `npx subset.dev usage`. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
+- If the dashboard has lost its session, choose **Use this browser**, or run the command you started it with again to get a new session link. The page names `subset usage` or `subset-usage`; with npx, run `npx subset.dev usage`. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
 
 ## Superfunctions packages
 
-Usage uses `@devfn/proxy@0.3.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Usage uses environment variables for those accounts.
+Usage uses `@devfn/proxy@0.3.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain`, which is bundled and loads the optional `@napi-rs/keyring`.

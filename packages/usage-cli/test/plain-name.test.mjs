@@ -48,7 +48,9 @@ export async function attach({ signal, ...options }) {
   if (mode === 'held') return { url: own, urls: [own], fallback: true, reason: '${NAME} is not available: ${NAME} is held by attach process pid 4242.', release };
   const direct = 'https://${NAME}:8443';
   if (mode === 'no-443') return { url: direct, urls: [direct], reason: "Port 443 does not reach DevFn's proxy.", release };
-  return { url: 'https://${NAME}', urls: ['https://${NAME}', direct], release };
+  // A DevFn that says how others reach its settings; the published one says nothing yet.
+  const settingsAccess = process.env.FAKE_ACCESS ? { settingsAccess: process.env.FAKE_ACCESS } : {};
+  return { url: 'https://${NAME}', urls: ['https://${NAME}', direct], release, ...settingsAccess };
 }
 `;
 const hooks = (fake) => `export async function resolve(specifier, context, next) {
@@ -269,7 +271,8 @@ test('the opening link has the https name, and 127.0.0.1 instead of the name ove
     assert.equal((await run.exchange(`${run.link()}x`)).statusCode, 401);
     const opened = await run.exchange();
     assert.equal(opened.statusCode, 200);
-    assert.match(opened.headers['set-cookie'][0], new RegExp(`^subset_usage_${run.port}=[\\w-]{43}; HttpOnly; SameSite=Strict; Path=/$`));
+    const cookie = base(run.port).startsWith('https:') ? '__Host-subset_usage=[\\w-]{43}; HttpOnly; Secure' : `subset_usage_${run.port}=[\\w-]{43}; HttpOnly`;
+    assert.match(opened.headers['set-cookie'][0], new RegExp(`^${cookie}; SameSite=Strict; Path=/$`));
     assert.equal((await run.exchange()).statusCode, 401, 'a link works once');
     assert.equal(await run.stop(), 0);
   }
@@ -330,4 +333,37 @@ test('stopping releases the name, the locks and the socket, and the next serve s
   const closed = once(next, 'close');
   t.after(async () => { next.kill('SIGKILL'); await closed; });
   assert.match(String((await once(next.stdout, 'data'))[0]), new RegExp(`^Subset usage listening on https://${NAME}\n`));
+});
+
+test('an allowed browser stays signed in after a new start only on the https name of a DevFn that keeps its settings to its owner', async (t) => {
+  const at = { host: NAME, origin: `https://${NAME}` };
+  const file = 'usage-browsers.json';
+  const run = await serve(t, 'plain', { extra: { FAKE_ACCESS: 'owner' } });
+  const opened = await run.exchange();
+  assert.match(opened.headers['set-cookie'][0], /^__Host-subset_usage=[\w-]{43}; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=34560000$/);
+  const headers = { Cookie: opened.headers['set-cookie'][0].split(';')[0], 'X-Subset-Session': JSON.parse(opened.text).session };
+  assert.equal(await run.status('/api/preferences', { ...at, headers }), 200);
+  const again = async (extra) => {
+    const next = spawn(process.execPath, [...run.args, 'serve', '--no-open', '--port', String(run.port)], { cwd: hostDirectory, env: { ...run.env, ...extra }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const closed = once(next, 'close');
+    t.after(async () => { next.kill('SIGKILL'); await closed; });
+    let text = '';
+    for await (const data of next.stdout) { text += data; if (text.includes('#session=')) break; }
+    const status = await run.status('/api/preferences', { ...at, headers });
+    // The same sign-in on 127.0.0.1 is no sign-in.
+    assert.equal(await run.status('/api/preferences', { origin: `http://127.0.0.1:${run.port}`, headers }), 401);
+    next.kill('SIGTERM');
+    await closed;
+    return status;
+  };
+  assert.equal(await run.stop(), 0);
+  const kept = await readFile(join(run.env.SUBSET_USAGE_DATA_DIR, file), 'utf8');
+  for (const secret of [headers.Cookie.split('=')[1], headers['X-Subset-Session']]) assert.ok(!kept.includes(secret));
+  assert.equal(await again({ FAKE_ACCESS: 'owner' }), 200);
+  // Without the https name the list is kept but not used.
+  assert.equal(await again({ FAKE_DEVFN: 'held' }), 401);
+  assert.equal(await again({ FAKE_ACCESS: 'owner' }), 200);
+  assert.equal(await again({ FAKE_ACCESS: 'open' }), 401);
+  assert.ok(!(await readdir(run.env.SUBSET_USAGE_DATA_DIR)).includes(file));
+  assert.equal(await again({ FAKE_ACCESS: 'owner' }), 401, 'a deleted list does not come back');
 });
