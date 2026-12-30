@@ -69,7 +69,7 @@ test('two streams without state offer a way to try again', async ({ page, board 
 });
 
 for (const failure of ['unavailable', 'refused'] as const) {
-  test(`a ${failure} retry returns to normal daemon recovery`, async ({ page, board }) => {
+  test(`the ${failure} retry returns to normal daemon recovery`, async ({ page, board }) => {
     board.run('start', '25m', '--name', 'Tea');
     await firstStreams(page, ['no-state', failure]);
     await page.goto(board.url);

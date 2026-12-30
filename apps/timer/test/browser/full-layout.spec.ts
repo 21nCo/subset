@@ -8,6 +8,7 @@ for (const style of ['meter', 'display', 'ring'] as const) {
     board.run('start', 'interval', '--work', '10m', '--rest', '5m', '--rounds', '4', '--name', 'Rowing');
     const { id } = board.run('start', 'interval', '--work', '5m', '--rest', '1m', '--rounds', '1', '--name', 'Finished run').timer.definition;
     board.run('skip', id);
+    board.run('skip', id);
     await page.addInitScript((timerStyle) => {
       localStorage.setItem('subset-timer-appearance', JSON.stringify({ family: 'default', mode: 'light', timerStyle }));
     }, style);
