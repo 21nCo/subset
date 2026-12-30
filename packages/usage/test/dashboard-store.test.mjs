@@ -115,6 +115,27 @@ test('preserves each browser’s settings, migrates existing pins only once and 
   assert.equal(get('autoRefresh'), '15');
 });
 
+test('the tile size is Medium until chosen, for all kinds or for one alone', (t) => {
+  const get = storage(t, { look: '{"bars":"dots","percent":"left","trends":true,"kinds":{"coding":{"bars":"line"}}}' });
+  const store = make();
+  assert.deepEqual([store.tileSize, store.lookOf('coding').tileSize, store.bars], ['medium', 'medium', 'dots']);
+  store.setLook('coding', { tileSize: 'large' });
+  assert.deepEqual([store.lookOf('coding').tileSize, store.lookOf('ai').tileSize, store.lookOf(null).tileSize], ['large', 'medium', 'medium']);
+  store.remember();
+  assert.deepEqual(JSON.parse(get('look')).kinds.coding, { bars: 'line', tileSize: 'large' });
+  assert.equal(make().lookOf('coding').tileSize, 'large');
+  store.setLook(null, { tileSize: 'small' });
+  assert.equal(store.lookOf('coding').tileSize, 'small');
+  store.setDensity('compact');
+  assert.equal(store.tileSize, 'small');
+  store.remember();
+  assert.deepEqual([make().tileSize, make().density], ['small', 'compact']);
+  for (const tileSize of ['huge', 3, null]) {
+    localStorage.setItem('subset.usage.look', JSON.stringify({ tileSize }));
+    assert.equal(make().tileSize, 'medium');
+  }
+});
+
 test('malformed choices and storage denial use defaults and keep the view usable', (t) => {
   storage(t, { look: '{"bars":"unknown","kinds":null}', appearance: '{', autoRefresh: '20' });
   const store = make();

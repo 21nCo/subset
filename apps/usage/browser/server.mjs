@@ -12,7 +12,7 @@ import { createLinks } from '@subset.dev/local-access/links';
 import { dashboardAccounts } from '../../../packages/usage/test/fixtures/dashboard-accounts.mjs';
 import { signedOffAccounts } from '../../../packages/usage/test/fixtures/signed-off-accounts.mjs';
 
-const sets = ['everyday', 'states', 'many', 'first-run', 'loading', 'offline', 'limits', 'legacy-limit', 'hide-three', 'hide-all-shot', 'hidden-agent-shot'];
+const sets = ['everyday', 'states', 'many', 'first-run', 'loading', 'offline', 'limits', 'legacy-limit', 'hide-three', 'hide-all-shot', 'hidden-agent-shot', 'tiles'];
 const excludedPorts = [4174, 5273, 5274, 7377, 7460, 7461, 7462, 7463];
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.woff': 'font/woff', '.woff2': 'font/woff2' };
@@ -48,6 +48,30 @@ function dataFor(set, now, signedOff) {
     const three = new Set(['router', 'copy', 'field']);
     data.status.accounts = accounts.filter(({ id }) => three.has(id));
     data.profiles.profiles = data.profiles.profiles.filter(({ id }) => three.has(id));
+  }
+  if (set === 'tiles') {
+    // One provider each with 7, 6, 4, 3, 2 and 1 accounts. The first of the large ones has a long name and five limits.
+    const counts = { 'claude-code': 7, 'codex-chatgpt': 6, opencode: 4, 'cursor-local': 3, 'factory-droid': 2, devin: 1 };
+    // A page shows at most 50 accounts, so the providers of two other kinds are left out.
+    const left = new Set(['depot', 'boat', 'instabox', 'vercel', 'railway', 'digitalocean', 'xai']);
+    const stays = ({ provider }) => !left.has(provider);
+    accounts.splice(0, accounts.length, ...accounts.filter(stays));
+    const profiles = data.profiles.profiles = data.profiles.profiles.filter(stays);
+    for (const [provider, count] of Object.entries(counts)) {
+      const own = accounts.filter((item) => item.provider === provider);
+      const sample = own.find((item) => item.state === 'ok');
+      for (let index = own.length; index < count; index++) {
+        const id = `${sample.id}-${index}`, label = `Client ${index}`;
+        accounts.push({ ...sample, id, label, email: undefined, alsoIn: undefined, pinned: undefined });
+        profiles.push({ ...profiles.find((item) => item.id === sample.id), id, label, current: false });
+      }
+    }
+    for (const id of ['default', 'current']) {
+      const five = accounts.find((item) => item.id === id);
+      five.label = profiles.find((item) => item.id === id).label = 'Northwind design and research team';
+      five.windows = [...five.windows, ...['Sonnet', 'Haiku', 'Extra model'].map((label, index) => ({ ...five.windows[1], limitId: `week_${index}`, label }))].slice(0, 5);
+    }
+    accounts.find((item) => item.id === 'managed').state = 'partial';
   }
   if (set === 'first-run') {
     data.status.accounts = [];

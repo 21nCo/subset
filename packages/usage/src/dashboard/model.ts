@@ -408,7 +408,7 @@ export function totals(accounts: Account[]): Totals {
 }
 export interface Group { provider: Provider; accounts: Account[]; }
 export const groupByProvider = (accounts: Account[]): Group[] => [...PROVIDERS, unknown].map((item) => ({ provider: item, accounts: accounts.filter((account) => !account.hidden && account.provider === item.id) })).filter((group) => group.accounts.length);
-/** Puts cards of one, two or three columns into rows of `cols`, widest first, so holes fall at the end. The reading order is the order on screen. */
+/** Puts cards of one or more columns into rows of `cols`, widest first, so holes fall at the end. The reading order is the order on screen. */
 export function pack<T>(items: T[], cols: number, span: (item: T) => number): T[] {
   const left = [...items].sort((a, b) => span(b) - span(a)); const out: T[] = []; let room = cols;
   while (left.length) { const at = left.findIndex((item) => span(item) <= room); if (at < 0) { room = cols; continue; } const [item] = left.splice(at, 1); out.push(item); room -= span(item); if (room <= 0) room = cols; }

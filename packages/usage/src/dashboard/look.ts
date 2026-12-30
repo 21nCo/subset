@@ -38,7 +38,7 @@ export function recall(agent: boolean): Look & { appearance: Appearance } {
     : { percent: read('percentMode') === 'remaining' ? 'left' : 'used', trends: read('showTrends') !== 'false',
         money: read('showCredits') !== 'false', order: read('sort') };
   const look: Look = {
-    percent: 'used', bars: 'segments', trends: true, ...lookOr(kept), money: kept.money !== false,
+    percent: 'used', bars: 'segments', trends: true, tileSize: 'medium', ...lookOr(kept), money: kept.money !== false,
     density: !agent && kept.density === 'compact' ? 'compact' : 'comfortable',
     order: ORDERS.find((entry) => entry.id === kept.order)?.id ?? 'default', kinds: {}, off: {},
   };

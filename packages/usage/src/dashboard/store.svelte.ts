@@ -11,6 +11,7 @@ import { CATEGORIES, clock, nameOf, provider, without, type Account, type Catego
 import { oldPins, read, recall, refreshMinutes, remember, saveDensity, write, type Density } from './look.js';
 import { here } from './place.js';
 import type { BarStyle, CardLook } from './bars.js';
+import type { TileSize } from './tiles.js';
 import type { Order } from './order.js';
 export { SetupForm, type Draft, type Check } from './setup.svelte.js';
 
@@ -73,7 +74,9 @@ export class UsageStore {
   percent = $state<'used' | 'left'>('used');
   /** How each limit is drawn. */
   bars = $state<BarStyle>('segments');
-  /** What a kind of service shows in its own way; the rest follows `percent`, `bars` and `trends`. */
+  /** How wide an account is on the cards. */
+  tileSize = $state<TileSize>('medium');
+  /** What a kind of service shows in its own way; the rest follows `percent`, `bars`, `trends` and `tileSize`. */
   kinds = $state<Partial<Record<Category, Partial<CardLook>>>>({});
   /** What the cards of a provider leave out, by the provider's id. */
   off = $state<Record<string, string[]>>({});
@@ -126,7 +129,7 @@ export class UsageStore {
 
   remember() {
     remember(this.readonly, { percent: this.percent, trends: this.trends, money: this.money, order: this.order,
-      bars: this.bars, kinds: this.kinds, off: this.off }, this.appearance);
+      bars: this.bars, tileSize: this.tileSize, kinds: this.kinds, off: this.off }, this.appearance);
   }
 
   setDensity(density: Density) {
@@ -134,7 +137,7 @@ export class UsageStore {
     saveDensity(density);
   }
   /** How the cards of one kind of service look, or the look for all kinds. */
-  lookOf(kind: Category | null): CardLook { return { bars: this.bars, percent: this.percent, trends: this.trends, ...(kind && this.kinds[kind]) }; }
+  lookOf(kind: Category | null): CardLook { return { bars: this.bars, percent: this.percent, trends: this.trends, tileSize: this.tileSize, ...(kind && this.kinds[kind]) }; }
   /** For one kind, only what differs from all kinds is kept. For all kinds, the change replaces what single kinds had chosen. */
   setLook(kind: Category | null, change: Partial<CardLook>) {
     if (!kind) Object.assign(this, change);
