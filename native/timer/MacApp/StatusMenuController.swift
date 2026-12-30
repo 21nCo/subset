@@ -149,7 +149,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         case .finished: break
         }
         if definition.takesLaps, status == .running { submenu.addItem(action("Lap", run("lap"))) }
-        if definition.kind == .interval, status == .running || status == .paused { submenu.addItem(action("Skip", run("skip"))) }
+        for operation in Self.stepControls(definition, status) { submenu.addItem(action(operation.title, run(operation.name))) }
         if status != .idle {
             submenu.addItem(action("Reset…") { [weak self] in
                 self?.confirm("Reset “\(definition.name)”?", "It goes back to the start, and its laps are cleared.", button: "Reset", run("reset"))
@@ -159,6 +159,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             self?.confirm("Remove “\(definition.name)”?", "The timer is deleted. This cannot be undone.", button: "Remove", run("remove"))
         })
         return submenu
+    }
+
+    /// Back and Skip, as the board has them (view-model.ts `controlStates`): for a running or paused workout. In the first
+    /// step Back returns to its start, so it stands there too.
+    static func stepControls(_ definition: TimerDefinition, _ status: TimerStatus) -> [(title: String, name: String)] {
+        guard definition.kind == .interval, status == .running || status == .paused else { return [] }
+        return [("Back", "back"), ("Skip", "skip")]
     }
 
     private func startItem() -> NSMenuItem {

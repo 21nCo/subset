@@ -67,4 +67,20 @@ struct StateTests {
         #expect(controller.newerDataVersion == nil)
         #expect(StatusMenuController.problemLines(controller).isEmpty)
     }
+
+    @Test func aWorkoutUnderWayHasBackBesideSkipAlsoInItsFirstStep() throws {
+        func definition(_ kind: String) throws -> TimerDefinition {
+            try JSONDecoder().decode(TimerDefinition.self, from: Data(#"""
+                {"kind": "\#(kind)", "id": "t_test", "name": "Test", "sound": true, "countdownTicks": true, "createdAt": 0, "durationMs": 1000,
+                 "segments": [{"label": "Work", "phase": "work", "durationMs": 20000}], "rounds": 1}
+                """#.utf8))
+        }
+        let workout = try definition("interval")
+        for status in [TimerStatus.running, .paused] {
+            #expect(StatusMenuController.stepControls(workout, status).map(\.name) == ["back", "skip"])
+            #expect(StatusMenuController.stepControls(workout, status).map(\.title) == ["Back", "Skip"])
+            for kind in ["countdown", "stopwatch"] { #expect(StatusMenuController.stepControls(try definition(kind), status).isEmpty) }
+        }
+        for status in [TimerStatus.idle, .finished] { #expect(StatusMenuController.stepControls(workout, status).isEmpty) }
+    }
 }
