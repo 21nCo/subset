@@ -43,5 +43,8 @@
     "@subset.dev/usage-core": "*",
     "rolldown": "1.2.11",
     "svelte": "^5.57.1"
+  },
+  "optionalDependencies": {
+    "@napi-rs/keyring": "^2.1.3"
   }
 }
