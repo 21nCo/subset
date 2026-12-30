@@ -11,8 +11,11 @@ import { readCodexProfile } from '@subset.dev/usage-core/codex';
 import { readClaudeAuthStatus } from '@subset.dev/usage-core/claude';
 import { withConsent } from '@subset.dev/usage-core/local-auth';
 import { sanitizeSnapshot, normalizeSnapshot } from '@subset.dev/usage-core/snapshots';
-import { edited, full, keyAccounts, marksOf, maxAccounts, withAccountLock } from './key-accounts.mjs';
+import { accountsFile, busy, edited, full, keyAccounts, marksOf, maxAccounts, validAccounts, withAccountLock } from './key-accounts.mjs';
+import { createKeyStore, reasonOf } from './key-store.mjs';
 import { valueToReplace, writeStateFile } from './state-files.mjs';
+import { accountKeyLeft, cleanKey, copiedOf, createKeyChanges, credentialsOf, isKey, keyKind, namesIn, oldKeyLeft, oneKeyEach,
+  referencesOf, removedName, storedName, storedNamesIn, storedSince } from './stored-keys.mjs';
 
 const validId = /^[a-zA-Z0-9_-]{1,64}$/;
 const sourceKey = (profile) => adapterFor(profile.provider).sourceKey(profile);
@@ -73,6 +76,7 @@ export function createAccounts({
   // The reader decides itself whether a directory is Claude Code's built-in one (~/.claude).
   readClaudeAuth = (configDir) => readClaudeAuthStatus(configDir),
   antigravitySettingsFile = join(homedir(), '.gemini', 'antigravity-cli', 'settings.json'),
+  keyStore = createKeyStore(),
 } = {}) {
   snapshotRoot = resolve(snapshotRoot);
   // Last collector run per account (time and outcome only), so the dashboard can explain missing quota.
@@ -133,11 +137,13 @@ export function createAccounts({
       ids.add(profile.id);
       sources.add(source);
       if (profile.claudeConfigDir) claudeConfigDirs.add(profile.claudeConfigDir);
-      return { ...profile, ...marksOf(item) };
+      return { ...profile, ...marksOf(item), ...copiedOf(item) };
     });
   }
 
   const directory = dirname(profilesFile);
+  const keyChanges = createKeyChanges({ file: join(directory, 'usage-key-changes.json'), keyStore,
+    accountFiles: [[profilesFile, Array.isArray], [accountsFile(directory), validAccounts]] });
   async function profiles() {
     const present = await presentProfiles();
     for (const profile of present) if (profile.provider === 'codex-chatgpt') {
@@ -158,13 +164,19 @@ export function createAccounts({
     return withAccountLock(directory, async () => {
       const existing = await presentProfiles();
       const keys = await keyAccounts(directory, existing, true);
-      const { next, result, saveError } = await change(existing, keys);
-      try {
-        if (next) await writeStateFile(profilesFile, JSON.stringify(next, null, 2) + '\n');
-      } catch (error) {
-        if (saveError) throw new Error(saveError, { cause: error });
-        throw error;
-      }
+      const { next, result, saveError, saveKeyAccount, fresh, old, left } = await change(existing, keys);
+      const save = async () => {
+        await saveKeyAccount?.();
+        try {
+          if (next) await writeStateFile(profilesFile, JSON.stringify(next, null, 2) + '\n');
+        } catch (error) {
+          if (saveError) throw new Error(saveError, { cause: error });
+          throw error;
+        }
+      };
+      // Accounts that read variables never come near the key store.
+      if (fresh?.size || old?.length) await keyChanges.change({ fresh, old, left, save });
+      else await save();
       return result;
     });
   }
@@ -177,13 +189,45 @@ export function createAccounts({
   };
   const taken = (present, keys, id) => present.some((item) => item.id === id) || keys.profiles.some((item) => item.id === id);
 
+  /** The value of a variable this provider may read, or undefined. */
+  const variableKey = (provider, slot, name) => credentialEnvAllowed(provider, name, slot) && Object.hasOwn(process.env, name)
+    ? process.env[name]?.trim() || undefined : undefined;
+
+  /** What may be shown of each account's keys: names of variables, and of a stored key only its day. */
+  async function shownKeys(configured, setup) {
+    const shown = new Map();
+    let down = false;
+    for (const profile of configured) {
+      const credentials = {};
+      const storedKeys = {};
+      for (const [slot, name] of Object.entries(credentialsOf(profile))) {
+        const kind = keyKind(name);
+        if (kind === 'variable') { credentials[slot] = name; continue; }
+        storedKeys[slot] = kind === 'removed' ? { removed: true } : { since: storedSince(name) };
+        const from = setup && profile.copiedFrom && Object.hasOwn(profile.copiedFrom, slot) ? profile.copiedFrom[slot] : undefined;
+        const value = variableKey(profile.provider, slot, from);
+        if (!value) continue;
+        if (kind === 'removed') storedKeys[slot].variable = { name: from, same: false };
+        else if (!down) {
+          try { storedKeys[slot].variable = { name: from, same: await keyStore.get(name) === value }; }
+          catch { down = true; }
+        }
+      }
+      shown.set(profile, { credentials, ...(Object.keys(storedKeys).length ? { storedKeys } : {}) });
+    }
+    return shown;
+  }
+
   async function list({ setup = false } = {}) {
-    return (await profiles()).map((profile) => ({
+    const configured = await profiles();
+    const keys = await shownKeys(configured, setup);
+    return configured.map((profile) => ({
       id: profile.id, label: profile.label, provider: profile.provider, managed: profile.managed ?? false,
       current: profile.codexHome === currentHome, ...marksOf(profile),
-      ...(profile.credentials ? { credentials: profile.credentials, ...(profile.scope ? { scope: profile.scope } : {}) } : {}),
+      ...(profile.credentials ? { credentials: keys.get(profile).credentials, ...(profile.scope ? { scope: profile.scope } : {}) } : {}),
       ...(setup && profile.credentialEnv && credentialEnvAllowed(profile.provider, profile.credentialEnv, 'key')
-        ? { credentials: { key: profile.credentialEnv }, ...(profile.cursorUserId ? { scope: profile.cursorUserId } : {}) } : {}),
+        ? { credentials: keys.get(profile).credentials, ...(profile.cursorUserId ? { scope: profile.cursorUserId } : {}) } : {}),
+      ...(keys.get(profile).storedKeys ? { storedKeys: keys.get(profile).storedKeys } : {}),
       ...(profile.claudeConfigDir ? { claudeConfigDir: profile.claudeConfigDir, defaultClaude: profile.claudeConfigDir === defaultClaudeConfigDir } : {}),
       ...(profile.factoryHome ? { factoryHome: profile.factoryHome, apiKeyConfigured: !!profile.credentialEnv } : {}),
       ...(adapterFor(profile.provider)?.setup === 'tool' ? { apiKeyConfigured: !!profile.credentialEnv } : {}),
@@ -233,13 +277,14 @@ export function createAccounts({
     if (typeof id !== 'string' || !validId.test(id)) throw new Error('Invalid account ID.');
     return enqueue(async () => {
       const profile = (await presentProfiles()).find((item) => item.id === id);
-      if (!profile) return changeSettings(async (_, keys) => ({ result: await keys.change(id, null) }));
+      if (!profile) return changeSettings(async (_, keys) => ({ saveKeyAccount: () => keys.change(id, null), result: { id },
+        old: keys.storedNames(id), left: accountKeyLeft }));
       await changeSettings(async (existing) => {
         if (!existing.some((item) => item.id === id && sourceKey(item) === sourceKey(profile))) throw new Error('Account was not found.');
         const hadCollector = !!await readChain(id);
         try { await uninstallCollector(id); }
         catch { throw new Error('Could not restore the CLI status line for this account. Fix its settings.json, then remove the account again.'); }
-        return { next: existing.filter((item) => item.id !== id),
+        return { next: existing.filter((item) => item.id !== id), old: storedNamesIn(profile), left: accountKeyLeft,
           saveError: hadCollector ? collectorOffAfterFailedRemoval : undefined };
       });
       await rm(runFile(id), { force: true }).catch(() => {});
@@ -253,9 +298,55 @@ export function createAccounts({
     });
   }
 
+  const invalid = 'Invalid usage account configuration.';
+  // A pasted key stays beside its candidate, never on it: whoever prints or saves a profile cannot reach it.
+  const pastedKeys = new WeakMap();
+  const secretsOf = (profile) => pastedKeys.get(profile);
+  const origins = new WeakMap();
+
+  /** New references for the pasted keys, and the keys by reference. */
+  function pasted(adapter, keys) {
+    if (!object(keys)) throw new Error(invalid);
+    const names = {};
+    const secrets = new Map();
+    for (const slot of Object.keys(keys)) {
+      const field = adapter.info.credentials.find((item) => item.slot === slot);
+      if (!field) throw new Error(invalid);
+      names[slot] = storedName(field.suggestedEnv, new Date());
+      secrets.set(names[slot], cleanKey(keys[slot]));
+    }
+    return { names, secrets };
+  }
+
+  function withSecrets(profile, secrets) {
+    const texts = [profile.label, profile.scope, profile.cursorUserId, profile.factoryHome];
+    // A key pasted into another field too would be saved with the account.
+    for (const key of secrets.values()) if (key.length >= 8 && texts.some((text) => text?.includes(key))) throw new Error(invalid);
+    pastedKeys.set(profile, secrets);
+    return profile;
+  }
+
+  function requireOwnKeys(profile, env) {
+    const values = Object.values(credentialsOf(profile)).map((name) => secretsOf(profile)?.get(name) ?? env[name]?.trim()).filter(Boolean);
+    if (new Set(values).size !== values.length) throw new Error(oneKeyEach);
+  }
+
   function candidateFor(input) {
-    const invalid = 'Invalid usage account configuration.';
-    if (!object(input)) throw new Error(invalid);
+    // A reference from outside could make an account read, or delete, another account's key.
+    if (!object(input) || namesIn(input).length) throw new Error(invalid);
+    const { keys, ...rest } = input;
+    if (keys === undefined || (object(keys) && !Object.keys(keys).length)) return plainCandidate(rest);
+    const adapter = adapterFor(rest.provider);
+    if (!adapter || adapter.setup === 'home') throw new Error('Unsupported usage provider.');
+    const { credentials = {} } = rest;
+    if (!object(keys) || !object(credentials) || Object.keys(credentials).some((slot) => Object.hasOwn(keys, slot))) throw new Error(invalid);
+    const { names, secrets } = pasted(adapter, keys);
+    const candidate = withSecrets(plainCandidate({ ...rest, credentials: { ...credentials, ...names } }), secrets);
+    requireOwnKeys(candidate, process.env);
+    return candidate;
+  }
+
+  function plainCandidate(input) {
     const { provider, credentials, scope } = input;
     const adapter = adapterFor(provider);
     if (!adapter || adapter.setup === 'home') throw new Error('Unsupported usage provider.');
@@ -311,26 +402,150 @@ export function createAccounts({
   async function addProvider(input) {
     const added = candidateFor(input);
     const { id, label, provider } = added;
+    const fresh = secretsOf(added);
     return mutate(async (existing, keys) => {
       const reason = limit(existing, keys, !!added.credentials);
       if (reason) throw new Error(reason);
       if (taken(existing, keys, id)) throw new Error('Duplicate usage profile configuration.');
-      if (added.credentials) {
-        await keys.add(added);
-        return { result: { id, label, provider } };
-      }
+      if (added.credentials) return { saveKeyAccount: () => keys.add(added), fresh, result: { id, label, provider } };
       if (added.claudeConfigDir && existing.some((p) => p.claudeConfigDir === added.claudeConfigDir)) {
         throw new Error('Another Claude Code account already uses this config directory.');
       }
       if (existing.some((p) => sourceKey(p) === sourceKey(added))) throw new Error('Duplicate usage profile configuration.');
-      return { next: [...existing, added], result: { id, label, provider } };
+      return { next: [...existing, added], fresh, result: { id, label, provider } };
     });
   }
+
+  const requireId = (id) => { if (typeof id !== 'string' || !validId.test(id)) throw new Error('Invalid account ID.'); };
+  const accountIn = (configured, id) => {
+    const profile = configured.find((item) => item.id === id);
+    if (!profile) throw new Error('Account was not found.');
+    return profile;
+  };
+  const withCredentials = (profile, credentials) => profile.credentials ? { ...profile, credentials } : { ...profile, credentialEnv: credentials.key };
+
+  /** The account as it would be with other keys, to ask the provider first. It is not saved. */
+  async function keysCandidate(id, input) {
+    requireId(id);
+    if (!object(input) || namesIn(input).length || Object.keys(input).length !== 1) throw new Error(invalid);
+    const profile = accountIn(await profiles(), id);
+    const adapter = adapterFor(profile.provider);
+    const current = credentialsOf(profile);
+    // Without a credential the account reads a local sign-in, which may be another account's.
+    if (!adapter || !Object.keys(current).length) throw new Error(invalid);
+    const copiedFrom = { ...profile.copiedFrom };
+    let change;
+    if (input.fromVariables === true) {
+      const values = {};
+      for (const { slot } of adapter.info.credentials) {
+        const from = Object.hasOwn(current, slot) && keyKind(current[slot]) === 'variable' ? current[slot]
+          : Object.hasOwn(copiedFrom, slot) ? copiedFrom[slot] : undefined;
+        const value = variableKey(profile.provider, slot, from);
+        if (!value) continue;
+        values[slot] = value;
+        copiedFrom[slot] = from;
+      }
+      change = pasted(adapter, values);
+    } else {
+      change = pasted(adapter, input.keys);
+      for (const slot of Object.keys(change.names)) delete copiedFrom[slot];
+    }
+    if (!change.secrets.size) throw new Error(invalid);
+    const parsed = adapter.parseAccount({ ...withCredentials(profile, { ...current, ...change.names }), id: `${profile.provider}_${randomUUID()}` });
+    if (!parsed) throw new Error(invalid);
+    const candidate = withSecrets({ ...parsed, ...(Object.keys(copiedFrom).length ? { copiedFrom } : {}) }, change.secrets);
+    requireOwnKeys(candidate, (await keysFor(candidate)).env);
+    origins.set(candidate, { id, credentials: JSON.stringify(current) });
+    return candidate;
+  }
+
+  /** What to save when an account gets other credentials, in whichever file it stands. */
+  function rekeyed(existing, keys, profile, credentials, copiedFrom) {
+    const kept = Object.values(credentials);
+    const change = { result: { id: profile.id }, left: oldKeyLeft,
+      old: storedNamesIn(credentialsOf(profile)).filter((name) => !kept.includes(name)) };
+    if (profile.credentials) return { ...change, saveKeyAccount: () => keys.change(profile.id, { credentials, copiedFrom }) };
+    return { ...change, next: existing.map((item) => item === profile ? { ...withCredentials(item, credentials), copiedFrom } : item) };
+  }
+
+  async function saveKeys(id, candidate) {
+    requireId(id);
+    const origin = origins.get(candidate);
+    if (origin?.id !== id) throw new Error(invalid);
+    return mutate(async (existing, keys) => {
+      const profile = accountIn([...existing, ...keys.profiles], id);
+      if (profile.provider !== candidate.provider || JSON.stringify(credentialsOf(profile)) !== origin.credentials) throw new Error(busy);
+      return { ...rekeyed(existing, keys, profile, credentialsOf(candidate), candidate.copiedFrom), fresh: secretsOf(candidate) };
+    });
+  }
+
+  async function removeKeys(id) {
+    requireId(id);
+    return mutate(async (existing, keys) => {
+      const configured = [...existing, ...keys.profiles];
+      const profile = accountIn(configured, id);
+      const adapter = adapterFor(profile.provider);
+      if (!adapter) throw new Error('Unsupported usage provider.');
+      const credentials = { ...credentialsOf(profile) };
+      const copiedFrom = { ...profile.copiedFrom };
+      const fields = adapter.info.credentials.filter(({ slot }) => keyKind(credentials[slot]) === 'stored');
+      if (!fields.length) return { result: { id } };
+      for (const { slot, suggestedEnv, required } of fields) {
+        if (required) { credentials[slot] = removedName(suggestedEnv); continue; }
+        delete credentials[slot];
+        delete copiedFrom[slot];
+      }
+      // Without its optional key the account can become the same as another one, and a file with two of them
+      // cannot be read. It then says that its key was removed.
+      const source = adapter.sourceKey(withCredentials(profile, credentials));
+      if (configured.some((item) => item !== profile && item.provider === profile.provider && adapter.sourceKey(item) === source)) {
+        for (const { slot, suggestedEnv } of fields) credentials[slot] = removedName(suggestedEnv);
+      }
+      return rekeyed(existing, keys, profile, credentials, Object.keys(copiedFrom).length ? copiedFrom : undefined);
+    });
+  }
+
+  /** The environment to read one account with. Only this account's keys are in it, under their references. */
+  async function keysFor(profile) {
+    const references = referencesOf(profile);
+    if (!references.length) return { env: process.env, missing: [] };
+    const env = { ...process.env };
+    const missing = [];
+    let down;
+    for (const [slot, name] of references) {
+      delete env[name];
+      const own = secretsOf(profile)?.get(name);
+      if (own) { env[name] = own; continue; }
+      if (keyKind(name) === 'removed') { missing.push({ slot, reason: 'removed' }); continue; }
+      let reason = down ?? 'gone';
+      if (!down && credentialEnvAllowed(profile.provider, name, slot)) {
+        try {
+          const key = await keyStore.get(name);
+          if (isKey(key)) { env[name] = key; continue; }
+        } catch (error) { reason = down = reasonOf(error); }
+      }
+      missing.push({ slot, reason });
+    }
+    return { env, missing };
+  }
+
+  const keyStoreState = async () => {
+    try { return await keyStore.available(); }
+    catch (error) { return { ok: false, reason: reasonOf(error) === 'locked' ? 'locked' : 'unavailable' }; }
+  };
+
+  /** Deletes the keys a stopped server left without an account. The store is not loaded when there are none. */
+  const sweepKeys = () => enqueue(async () => {
+    if (await keyChanges.waiting()) await withAccountLock(directory, () => keyChanges.sweep());
+  });
 
   async function preferences() {
     try { return object(JSON.parse(await readFile(preferencesFile, 'utf8'))) ?? {}; }
     catch { return {}; }
   }
+
+  const loginStartOffered = async () => (await preferences()).loginStartOffered === true;
+  const endLoginStartOffer = () => updatePreferences((current) => ({ ...current, loginStartOffered: true }));
 
   async function setDefaultClaudeDismissed(dismissed) {
     await updatePreferences((current) => ({ ...current, defaultClaudeDismissed: dismissed }));
@@ -782,5 +997,6 @@ export function createAccounts({
     }
   }
 
-  return { profiles, list, addCurrent, addProvider, candidateFor, patchProfile, renameProfile, usagePreferences, canReadLocal, requireLocal, setUsagePreferences, ensureDefaultClaude, defaultClaudeConfigDir, defaultClaudeCandidate, collectorStatus, installCollector, uninstallCollector, migrateCollectors, chainedStatusLine, captureSnapshot, removeProfile, startLogin, connection, activeConnection, cancelLogin, sweepSignIns, close };
+  return { profiles, list, addCurrent, addProvider, candidateFor, secretsOf, keysCandidate, saveKeys, removeKeys, keysFor, sweepKeys, keyStoreState,
+    loginStartOffered, endLoginStartOffer, patchProfile, renameProfile, usagePreferences, canReadLocal, requireLocal, setUsagePreferences, ensureDefaultClaude, defaultClaudeConfigDir, defaultClaudeCandidate, collectorStatus, installCollector, uninstallCollector, migrateCollectors, chainedStatusLine, captureSnapshot, removeProfile, startLogin, connection, activeConnection, cancelLogin, sweepSignIns, close };
 }

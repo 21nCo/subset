@@ -112,4 +112,6 @@ export interface PresentContext {
   }): Promise<T>;
   forgetLive(): void;
   now(): number;
+  /** Holds this account's stored key under its reference. Without it a reader uses process.env. */
+  env?: NodeJS.ProcessEnv;
 }

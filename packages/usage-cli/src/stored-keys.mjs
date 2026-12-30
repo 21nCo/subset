@@ -1,0 +1,147 @@
+// Keys that stand in the system's key store. The account files hold only a reference: a name with the form of a
+// variable that is never set, so an older version reads such an account as "variable not set".
+import { randomBytes } from 'node:crypto';
+import { reasonOf } from './key-store.mjs';
+import { isRecord, readStateFile, valueToReplace, writeStateFile } from './state-files.mjs';
+
+export const pasteKey = 'Paste the key without spaces or line breaks.';
+export const oneKeyEach = 'Each field needs a key of its own.';
+export const accountKeyLeft = 'The account was removed, but its key could not be deleted. Subset tries again when it next starts.';
+export const oldKeyLeft = 'The key was changed, but the old one could not be deleted. Subset tries again when it next starts.';
+export const keyStoreUnavailable = 'This computer has no safe place where Subset can keep a key.';
+export const keyStoreLocked = 'The key store is locked, so the key is not saved.';
+export const keyStoreRefused = 'The key store refused access, so the key is not saved.';
+export const keyStoreFailed = 'The key could not be saved.';
+/** Every message above, for the list of errors that may reach the page. */
+export const keyMessages = [pasteKey, oneKeyEach, accountKeyLeft, oldKeyLeft, keyStoreUnavailable, keyStoreLocked, keyStoreRefused, keyStoreFailed];
+
+const notSaved = { unavailable: keyStoreUnavailable, locked: keyStoreLocked, refused: keyStoreRefused, failed: keyStoreFailed };
+const storeError = (reason) => Object.assign(new Error(notSaved[reason]), { code: `key_store_${reason}` });
+
+const random = () => randomBytes(16).toString('hex').toUpperCase();
+export const storedName = (suggestedEnv, now = new Date()) =>
+  `${suggestedEnv}_STORED_${new Date(now).toISOString().slice(0, 10).replaceAll('-', '')}_${random()}`;
+export const removedName = (suggestedEnv) => `${suggestedEnv}_REMOVED_${random()}`;
+
+const storedForm = /^[A-Za-z_][A-Za-z0-9_]*_STORED_(\d{4})(\d{2})(\d{2})_[0-9A-F]{32}$/;
+const removedForm = /^[A-Za-z_][A-Za-z0-9_]*_REMOVED_[0-9A-F]{32}$/;
+/** @returns {'stored' | 'removed' | 'variable'} */
+export const keyKind = (name) => typeof name !== 'string' ? 'variable'
+  : storedForm.test(name) ? 'stored' : removedForm.test(name) ? 'removed' : 'variable';
+/** The day a key was saved, such as '2026-12-30', or null for any other name. */
+export const storedSince = (name) => storedForm.exec(name)?.slice(1).join('-') ?? null;
+
+/** The names an account gives for its keys, by slot, from a row of either file. */
+export const credentialsOf = (profile) => profile.credentials ?? (profile.credentialEnv ? { key: profile.credentialEnv } : {});
+/** The slots of an account whose key does not come from a variable. */
+export const referencesOf = (profile) => Object.entries(credentialsOf(profile)).filter(([, name]) => keyKind(name) !== 'variable');
+
+/** Every reference anywhere in a value. A row that Subset cannot read may still name a key. */
+export function namesIn(value) {
+  const names = new Set();
+  JSON.stringify(value, (_, item) => {
+    if (keyKind(item) !== 'variable') names.add(item);
+    return item;
+  });
+  return [...names];
+}
+export const storedNamesIn = (value) => namesIn(value).filter((name) => keyKind(name) === 'stored');
+
+/** The variables that keys were copied from, as a row says. */
+export function copiedOf(item) {
+  if (!isRecord(item?.copiedFrom)) return {};
+  const from = Object.entries(item.copiedFrom)
+    .filter(([, name]) => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) && keyKind(name) === 'variable');
+  return from.length ? { copiedFrom: Object.fromEntries(from) } : {};
+}
+
+export const isKey = (value) => typeof value === 'string' && /^[\x21-\x7e]{1,2048}$/.test(value);
+export function cleanKey(value) {
+  const key = typeof value === 'string' && /^[ \r\n]*([\x21-\x7e]{1,2048})[ \r\n]*$/.exec(value)?.[1];
+  if (!key) throw new Error(pasteKey);
+  return key;
+}
+
+/**
+ * Changes keys and accounts together. `file` lists the references a change is about, so that whatever a stopped
+ * program leaves behind is found: a listed key that no account names is deleted. Every function here except
+ * `waiting` needs the account lock.
+ * @param {{ file: string, accountFiles: Array<[file: string, isValid: (value: any) => boolean]>, keyStore: any }} options
+ */
+export function createKeyChanges({ file, accountFiles, keyStore }) {
+  const valid = (value) => isRecord(value) && value.schemaVersion === 1 && Array.isArray(value.names)
+    && value.names.every((name) => keyKind(name) === 'stored');
+  const write = (names) => writeStateFile(file, `${JSON.stringify({ schemaVersion: 1, names }, null, 2)}\n`);
+  async function listed() {
+    const read = await readStateFile(file, valid);
+    return read.state === 'ok' ? read.value.names : read.state === 'missing' ? [] : null;
+  }
+
+  /** The text of all accounts, or null when one of the files cannot be read and nothing is known about it. */
+  async function accountsText() {
+    let text = '';
+    for (const [accountFile, isValid] of accountFiles) {
+      const read = await readStateFile(accountFile, isValid);
+      if (read.state === 'ok') text += JSON.stringify(read.value);
+      else if (read.state !== 'missing') return null;
+    }
+    return text;
+  }
+
+  /**
+   * Deletes the listed keys that no account names. It never throws.
+   * @param {string[]} doubtful names that stay listed also after they were deleted
+   * @returns {Promise<string[] | null>} the names whose key may still be there, or null when that is not known
+   */
+  async function sweep(doubtful = []) {
+    const names = await listed();
+    if (!names?.length) return names;
+    const text = await accountsText();
+    if (text === null) return names;
+    const left = [];
+    let down = false;
+    for (const name of names) {
+      if (text.includes(name)) continue;
+      if (!down) {
+        try { await keyStore.remove(name); continue; }
+        // A store that is locked or refuses would ask the person again for each key.
+        catch (error) { down = reasonOf(error) !== 'failed'; }
+      }
+      left.push(name);
+    }
+    const keep = names.filter((name) => left.includes(name) || doubtful.includes(name));
+    // Names that stay by mistake are looked at again next time.
+    if (keep.length !== names.length) await write(keep).catch(() => {});
+    return left;
+  }
+
+  /**
+   * @param {{ fresh?: Map<string, string>, old?: string[], left: string, save: () => Promise<void> }} change
+   * `fresh`: keys to store. `old`: references the saved accounts no longer name. `left`: the message when an old key stays.
+   */
+  async function change({ fresh = new Map(), old = [], left: message, save }) {
+    if (fresh.size) {
+      const state = await keyStore.available().catch((error) => ({ ok: false, reason: reasonOf(error) }));
+      if (!state.ok) throw storeError(reasonOf(state));
+    }
+    await sweep();
+    const names = (await valueToReplace(file, valid))?.names ?? [];
+    await write([...new Set([...names, ...old, ...fresh.keys()])]);
+    let stored = false;
+    try {
+      for (const [name, key] of fresh) { await keyStore.set(name, key); stored = true; }
+    } catch (error) {
+      const reason = reasonOf(error);
+      // A call that ran out of time may still finish, so the names stay listed and are looked at once more.
+      // After a plain refusal there is nothing to delete, and no reason to ask the person again.
+      if (stored || reason === 'failed') await sweep([...fresh.keys()]);
+      throw storeError(reason);
+    }
+    try { await save(); }
+    catch (error) { await sweep(); throw error; }
+    const left = await sweep();
+    if (old.length && (!left || old.some((name) => left.includes(name)))) throw new Error(message);
+  }
+
+  return { change, sweep, waiting: async () => !!(await listed())?.length };
+}

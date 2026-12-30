@@ -4,6 +4,7 @@ import { measuresOf } from '@subset.dev/usage-core/measures';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
 import { buildAccount } from '@subset.dev/usage-core/providers/account';
 import { prepareRequests } from '@subset.dev/usage-core/providers/request';
+import { referencesOf } from './stored-keys.mjs';
 
 const minute = 60_000;
 const kindOf = (error) => error.kind ?? (/rate_limited$/.test(error.code) ? 'rate_limited' : undefined);
@@ -25,7 +26,7 @@ function afterRead(result, previous, interval, options, now) {
     const kind = kindOf(error);
     if (!kind) return error;
     const restart = options.variable && kind === 'key_rejected' && !error.message?.includes('and restart Subset');
-    return { ...error, kind, ...(restart ? { message: error.message + ' Check the key and restart Subset.' } : {}) };
+    return { ...error, kind, ...(restart ? { message: error.message + (options.stored ? ' Check the key and replace it here.' : ' Check the key and restart Subset.') } : {}) };
   });
   const failures = result.failures ?? errors.filter((error) => error.kind || !result.observedAt)
     .map((error) => ({ ...error, retryAfterMs: result.retryAfterMs }));
@@ -111,8 +112,65 @@ const invalidMessage = {
   key_rejected: 'Check the key and restart Subset.',
 };
 
-/** Shared by status calls for the life of this host. Each key reader serializes its declared calls. */
-export function createReader({ now = Date.now, env = process.env, fetch, lookup = adapterFor, deadlineMs = 90_000 } = {}) {
+const unusable = 'The system\'s key store cannot be used here.';
+const lostKey = {
+  removed: { code: 'key_removed', message: 'The key was removed. Paste a new one.' },
+  gone: { code: 'key_gone', message: 'The key is no longer in the system\'s key store. Paste it again.' },
+  locked: { code: 'key_store_locked', message: 'The system\'s key store is locked. Unlock it and refresh.' },
+  refused: { code: 'key_store_refused', message: 'The system\'s key store refused access. Refresh, and allow it when you are asked.' },
+  unavailable: { code: 'key_store_unavailable', message: unusable },
+  failed: { code: 'key_store_failed', message: unusable },
+};
+const lostError = (reason) => ({ ...(lostKey[reason] ?? lostKey.failed), kind: 'missing_key' });
+// The key is still there, so what it last read is still this account's.
+const passing = (reason) => reason === 'locked' || reason === 'refused';
+
+/** The answer for an account that cannot be asked, because the key it needs is not there. */
+function withoutKey(profile, reason, previous) {
+  const error = lostError(reason);
+  const last = passing(reason) && previous?.observedAt ? previous : unavailable(profile, 'missing_key');
+  return { ...last, state: 'unauthorized', errors: [error], failures: [{ ...error, retryAfterMs: null }], rejectedSlots: [] };
+}
+
+/** Keeps what an optional key read before the store was locked. */
+function withLastParts(adapter, result, missing, previous) {
+  const slots = missing.filter(({ reason }) => passing(reason)).map(({ slot }) => slot);
+  if (!slots.length || !previous?.observedAt || (result.identity && previous.identity && result.identity !== previous.identity)) return result;
+  const dated = (item) => ({ ...item, asOf: item.asOf ?? previous.observedAt });
+  return { ...result, parts: result.parts.map((part) => {
+    const old = slots.includes(adapter.calls.find(({ id }) => id === part.callId)?.keySlot)
+      && previous.parts?.find(({ callId }) => callId === part.callId);
+    // `skipped`: it does not count as read now.
+    return old && (old.measures.length || old.windows?.length)
+      ? { ...old, skipped: true, measures: old.measures.map(dated), windows: old.windows?.map(dated) } : part;
+  }) };
+}
+
+/** A stored key is replaced on the page, and never by a restart. */
+function withStoredTexts(adapter, account, result, stored, missing) {
+  const refused = result.parts.filter(({ callId, error }) => error?.kind === 'key_rejected'
+    && [undefined, ...stored].includes(adapter.calls.find(({ id }) => id === callId)?.keySlot)).map(({ error }) => error.message);
+  const errors = account.errors.map((error) => error.kind === 'key_rejected' && refused.some((message) => error.message.startsWith(message))
+    ? { ...error, message: error.message.replace('and restart Subset.', 'and replace it here.') } : error);
+  return { ...account, errors: [...errors, ...missing.map(({ reason }) => lostError(reason))],
+    state: missing.length && account.state === 'ok' ? 'partial' : account.state };
+}
+
+/** Present readers do not look for the key in an answer. */
+function withoutEcho(profile, account, key) {
+  const clean = { ...account };
+  for (const field of ['plan', 'email']) if (clean[field]?.includes(key)) clean[field] = null;
+  // Shorter than that it can be a part of Subset's own words.
+  const { id, label, ...rest } = clean;
+  const quoted = JSON.stringify(key).slice(1, -1);
+  return key.length >= 8 && JSON.stringify(rest).includes(quoted) ? unavailable(profile, 'bad_answer') : clean;
+}
+
+/**
+ * Shared by status calls for the life of this host. Each key reader serializes its declared calls.
+ * `keysFor(profile)` gives `{ env, missing: [{ slot, reason }] }` for an account with keys in the system's key store.
+ */
+export function createReader({ now = Date.now, env = process.env, fetch, lookup = adapterFor, deadlineMs = 90_000, keysFor } = {}) {
   const throttled = createThrottle({ now });
   const schedule = createReadPool();
   const current = new Map();
@@ -141,15 +199,22 @@ export function createReader({ now = Date.now, env = process.env, fetch, lookup 
           finally { if (await switchedOff()) throttled.forget(key); }
         }, { deadlineMs, late, hold, ...options });
       };
+      const stored = keysFor ? referencesOf(profile).map(([slot]) => slot) : [];
       if (adapter.kind === 'key') {
         const paused = new Set();
+        // Each stored key has a reference of its own, so the cache can be asked before the key store is.
         const prepared = prepareRequests(adapter, profile, { now, env, fetch, paused });
         return cached([prepared.fingerprint, adapter.cacheKey?.(profile)], minIntervalMs, async (previous, pauses) => {
           for (const slot of pauses.keys()) paused.add(slot);
-          const kind = prepared.invalid;
-          const result = kind ? { parts: [{ callId: '', measures: [], error: { kind, message: invalidMessage[kind], retryAfterMs: null } }] }
-            : await adapter.read(profile, prepared.context);
-          return buildAccount(adapter, profile, result, now(), previous);
+          const { env: own, missing } = stored.length ? await keysFor(profile) : { missing: [] };
+          const lost = missing.find(({ slot }) => adapter.info.credentials.find((field) => field.slot === slot)?.required !== false);
+          if (lost) return withoutKey(profile, lost.reason, previous);
+          const { invalid: kind, context: requests } = stored.length ? prepareRequests(adapter, profile, { now, env: own, fetch, paused }) : prepared;
+          const answer = kind ? { parts: [{ callId: '', measures: [], error: { kind, message: invalidMessage[kind], retryAfterMs: null } }] }
+            : await adapter.read(profile, requests);
+          if (!stored.length) return buildAccount(adapter, profile, answer, now(), previous);
+          const result = withLastParts(adapter, answer, missing, previous);
+          return withStoredTexts(adapter, buildAccount(adapter, profile, result, now(), previous), result, stored, missing);
         });
       }
       const localCredentials = context.localCredentials && (!context.canReadLocal || await context.canReadLocal());
@@ -162,8 +227,13 @@ export function createReader({ now = Date.now, env = process.env, fetch, lookup 
       }
       const variable = profile.credentialEnv;
       const set = credentialEnvAllowed(provider, variable) && Object.hasOwn(env, variable) && !!env[variable];
-      return cached([own, variable, set], minIntervalMs, () => adapter.read(profile, ctx),
-        { variable, shortRefusal: adapter.shortRefusal?.(profile) });
+      return cached([own, variable, set], minIntervalMs, async (previous) => {
+        if (!stored.length) return adapter.read(profile, ctx);
+        // An account that names a key reads only that key's account, also where a key is optional.
+        const { env: keyed, missing } = await keysFor(profile);
+        if (missing.length) return withoutKey(profile, missing[0].reason, previous);
+        return withoutEcho(profile, await adapter.read(profile, { ...ctx, env: keyed }), keyed[variable]);
+      }, { variable, stored: stored.length > 0, shortRefusal: adapter.shortRefusal?.(profile) });
     });
     return { nextReadAt: null, ...result, id, label, staleAfterMs: Math.max(5 * minute, 2 * minIntervalMs) };
   }

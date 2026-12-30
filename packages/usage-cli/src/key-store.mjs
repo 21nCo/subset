@@ -1,0 +1,68 @@
+// The system's own key store (Keychain, Credential Manager, Secret Service), through SecFn.
+const reasons = new Set(['unavailable', 'locked', 'refused', 'failed']);
+/** Why a call to the store did not work: 'unavailable' | 'locked' | 'refused' | 'failed'. */
+export const reasonOf = (error) => reasons.has(error?.reason) ? error.reason : 'failed';
+
+/** Carries the reason only. The library's own error could repeat what it was given. */
+export class KeyStoreError extends Error {
+  constructor(reason) {
+    super(`The key store did not answer (${reason}).`);
+    this.name = 'KeyStoreError';
+    this.reason = reason;
+  }
+}
+
+/**
+ * Nothing is loaded before the first call. The library limits each call to `timeoutMs`; the limit here is a
+ * little longer and also ends the wait for a library that never answers.
+ */
+export function createKeyStore({ service = 'Subset Usage', load = () => import('@secfn/keychain'), timeoutMs = 60_000 } = {}) {
+  let opened;
+  function open() {
+    if (opened) return opened;
+    const opening = (async () => {
+      let library;
+      try { library = await load(); } catch { throw new KeyStoreError('unavailable'); }
+      if (typeof library?.openKeyStore !== 'function') throw new KeyStoreError('unavailable');
+      return library.openKeyStore({ service, timeoutMs });
+    })();
+    opened = opening;
+    opening.catch(() => { if (opened === opening) opened = undefined; });
+    return opening;
+  }
+
+  // One call at a time, so the limit counts from when a call begins and not from when it had to wait.
+  let tail = Promise.resolve();
+  function call(run) {
+    const next = tail.then(async () => {
+      let timer;
+      const late = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new KeyStoreError('failed')), timeoutMs + Math.min(timeoutMs, 5_000));
+      });
+      try { return await Promise.race([open().then(run), late]); }
+      catch (error) { throw new KeyStoreError(reasonOf(error)); }
+      finally { clearTimeout(timer); }
+    });
+    tail = next.catch(() => {});
+    return next;
+  }
+
+  return {
+    /** @returns {Promise<{ ok: true } | { ok: false, reason: 'unavailable' | 'locked' }>} */
+    async available() {
+      try {
+        const state = await call((store) => store.available());
+        return state?.ok === true ? { ok: true } : { ok: false, reason: state?.reason === 'locked' ? 'locked' : 'unavailable' };
+      } catch (error) { return { ok: false, reason: error.reason === 'locked' ? 'locked' : 'unavailable' }; }
+    },
+    /** @returns {Promise<string | null>} null when there is no such key */
+    get: (name) => call(async (store) => {
+      const key = await store.get(name);
+      if (key !== null && typeof key !== 'string') throw new KeyStoreError('failed');
+      return key;
+    }),
+    set: (name, key) => call(async (store) => { await store.set(name, key); }),
+    /** @returns {Promise<boolean>} false when there was no such key */
+    remove: (name) => call(async (store) => await store.remove(name) === true),
+  };
+}
