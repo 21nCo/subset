@@ -79,6 +79,14 @@ test('one limit covers every name, and a name that comes too late is given back'
   assert.equal(released, 1);
 });
 
+test('a command of Devroll in the reason works as it is typed', async () => {
+  const reasonOf = async (reason) => (await attachFirstName({ names: ['first'], port: 4174, signal: new AbortController().signal, interactive: false,
+    load: async () => ({ ensurePlainNames: async () => ({}), attach: async () => ({ url: 'http://127.0.0.1:4174', urls: [], fallback: true, reason, release: async () => {} }) }) })).reason;
+  assert.equal(await reasonOf('Names are off, run: devroll dev setup'), 'Names are off, run: npx devroll dev setup');
+  assert.equal(await reasonOf('Run: npx devroll dev proxy restart'), 'Run: npx devroll dev proxy restart');
+  assert.equal(await reasonOf('Something of devroll dev attach process pid 7'), 'Something of devroll dev attach process pid 7');
+});
+
 test('a plain name is the page\'s only once it is added, each host with its own origin', () => {
   const hosts = createHosts(4174);
   assert.equal(hosts.originOf('127.0.0.1:4174'), 'http://127.0.0.1:4174');

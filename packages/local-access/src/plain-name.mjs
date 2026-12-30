@@ -3,6 +3,8 @@
 
 const address = (name) => `https://${name}.localhost`;
 const pause = Symbol('late');
+/** Devroll names its commands as if they were installed; after an install of this program only `npx` finds them. */
+const typed = (reason) => String(reason).replace(/(?<!npx )\bdevroll dev (?!attach\b)/g, 'npx devroll dev ');
 
 /** Devroll's answer when another program holds the name. Before 0.2.0 only the text says so. */
 function isHeld(name, answer) {
@@ -25,7 +27,7 @@ export async function attachFirstName({ names, port, signal, interactive, load }
   const taken = () => held.map((name) => `${address(name)} is held by another program.`);
   const own = (reason) => ({
     url: `http://127.0.0.1:${port}`, urls: [], held,
-    reason: [...taken(), `${address(names[held.length] ?? names.at(-1))} is not available: ${reason}`].join(' '), release: async () => {},
+    reason: [...taken(), `${address(names[held.length] ?? names.at(-1))} is not available: ${typed(reason)}`].join(' '), release: async () => {},
   });
   try {
     // Browsers leave port 80 out of Host, so the name with it would look like the name without a port.
@@ -38,7 +40,7 @@ export async function attachFirstName({ names, port, signal, interactive, load }
       const plainNames = await setup;
       for (const name of names) {
         const answer = await attach({ name, port, plainNames, signal: AbortSignal.any([signal, limit]) });
-        if (!isHeld(name, answer)) return { ...answer, held, reason: [...taken(), ...(answer.reason ? [answer.reason] : [])].join(' ') || undefined };
+        if (!isHeld(name, answer)) return { ...answer, held, reason: [...taken(), ...(answer.reason ? [typed(answer.reason)] : [])].join(' ') || undefined };
         held.push(name);
       }
       // Every name is held: the program's own port works all the same.

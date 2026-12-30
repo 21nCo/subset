@@ -32,7 +32,7 @@ const probe = (host, port) => new Promise((resolve, reject) => {
 export async function ensurePlainNames({ signal, ...options }) {
   log('ensurePlainNames', options);
   if (mode === 'slow-setup') await new Promise((resolve) => setTimeout(resolve, 1500));
-  return mode === 'declined' ? { ready: false, reason: 'Plain names are turned off.' } : { ready: true };
+  return mode === 'declined' ? { ready: false, reason: 'Plain names are turned off. To use a plain name, run: devroll dev setup' } : { ready: true };
 }
 export async function attach({ signal, ...options }) {
   log('attach', options);
@@ -62,7 +62,7 @@ export async function attach({ signal, ...options }) {
   if (heldNames.includes(options.name)) return { url: own, urls: [own], fallback: true, reason: name + ' is not available: ' + name + ' is held by attach process pid 4242.', ...code, release };
   await probe(name, options.port);
   const direct = 'https://' + name + ':8443';
-  if (mode === 'no-443') return { url: direct, urls: [direct], reason: "Port 443 does not reach Devroll's proxy.", release };
+  if (mode === 'no-443') return { url: direct, urls: [direct], reason: "Port 443 does not reach Devroll's proxy. To leave the port out, run: devroll dev forward-443 install", release };
   // A Devroll that says how others reach its settings; the published one says nothing yet.
   const settingsAccess = process.env.FAKE_ACCESS ? { settingsAccess: process.env.FAKE_ACCESS } : {};
   return { url: 'https://' + name, urls: ['https://' + name, direct], release, ...settingsAccess };
@@ -165,11 +165,11 @@ test('serve lets Devroll ask only when stdout is a terminal', async (t) => {
 
 test('serve prints the address Devroll falls back to with its reason', async (t) => {
   const cases = {
-    declined: (port) => `http://127.0.0.1:${port}\nPlain names are turned off.`,
+    declined: (port) => `http://127.0.0.1:${port}\nPlain names are turned off. To use a plain name, run: npx devroll dev setup`,
     held: () => `https://${SECOND}\nhttps://${NAME} is held by another program.`,
     'held-old': () => `https://${SECOND}\nhttps://${NAME} is held by another program.`,
     'held-both': (port) => `http://127.0.0.1:${port}\nhttps://${NAME} is held by another program. https://${SECOND} is held by another program.`,
-    'no-443': () => `https://${NAME}:8443\nPort 443 does not reach Devroll's proxy.`,
+    'no-443': () => `https://${NAME}:8443\nPort 443 does not reach Devroll's proxy. To leave the port out, run: npx devroll dev forward-443 install`,
   };
   for (const [mode, expected] of Object.entries(cases)) {
     const run = await serve(t, mode);
