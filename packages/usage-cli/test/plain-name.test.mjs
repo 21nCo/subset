@@ -280,7 +280,7 @@ test('status and collect attach no name', async (t) => {
 test('the published Devroll package asks nothing and changes nothing without a terminal', async (t) => {
   const run = await serve(t, undefined);
   const [first, reason] = run.output.stdout.split('\n');
-  assert.equal(first, `Subset usage listening on http://${NAME}:${run.port}`);
+  assert.equal(first, `Subset usage listening on http://127.0.0.1:${run.port}`);
   assert.match(reason, /^Plain names are not /);
   assert.equal(run.output.stderr, '');
   assert.equal(await run.stop(), 0);

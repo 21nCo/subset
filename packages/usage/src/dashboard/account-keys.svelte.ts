@@ -86,6 +86,13 @@ export class AccountKeys {
       store.say(done);
       return null;
     } catch (cause) {
+      if (cause instanceof DashboardError && cause.code === 'key_left') {
+        // The new key is saved and in use; only the old one could not be deleted.
+        here.refused.delete(account.id);
+        await store.refresh();
+        store.say(cause.message, true);
+        return null;
+      }
       const stop = causeStop(cause);
       if (stop.fail === 'nowhere') this.lost();
       return stop;

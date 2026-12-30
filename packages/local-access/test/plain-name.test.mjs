@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attachFirstName, createHosts, isOwnLink } from '../src/plain-name.mjs';
+import { attachFirstName, createHosts, isOwnLink, removesWorker } from '../src/plain-name.mjs';
 
 const names = ['first', 'second'];
 /** Asks for the names while `answers` stands for Devroll: per name what its attach() answers, or an Error it throws. */
@@ -95,4 +95,17 @@ test('only a link to the program\'s own page counts as one', () => {
   for (const link of ['http://127.0.0.1:4174/#session=abc-_1', 'https://first.localhost/#session=abc', 'https://second.localhost:8443/#session=abc']) assert.equal(isOwnLink(link, names), true, link);
   for (const link of [undefined, null, '', 'https://third.localhost/#session=abc', 'http://first.localhost:4174/#session=abc', 'http://127.0.0.1/#session=abc', 'https://127.0.0.1:4174/#session=abc',
     'https://first.localhost.example/#session=abc', 'https://a@first.localhost/#session=abc', 'https://first.localhost/x#session=abc', 'https://first.localhost/#session=', 'https://first.localhost/#session=a b', 'file:///#session=abc']) assert.equal(isOwnLink(link, names), false, String(link));
+});
+
+test('only a question for a service worker is answered with the header that clears the site', () => {
+  const ask = (headers) => {
+    const sent = [];
+    const answered = removesWorker({ headers }, { writeHead: (...head) => sent.push(...head), end: (text) => sent.push(text) });
+    return { answered, sent };
+  };
+  assert.deepEqual(ask({ host: 'first.localhost' }), { answered: false, sent: [] });
+  for (const value of ['script', '']) {
+    const { answered, sent: [status, headers] } = ask({ 'service-worker': value });
+    assert.deepEqual([answered, status, headers['Clear-Site-Data'], headers['Cache-Control']], [true, 404, '"storage"', 'no-store']);
+  }
 });

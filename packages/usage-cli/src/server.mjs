@@ -20,14 +20,15 @@ import { collectorOffAfterFailedRemoval, createAccounts, independentUsage, local
 import { browserName, cookieName, createBrowsers, createRequests, outlivesProgram } from '@subset.dev/local-access/browsers';
 import { confirmBrowser } from '@subset.dev/local-access/confirm';
 import { claimServe } from './instance.mjs';
+import { askOnce, createKeyStore } from './key-store.mjs';
 import { createLoginStart, needsInstall, notOurs } from './login-start.mjs';
 import { createReader, publicAccounts, withFallback } from './reads.mjs';
 import { removeOpeningPages, writeOpeningPage } from './opening-page.mjs';
 import { ownFolder, ownSignIns, removeForeignCollectors, safeAbove } from './own-folder.mjs';
 import { createLinks } from '@subset.dev/local-access/links';
-import { attachFirstName, createHosts, isOwnLink } from '@subset.dev/local-access/plain-name';
+import { attachFirstName, createHosts, isOwnLink, removesWorker } from '@subset.dev/local-access/plain-name';
 import { readStateFile, setAsidePrefix, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
-import { accountKeyLeft, credentialsOf, keyMessages, referencesOf } from './stored-keys.mjs';
+import { accountKeyLeft, credentialsOf, keyMessages } from './stored-keys.mjs';
 import { vercelTeams } from './vercel-teams.mjs';
 
 // Source (src/server.mjs) and bundle (dist/cli.mjs) both sit one level below the package root.
@@ -52,7 +53,8 @@ function claudeAuthEntry(configDir) {
   return fresh;
 }
 const claudeAuth = (configDir) => claudeAuthEntry(configDir).value;
-const accounts = createAccounts({ profilesFile, readClaudeAuth: claudeAuth, ...(dataDirectory ? {
+const keyStore = askOnce(createKeyStore());
+const accounts = createAccounts({ profilesFile, keyStore, readClaudeAuth: claudeAuth, ...(dataDirectory ? {
   managedRoot: resolve(dataDirectory, 'codex-accounts'),
   snapshotRoot: resolve(dataDirectory, 'usage-snapshots'),
 } : {}) });
@@ -135,19 +137,7 @@ async function recordedStatus() {
   } finally { recording.delete(removed); }
 }
 
-// Keys the key store refused. A page that refreshes by itself must not bring the system's question back each time.
-// macOS says 'failed' for a wrong password, a locked keychain and a forbidden entry alike.
-const refusedKeys = new Map();
-const wasRefused = (reason) => reason === 'refused' || (reason === 'failed' && process.platform === 'darwin');
-async function keysFor(profile) {
-  const reference = JSON.stringify(referencesOf(profile));
-  if (refusedKeys.has(reference)) return { env: process.env, missing: referencesOf(profile).map(([slot]) => ({ slot, reason: refusedKeys.get(reference) })) };
-  const answer = await accounts.keysFor(profile);
-  const refused = answer.missing.find(({ reason }) => wasRefused(reason));
-  if (refused) refusedKeys.set(reference, refused.reason);
-  return answer;
-}
-const reader = createReader({ keysFor, clock: () => performance.now() });
+const reader = createReader({ keysFor: accounts.keysFor, clock: () => performance.now() });
 const checks = new Map();
 const checkSalt = randomBytes(32);
 
@@ -194,6 +184,9 @@ function checkProfile(profile) {
     reader.forget(profile.id);
     entry.until = Date.now() + 60_000;
   });
+  // A provider or a key store that did not answer is asked again as soon as the person tries again.
+  entry.answer.then(({ errors }) => errors.some(({ kind }) => ['provider_down', 'timeout', 'missing_key'].includes(kind)), () => true)
+    .then((again) => { if (again && checks.get(key) === entry) checks.delete(key); });
   checks.set(key, entry);
   return entry.answer;
 }
@@ -440,7 +433,10 @@ async function readJson(request) {
   catch { throw new Error('Invalid JSON request.'); }
 }
 
+/** Answers that are only for a browser that is still allowed when they are ready: a removed one gets nothing more. */
+const onlyWhile = new WeakMap();
 function json(response, code, value) {
+  if (onlyWhile.get(response)?.() === false) [code, value] = [401, { error: 'The dashboard has no session.', command: commandName }];
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.writeHead(code).end(JSON.stringify(value));
 }
@@ -520,7 +516,7 @@ if (flag('--help') || flag('-h')) {
   // An unreadable history file is an error here.
   const providers = await accounts.profiles().then((profiles) => profiles.map((profile) => profile.provider), () => null);
   const session = identitySession();
-  await serveStdio({ version: await packageVersion(), readStatus: () => status({ persist: false, identitySession: session }),
+  await serveStdio({ version: await packageVersion(), readStatus: () => { keyStore.forget(); return status({ persist: false, identitySession: session }); },
     readHistories: async () => visibleHistories(...await Promise.all(histories.map((history) => history.stored()))),
     measureAccountIds: async () => (await accounts.profiles()).map(({ id }) => id), providers, dashboardHtml: dashboardHtmlFile(packageRoot) });
   // serveStdio ended every provider subprocess; a read still waiting on anything else would keep the
@@ -588,6 +584,7 @@ if (flag('--help') || flag('-h')) {
   const loginStart = createLoginStart({ programs: dirname(collectorShim), script: fileURLToPath(import.meta.url), settings: {
     ...(dataDirectory ? { SUBSET_USAGE_DATA_DIR: dataDirectory } : {}), ...(customProfiles ? { SUBSET_USAGE_PROFILES_FILE: profilesFile } : {}),
     ...(requested === undefined ? {} : { SUBSET_USAGE_PORT: String(requested) }),
+    ...(web === resolve(packageRoot, 'web') ? {} : { SUBSET_USAGE_WEB_DIR: web }),
   } });
   const loginStartState = async () => {
     const state = await loginStart.state();
@@ -647,6 +644,7 @@ if (flag('--help') || flag('-h')) {
     const host = request.headers.host;
     const ownOrigin = hosts?.originOf(host);
     if (!ownOrigin) { response.writeHead(403).end(); return; }
+    if (removesWorker(request, response)) return;
     const origin = request.headers.origin;
     if (origin && origin !== ownOrigin) { response.writeHead(403).end(); return; }
     const { pathname: path, searchParams } = new URL(request.url ?? '/', `http://${host}`);
@@ -693,8 +691,9 @@ if (flag('--help') || flag('-h')) {
       }
       const browser = path.startsWith('/api/') ? signedIn() : null;
       if (path.startsWith('/api/') && !browser) { json(response, 401, { error: 'The dashboard has no session.', command: commandName }); return; }
+      if (browser) onlyWhile.set(response, () => !!signedIn());
       if (path === '/api/status' && request.method === 'GET') {
-        if (!searchParams.has('quiet')) refusedKeys.clear();
+        if (!searchParams.has('quiet')) keyStore.forget();
         json(response, 200, await recordedStatus()); return;
       }
       if (path === '/api/stored-logins' && request.method === 'GET') {
@@ -833,7 +832,7 @@ if (flag('--help') || flag('-h')) {
       // A known message without an underlying error is about the request; anything else failed here.
       const fault = !known || !!error?.cause;
       if (fault) logFailure(`${request.method} ${path}`, error);
-      const code = known && typeof error.code === 'string' && error.code.startsWith('key_store_') ? { code: error.code } : {};
+      const code = known && typeof error.code === 'string' && /^key_(?:store_|left$)/.test(error.code) ? { code: error.code } : {};
       json(response, fault ? 500 : 400, { error: known ? error.message : 'Could not update usage accounts. Check the connection configuration.', ...code });
       return;
     }
@@ -892,10 +891,11 @@ if (flag('--help') || flag('-h')) {
   // Only the name that this run got, and only now: Devroll asks the dashboard on it before it answers, and any answer,
   // also this server's refusal, tells it that the way works. On Devroll's own port a browser sends the port as well.
   for (const item of urls) hosts.add(item);
+  // Over http the name is not shown either: whoever listens on [::1] could answer there with a page of their own.
   if (url.startsWith('https:')) address = url;
   if (!stop.signal.aborted) {
-    await claim.ready(url, port).catch((error) => logFailure('recording the dashboard address', error));
-    process.stdout.write(`Subset usage listening on ${url}\n${reason ? `${reason}\n` : ''}Press Ctrl-C to stop.\n`);
+    await claim.ready(address, port).catch((error) => logFailure('recording the dashboard address', error));
+    process.stdout.write(`Subset usage listening on ${address}\n${reason ? `${reason}\n` : ''}Press Ctrl-C to stop.\n`);
     await showDashboard(openingUrl());
   }
 } else {

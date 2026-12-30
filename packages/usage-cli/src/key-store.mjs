@@ -13,6 +13,28 @@ export class KeyStoreError extends Error {
 }
 
 /**
+ * A store that does not ask the person again for a key it refused, until `forget()`. A page that refreshes by itself
+ * must not bring the system's question back each time. macOS says 'failed' for a wrong password, a locked keychain
+ * and a forbidden entry alike.
+ */
+export function askOnce(store, platform = process.platform) {
+  const refused = new Map();
+  return {
+    ...store,
+    forget: () => refused.clear(),
+    async get(name) {
+      if (refused.has(name)) throw new KeyStoreError(refused.get(name));
+      try { return await store.get(name); }
+      catch (error) {
+        const reason = reasonOf(error);
+        if (reason === 'refused' || (reason === 'failed' && platform === 'darwin')) refused.set(name, reason);
+        throw error;
+      }
+    },
+  };
+}
+
+/**
  * Nothing is loaded before the first call. The library limits each call to `timeoutMs`; the limit here is a
  * little longer and also ends the wait for a library that never answers.
  */

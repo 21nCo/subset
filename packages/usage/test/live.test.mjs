@@ -27,6 +27,12 @@ test('a trend keeps every recorded reading, at its time', () => {
   const [item] = read([account('a', 'claude-code', { windows: [window('five_hour', 'Five-hour quota', 25, 300, 1)] })], history).accounts;
   assert.deepEqual(item.quota[0].past, [[NOW - 1000, 30], [NOW - 500, 25]]);
 });
+test('a second connection shows the trend of the first one, also while that is hidden', () => {
+  const history = { schemaVersion: 1, series: { a: { 'five_hour\u0000Five-hour quota': [[NOW - 1000, 30], [NOW - 500, 25]] } } };
+  const windows = [window('five_hour', 'Five-hour quota', 25, 300, 1)];
+  const { visible } = read([account('a', 'codex-chatgpt', { windows, hidden: true }), account('b', 'pi', { windows, service: 'codex-chatgpt', sameAs: 'a' })], history);
+  assert.deepEqual(visible.map((item) => [item.id, item.quota[0].past]), [['b', [[NOW - 1000, 30], [NOW - 500, 25]]]]);
+});
 test('limits that come in groups say which one, the default sign-in and shared tools are named, and credits have a dollar value', () => {
   const [item] = read([account('a', 'antigravity', { windows: [window('gemini-5h', 'gemini-5h', 20, 300, 2), window('3p-5h', '3p-5h', 40, 300, 2)] })]).accounts; assert.deepEqual(item.quota.map((entry) => entry.group), ['Gemini', 'Third-party']);
   const accounts = read([account('claude_default', 'claude-code', { alsoIn: ['omp'] }), account('b', 'pi', { service: 'claude-code' }), account('c', 'codex-chatgpt', { balances: [{ kind: 'provider-reported-credits', currency: 'credits', amount: 100, label: 'Credits' }] })]).accounts;

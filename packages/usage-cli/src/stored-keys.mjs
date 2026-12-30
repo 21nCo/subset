@@ -17,6 +17,8 @@ export const keyStoreFailed = 'The key could not be saved. The key store may be 
 export const keyMessages = [pasteKey, keyTooLong, oneKeyEach, accountKeyLeft, oldKeyLeft, keyStoreUnavailable, keyStoreLocked, keyStoreRefused, keyStoreFailed];
 
 const notSaved = { unavailable: keyStoreUnavailable, locked: keyStoreLocked, refused: keyStoreRefused, failed: keyStoreFailed };
+/** The change itself is saved; only a key is left behind. */
+export const keyLeft = (message) => Object.assign(new Error(message), { code: 'key_left' });
 const storeError = (reason) => Object.assign(new Error(notSaved[reason]), { code: `key_store_${reason}` });
 
 const random = () => randomBytes(16).toString('hex').toUpperCase();
@@ -73,6 +75,8 @@ export function cleanKey(value, platform = process.platform) {
 export function createKeyChanges({ file, accountFiles, keyStore }) {
   const valid = (value) => isRecord(value) && value.schemaVersion === 1 && Array.isArray(value.names)
     && value.names.every((name) => keyKind(name) === 'stored');
+  /** Names of this run whose key can still arrive after it was deleted. */
+  const late = new Set();
   const write = (names) => writeStateFile(file, `${JSON.stringify({ schemaVersion: 1, names }, null, 2)}\n`);
   async function listed() {
     const read = await readStateFile(file, valid);
@@ -92,10 +96,9 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
 
   /**
    * Deletes the listed keys that no account names. It never throws.
-   * @param {string[]} doubtful names that stay listed also after they were deleted
    * @returns {Promise<string[] | null>} the names whose key may still be there, or null when that is not known
    */
-  async function sweep(doubtful = []) {
+  async function sweep() {
     const names = await listed();
     if (!names?.length) return names;
     const text = await accountsText();
@@ -111,7 +114,7 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
       }
       left.push(name);
     }
-    const keep = names.filter((name) => left.includes(name) || doubtful.includes(name));
+    const keep = names.filter((name) => left.includes(name) || late.has(name));
     // Names that stay by mistake are looked at again next time.
     if (keep.length !== names.length) await write(keep).catch(() => {});
     return left;
@@ -134,15 +137,18 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
       for (const [name, key] of fresh) { await keyStore.set(name, key); stored = true; }
     } catch (error) {
       const reason = reasonOf(error);
-      // A call that ran out of time may still finish, so the names stay listed and are looked at once more.
+      // A call that ran out of time may still finish, so its names stay listed until the next start.
       // After a plain refusal there is nothing to delete, and no reason to ask the person again.
-      if (stored || reason === 'failed') await sweep([...fresh.keys()]);
+      if (stored || reason === 'failed') {
+        for (const name of fresh.keys()) late.add(name);
+        await sweep();
+      }
       throw storeError(reason);
     }
     try { await save(); }
     catch (error) { await sweep(); throw error; }
     const left = await sweep();
-    if (old.length && (!left || old.some((name) => left.includes(name)))) throw new Error(message);
+    if (old.length && (!left || old.some((name) => left.includes(name)))) throw keyLeft(message);
   }
 
   return { change, sweep, waiting: async () => !!(await listed())?.length };

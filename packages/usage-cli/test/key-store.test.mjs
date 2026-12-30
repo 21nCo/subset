@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
-import { KeyStoreError, createKeyStore } from '../src/key-store.mjs';
+import { KeyStoreError, askOnce, createKeyStore } from '../src/key-store.mjs';
 import { cleanKey, copiedOf, createKeyChanges, keyKind, namesIn, removedName, storedName, storedSince } from '../src/stored-keys.mjs';
 import { createMemoryKeyStore } from './memory-key-store.mjs';
 
@@ -106,10 +106,11 @@ async function changesFixture(t, options = {}) {
   const file = join(root, 'usage-key-changes.json');
   const accountFile = join(root, 'accounts.json');
   const memory = createMemoryKeyStore(options);
-  const changes = createKeyChanges({ file, keyStore: memory, accountFiles: [[accountFile, Array.isArray], [join(root, 'missing.json'), Array.isArray]] });
+  const open = () => createKeyChanges({ file, keyStore: memory, accountFiles: [[accountFile, Array.isArray], [join(root, 'missing.json'), Array.isArray]] });
+  const changes = open();
   const save = (rows) => () => writeFile(accountFile, JSON.stringify(rows));
   const listed = async () => JSON.parse(await readFile(file, 'utf8')).names;
-  return { root, file, accountFile, memory, changes, save, listed };
+  return { root, file, accountFile, memory, open, changes, save, listed };
 }
 const [first, second] = [storedName('CURSOR_TEAM_KEY'), storedName('CURSOR_TEAM_KEY')];
 
@@ -134,9 +135,9 @@ test('a store that is not usable is refused before anything is written', { timeo
   }
 });
 
-test('after a plain refusal the person is not asked again, and a doubtful write is looked at twice', { timeout: 5_000 }, async (t) => {
+test('after a plain refusal the person is not asked again, and a doubtful write stays listed until the next start', { timeout: 5_000 }, async (t) => {
   for (const [given, removals] of [['refused', 0], ['failed', 1]]) {
-    const { changes, memory, listed } = await changesFixture(t, { fail: (operation) => operation === 'set' ? given : undefined });
+    const { open, changes, memory, listed } = await changesFixture(t, { fail: (operation) => operation === 'set' ? given : undefined });
     await assert.rejects(changes.change({ fresh: new Map([[first, 'test-key-one']]), save: () => assert.fail('saved') }), { code: `key_store_${given}` });
     assert.equal(memory.calls.filter(([operation]) => operation === 'remove').length, removals);
     // The call may still finish after its time was over.
@@ -144,7 +145,25 @@ test('after a plain refusal the person is not asked again, and a doubtful write 
     memory.entries.set(first, 'test-key-one');
     await changes.sweep();
     assert.equal(memory.entries.size, 0);
+    assert.deepEqual(await listed(), given === 'failed' ? [first] : []);
+    // The late key can arrive after that look, too.
+    memory.entries.set(first, 'test-key-one');
+    await open().sweep();
+    assert.equal(memory.entries.size, given === 'failed' ? 0 : 1);
     assert.deepEqual(await listed(), []);
+  }
+});
+
+test('a refused key is not asked for again until someone asks for it, and the others are read', { timeout: 5_000 }, async () => {
+  for (const [given, platform, asked] of [['refused', 'linux', 1], ['failed', 'darwin', 1], ['failed', 'linux', 2], ['locked', 'darwin', 2]]) {
+    const memory = createMemoryKeyStore({ entries: new Map([[first, 'test-key-one'], [second, 'test-key-two']]), fail: (operation, name) => name === first ? given : undefined });
+    const store = askOnce(memory, platform);
+    for (let count = 0; count < 2; count++) await assert.rejects(store.get(first), (error) => error.reason === given);
+    assert.equal(memory.calls.length, asked, `${given} on ${platform}`);
+    assert.equal(await store.get(second), 'test-key-two');
+    store.forget();
+    await assert.rejects(store.get(first));
+    assert.equal(memory.calls.length, asked + 2);
   }
 });
 

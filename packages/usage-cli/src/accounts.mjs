@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { credentialEnvAllowed } from '@subset.dev/usage-core';
 import { cleanLabel } from '@subset.dev/usage-core/measures';
@@ -14,7 +14,7 @@ import { sanitizeSnapshot, normalizeSnapshot } from '@subset.dev/usage-core/snap
 import { accountsFile, busy, edited, full, keyAccounts, marksOf, maxAccounts, validAccounts, withAccountLock } from './key-accounts.mjs';
 import { createKeyStore, reasonOf } from './key-store.mjs';
 import { valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
-import { accountKeyLeft, cleanKey, copiedOf, createKeyChanges, credentialsOf, isKey, keyKind, namesIn, oldKeyLeft, oneKeyEach,
+import { accountKeyLeft, cleanKey, copiedOf, createKeyChanges, credentialsOf, isKey, keyKind, keyLeft, namesIn, oldKeyLeft, oneKeyEach,
   referencesOf, removedName, storedName, storedNamesIn, storedSince } from './stored-keys.mjs';
 
 const validId = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -142,7 +142,8 @@ export function createAccounts({
   }
 
   const directory = dirname(profilesFile);
-  const keyChanges = createKeyChanges({ file: join(directory, 'usage-key-changes.json'), keyStore,
+  // One list for each profiles file: a folder can have several, and each knows only its own accounts.
+  const keyChanges = createKeyChanges({ file: join(directory, `usage-key-changes-${basename(profilesFile)}`), keyStore,
     accountFiles: [[profilesFile, Array.isArray], [accountsFile(directory), validAccounts]] });
   async function profiles() {
     const present = await presentProfiles();
@@ -489,16 +490,22 @@ export function createAccounts({
       const credentials = { ...credentialsOf(profile) };
       const copiedFrom = { ...profile.copiedFrom };
       const fields = adapter.info.credentials.filter(({ slot }) => keyKind(credentials[slot]) === 'stored');
-      if (!fields.length) return { result: { id } };
+      if (!fields.length) {
+        // Asked again after the store did not delete the key: only its answer says that the key is gone.
+        const left = await keyChanges.sweep();
+        if (!left || left.length) throw keyLeft(oldKeyLeft);
+        return { result: { id } };
+      }
       for (const { slot, suggestedEnv, required } of fields) {
         if (required) { credentials[slot] = removedName(suggestedEnv); continue; }
         delete credentials[slot];
         delete copiedFrom[slot];
       }
-      // Without its optional key the account can become the same as another one, and a file with two of them
-      // cannot be read. It then says that its key was removed.
+      // Without any key an account of Amp, Devin or Droid would read this computer's own sign-in, which can be another
+      // person's account. Without its optional key it can also become the same as another account, and a file with two
+      // of them cannot be read. In both cases it says that its key was removed.
       const source = adapter.sourceKey(withCredentials(profile, credentials));
-      if (configured.some((item) => item !== profile && item.provider === profile.provider && adapter.sourceKey(item) === source)) {
+      if (!Object.keys(credentials).length || configured.some((item) => item !== profile && item.provider === profile.provider && adapter.sourceKey(item) === source)) {
         for (const { slot, suggestedEnv } of fields) credentials[slot] = removedName(suggestedEnv);
       }
       return rekeyed(existing, keys, profile, credentials, Object.keys(copiedFrom).length ? copiedFrom : undefined);

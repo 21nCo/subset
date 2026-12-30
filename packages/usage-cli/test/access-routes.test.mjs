@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -87,6 +89,44 @@ test('a page without a session can ask, and only the window lets it in', { timeo
   assert.equal((await json('/api/preferences')).status, 200);
 });
 
+test('a browser that is removed while its request is answered gets nothing', { timeout: 30_000 }, async (t) => {
+  const { at, server, json } = await start(t, { provider: `import { existsSync, writeFileSync } from 'node:fs';
+    export const answer = async () => {
+      writeFileSync(process.env.STAND_IN + '/reading', '');
+      while (!existsSync(process.env.STAND_IN + '/go')) await new Promise((resolve) => setTimeout(resolve, 20));
+      return { body: { data: { total_credits: 10, total_usage: 4 } } };
+    };` });
+  await server.signIn();
+  await json('/api/profiles', 'POST', { provider: 'openrouter', label: 'Work', credentials: { key: 'WORK_OPENROUTER_KEY' } });
+  const asked = (await json('/api/browser-request', 'POST', {}, server.base, own)).body;
+  await writeFile(join(at, 'confirm'), 'yes');
+  let given;
+  do { await wait(20); given = await json(`/api/browser-request/${asked.id}`, 'GET', undefined, server.base, { ...own, 'X-Subset-Browser-Request': asked.secret }); } while (given.body.state === 'waiting');
+  const session = { ...own, Cookie: cookieOf(given.response), 'X-Subset-Session': given.body.session };
+  const reading = json('/api/status', 'GET', undefined, server.base, session);
+  while (!await access(join(at, 'reading')).then(() => true, () => false)) await wait(20);
+  assert.equal((await json('/api/browsers', 'DELETE', { confirmation: 'others' })).body.removed.length, 1);
+  await writeFile(join(at, 'go'), '');
+  const answer = await reading;
+  assert.equal(answer.status, 401);
+  assert.deepEqual(Object.keys(answer.body).sort(), ['command', 'error']);
+  assert.equal((await json('/api/status')).body.accounts.length, 1);
+});
+
+test('a service worker of an earlier program is cleared, and nothing else is', { timeout: 30_000 }, async (t) => {
+  const { server } = await start(t);
+  const cleared = await server.request('/sw.js', 'GET', undefined, '', { 'Service-Worker': 'script' });
+  assert.deepEqual([cleared.status, cleared.headers.get('clear-site-data'), cleared.headers.get('cache-control')], [404, '"storage"', 'no-store']);
+  assert.deepEqual(await cleared.json(), { schemaVersion: 1, error: { code: 'not_found', message: 'Not found' } });
+  for (const [path, status] of [['/', 200], ['/sw.js', 404], ['/api/status', 403]]) {
+    const plain = await server.request(path, 'GET', undefined, '', {});
+    assert.deepEqual([plain.status, plain.headers.get('clear-site-data')], [status, null]);
+  }
+  const [foreign] = await once(get({ port: server.port, host: '127.0.0.1', path: '/sw.js', headers: { Host: 'other.localhost', 'Service-Worker': 'script' } }), 'response');
+  foreign.resume();
+  assert.deepEqual([foreign.statusCode, foreign.headers['clear-site-data']], [403, undefined]);
+});
+
 test('three refused windows pause the question, and the link still works', { timeout: 30_000 }, async (t) => {
   const { at, server, json } = await start(t);
   await writeFile(join(at, 'confirm'), 'no');
@@ -164,6 +204,24 @@ test('a pasted key goes to the key store only, and never comes back', { timeout:
 
   const everything = [...answers.map((text, index) => [`answer ${index}`, text]), ['stdout', server.stdout()], ['stderr', server.stderr()], ['status', run.stdout + run.stderr], ...await texts(root, at)];
   for (const [name, text] of everything) for (const secret of [key, other, 'test-key-refused', '_STORED_'].slice(0, name.includes('usage-accounts.json') ? 3 : 4)) assert.ok(!text.includes(secret), `${name} holds ${secret}`);
+});
+
+test('a check that nobody answered is made again, an answered one is not', { timeout: 30_000 }, async (t) => {
+  const { at, server, json } = await start(t, { provider: `import { appendFileSync, existsSync } from 'node:fs';
+    export const answer = () => {
+      appendFileSync(process.env.STAND_IN + '/asked', 'x');
+      return existsSync(process.env.STAND_IN + '/up') ? { body: { data: { total_credits: 10, total_usage: 4 } } } : { status: 503, body: {} };
+    };` });
+  await server.signIn();
+  const check = async () => (await json('/api/profiles/check', 'POST', { provider: 'openrouter', keys: { key } })).body;
+  assert.ok((await check()).errors.some(({ kind }) => kind === 'provider_down'));
+  await writeFile(join(at, 'up'), '');
+  const answered = await check();
+  assert.deepEqual([answered.gives.includes('credit'), answered.errors.some(({ kind }) => kind === 'provider_down')], [true, false]);
+  const count = async () => (await readFile(join(at, 'asked'), 'utf8')).length;
+  const before = await count();
+  assert.deepEqual(await check(), answered);
+  assert.equal(await count(), before);
 });
 
 test('the teams of a pasted Vercel token are listed by name', { timeout: 30_000 }, async (t) => {

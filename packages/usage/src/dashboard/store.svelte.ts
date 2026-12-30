@@ -393,7 +393,11 @@ export class UsageStore {
   remove(id: string, onError: (text: string) => void, onClose: () => Promise<void>) {
     return this.run(async () => {
       const account = this.find(id);
-      await this.client.local!.remove(id);
+      // The account can be gone although its key could not be deleted.
+      const left = await this.client.local!.remove(id).then(() => '', (cause) => {
+        if (cause instanceof DashboardError && cause.code === 'key_left') return cause.message;
+        throw cause;
+      });
       this.profiles = this.profiles.filter((profile) => profile.id !== id);
       const close = this.detailId === id;
       if (close) this.detailId = null;
@@ -404,7 +408,8 @@ export class UsageStore {
       }
       if (close) await onClose();
       await this.refresh();
-      if (account) this.say(`${nameOf(account)} removed.`);
+      if (left) this.say(left, true);
+      else if (account) this.say(`${nameOf(account)} removed.`);
     }, 'Could not remove this account.', async (text) => {
       onError(text);
       const profiles = await this.client.local!.profiles().catch(() => undefined);

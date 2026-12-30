@@ -213,8 +213,7 @@ Use the address the dashboard prints.
 | `https://usage.localhost` | Devroll is set up. |
 | `https://subset-usage.localhost` | Another program holds `usage.localhost`. The start says so. |
 | `https://usage.localhost:8443` | Devroll uses its own port because port 443 does not reach its proxy. |
-| `http://usage.localhost:4174` | The plain name is unavailable and Devroll reports the dashboard's port. |
-| `http://127.0.0.1:4174` | The dashboard uses its loopback address when Devroll cannot supply a name. |
+| `http://127.0.0.1:4174` | Devroll cannot supply an `https` name. |
 
 The one-time link that opens the dashboard shows the `https` address when there is one, and otherwise `http://127.0.0.1` with the dashboard's port.
 

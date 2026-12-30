@@ -200,6 +200,8 @@ test('sign-in waits, resumes across reload, can be cancelled, fails and can succ
     await page.getByText('Waiting for ChatGPT sign-in', { exact: true }).waitFor();
     await button(page, 'Cancel').click();
     await page.getByText('Sign-in cancelled.', { exact: true }).waitFor();
+    // The notice can lie over the list for its four seconds.
+    await page.getByText('Sign-in cancelled.', { exact: true }).waitFor({ state: 'hidden' });
     await startLogin(page);
     server.setSignIn('failed');
     await message(page, /Sign-in failed/);

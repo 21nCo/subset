@@ -14,9 +14,9 @@ const secret = /test-key/;
 const today = () => new Date().toISOString().slice(0, 10);
 // One account in each file, and one of a tool whose key is optional.
 const kinds = {
-  openrouter: { input: (key) => ({ provider: 'openrouter', keys: { key } }), file: 'usage-accounts.json', required: true },
-  cursor: { input: (key) => ({ provider: 'cursor', scope: 'user_test', keys: { key } }), file: 'profiles.json', required: true },
-  amp: { input: (key) => ({ provider: 'amp', keys: { key } }), file: 'profiles.json', required: false },
+  openrouter: { input: (key) => ({ provider: 'openrouter', keys: { key } }), file: 'usage-accounts.json' },
+  cursor: { input: (key) => ({ provider: 'cursor', scope: 'user_test', keys: { key } }), file: 'profiles.json' },
+  amp: { input: (key) => ({ provider: 'amp', keys: { key } }), file: 'profiles.json' },
 };
 
 async function fixture(t, options = {}) {
@@ -30,7 +30,7 @@ async function fixture(t, options = {}) {
   /** The store holds exactly what the accounts name, and no file holds a key. */
   async function settled() {
     assert.deepEqual([...memory.entries.keys()].sort(), (await named()).sort());
-    assert.deepEqual((await json('usage-key-changes.json'))?.names ?? [], []);
+    assert.deepEqual((await json('usage-key-changes-profiles.json'))?.names ?? [], []);
     await clean();
   }
   async function clean() {
@@ -50,7 +50,7 @@ async function replaceKey(accounts, id, key) {
   await accounts.saveKeys(id, candidate);
 }
 
-for (const [kind, { input, required }] of Object.entries(kinds)) {
+for (const [kind, { input }] of Object.entries(kinds)) {
   test(`${kind}: a pasted key is added, replaced, removed, and goes with its account`, { timeout: 20_000 }, async (t) => {
     const { accounts, memory, settled } = await fixture(t);
     const { id } = await accounts.addProvider(input(' test-key-one\n'));
@@ -76,12 +76,12 @@ for (const [kind, { input, required }] of Object.entries(kinds)) {
     assert.equal(memory.entries.size, 0);
     await settled();
     [listed] = await accounts.list();
-    assert.deepEqual(listed.storedKeys, required ? { key: { removed: true } } : undefined);
+    assert.deepEqual(listed.storedKeys, { key: { removed: true } });
     assert.doesNotMatch(JSON.stringify(listed), /_REMOVED_/);
-    if (required) {
-      await replaceKey(accounts, id, 'test-key-three');
-      await settled();
-    } else await assert.rejects(accounts.keysCandidate(id, { keys: { key: 'test-key-three' } }), /Invalid usage account/);
+    // It has no key then, also where one is optional: never the sign-in of this computer in its place.
+    assert.deepEqual((await accounts.keysFor(await profileOf(accounts, id))).missing, [{ slot: 'key', reason: 'removed' }]);
+    await replaceKey(accounts, id, 'test-key-three');
+    await settled();
     await accounts.removeProfile(id);
     assert.equal(memory.entries.size, 0);
     await settled();
@@ -184,7 +184,34 @@ for (const [kind, { input, required }] of Object.entries(kinds)) {
     assert.equal(memory.entries.size, 0);
     await settled();
   });
+
+  test(`${kind}: a key counts as removed only when the store has deleted it`, { timeout: 20_000 }, async (t) => {
+    let refuse = false;
+    const { accounts, memory, settled } = await fixture(t, { fail: (operation) => refuse && operation === 'remove' ? 'locked' : undefined });
+    const { id } = await accounts.addProvider(input('test-key-old'));
+    refuse = true;
+    for (let count = 0; count < 2; count++) await assert.rejects(accounts.removeKeys(id), { code: 'key_left' });
+    assert.equal(memory.entries.size, 1);
+    refuse = false;
+    assert.deepEqual(await accounts.removeKeys(id), { id });
+    assert.equal(memory.entries.size, 0);
+    await settled();
+  });
 }
+
+test('two profiles files in one folder never delete the keys of each other', { timeout: 20_000 }, async (t) => {
+  const { root, memory, accounts, json } = await fixture(t);
+  const { id } = await accounts.addProvider(kinds.cursor.input('test-key-one'));
+  const names = [...memory.entries.keys()];
+  // As after a stop in the middle of a change: the key is still listed.
+  await writeFile(join(root, 'usage-key-changes-profiles.json'), JSON.stringify({ schemaVersion: 1, names }));
+  const second = createAccounts({ profilesFile: join(root, 'work.json'), snapshotRoot: join(root, 'snapshots'), readClaudeAuth: async () => null, keyStore: memory });
+  await second.sweepKeys();
+  await second.addProvider(kinds.cursor.input('test-key-two'));
+  assert.deepEqual([...memory.entries.values()], ['test-key-one', 'test-key-two']);
+  assert.equal((await accounts.keysFor(await profileOf(accounts, id))).missing.length, 0);
+  assert.deepEqual((await json('usage-key-changes-profiles.json')).names, names);
+});
 
 test('a locked, refusing or missing store saves nothing and says why', { timeout: 20_000 }, async (t) => {
   for (const [reason, message] of [['locked', 'The key store is locked, so the key is not saved.'],
@@ -225,7 +252,7 @@ test('accounts that read variables never load the store', { timeout: 20_000 }, a
   for (const account of [id, other.id]) await accounts.removeProfile(account);
   await accounts.sweepKeys();
   assert.equal(loads, 0);
-  assert.equal((await readdir(root)).includes('usage-key-changes.json'), false);
+  assert.equal((await readdir(root)).includes('usage-key-changes-profiles.json'), false);
 });
 
 test('a reference, a wrong slot or a key in another field is refused', { timeout: 20_000 }, async (t) => {

@@ -292,6 +292,12 @@ test('a new key replaces the old one only when it is saved', limit, async () => 
   assert.deepEqual(said, ['New key saved. Depot · Northwind uses it now.']);
   assert.deepEqual(sent.map(([id]) => id), ['a', 'a']);
   assert.equal(store.actionBusy, false);
+  // Saved, though the old key is still there: said once, and never as a failed change.
+  const setKeys = store.client.local.setKeys;
+  store.client.local.setKeys = async () => refused('key_left');
+  assert.equal(await store.keys.setKeys(item, { org: 'test-key-two' }), null);
+  assert.deepEqual(said.splice(1), ['Made up.']);
+  store.client.local.setKeys = setKeys;
   store.actionBusy = true;
   assert.equal((await store.keys.setKeys(item, { org: 'test-key-two' })).fail, 'other');
   assert.equal(sent.length, 2);

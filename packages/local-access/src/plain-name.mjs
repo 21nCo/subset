@@ -65,6 +65,19 @@ export function createHosts(port) {
   return { add, originOf: (host) => origins.get(host) };
 }
 
+/**
+ * Another program can have had this address before and left a service worker in the browser, which would answer in the
+ * place of this one. The browser asks for the worker's file again from time to time; only an answer that clears the
+ * site's data removes the worker, a 404 alone does not in Chromium. For hosts of the page only.
+ * @returns whether the request was such a question and is answered
+ */
+export function removesWorker(request, response) {
+  if (request.headers['service-worker'] === undefined) return false;
+  response.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Clear-Site-Data': '"storage"' });
+  response.end(JSON.stringify({ schemaVersion: 1, error: { code: 'not_found', message: 'Not found' } }));
+  return true;
+}
+
 /** Whether `link` opens the page of a running server of the same program. Only such a link of another process is opened. */
 export function isOwnLink(link, names) {
   if (typeof link !== 'string' || !/^https?:\/\/[a-z\d.-]+(?::\d{1,5})?\/#session=[\w-]+$/.test(link)) return false;

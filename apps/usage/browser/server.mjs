@@ -443,7 +443,7 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
     if (action === 'keys' && method === 'DELETE') {
       if ((await bodyOf(request)).confirmation !== id) return error('Invalid account ID.');
       const required = (slot) => catalog[profile.provider].credentials.find((field) => field.slot === slot)?.required;
-      profile.storedKeys = Object.fromEntries(Object.keys(profile.storedKeys ?? {}).filter(required).map((slot) => [slot, { removed: true }]));
+      profile.storedKeys = Object.fromEntries(Object.keys(profile.storedKeys ?? {}).filter((slot, _, all) => all.length === 1 || required(slot)).map((slot) => [slot, { removed: true }]));
       for (const account of copies) Object.assign(account, { state: 'unauthorized', windows: [], measures: [], observedAt: null,
         errors: [{ code: 'key_removed', kind: 'missing_key', message: 'The key was removed. Paste a new one.' }] });
       return send({ removed: true });

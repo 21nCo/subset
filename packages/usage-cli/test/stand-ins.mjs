@@ -35,5 +35,5 @@ export async function resolve(specifier, context, next) {
 }`));
 if (process.env.FAKE_FETCH) {
   const { answer } = await import(process.env.FAKE_FETCH);
-  globalThis.fetch = async (url, { headers = {} } = {}) => { const { status = 200, body } = answer(String(url), headers); return Response.json(body, { status }); };
+  globalThis.fetch = async (url, { headers = {} } = {}) => { const { status = 200, body } = await answer(String(url), headers); return Response.json(body, { status }); };
 }

@@ -4,7 +4,7 @@ import type { MeasureHistory } from '../measure-history.js';
 import type { ConnectedProfile } from './client.js';
 import { dayLabel, graphDays } from './graphs.js';
 import { historyWindowKey, type UsageHistory } from '../history.js';
-import { accountName, accountService, isSnapshotAccount, planName, usedOf, windowGroups, windowTitle } from '../present.js';
+import { accountName, accountService, isSnapshotAccount, planName, seriesOf, usedOf, windowGroups, windowTitle } from '../present.js';
 import { stopText } from './keys.js';
 import { here } from './place.js';
 import { ago, DAY, hasPage, loginService, measureKind, MEASURES, missingText, outdated, provider, spendZone, unread, upper, usd, type Credit, type Spend, type Cap, type PlanAmount, type Account, type AccountState, type Quota } from './model.js';
@@ -49,7 +49,7 @@ function quotas(account: UsageAccount, history: UsageHistory | undefined, now: n
     while (seen.has(label)) label = `${base} ${++count}`;
     seen.add(label);
     const reset = window.resetsAt ? (Date.parse(window.resetsAt) - now) / 3_600_000 : NaN;
-    return [{ ...(group ? { group: group.label } : {}), label, used, resetsInH: reset > 0 ? reset : null, hours: window.durationMinutes ? window.durationMinutes / 60 : undefined, past: history?.series[account.id]?.[historyWindowKey(window)]?.filter(([time]) => time <= now) }];
+    return [{ ...(group ? { group: group.label } : {}), label, used, resetsInH: reset > 0 ? reset : null, hours: window.durationMinutes ? window.durationMinutes / 60 : undefined, past: seriesOf(history, account)?.[historyWindowKey(window)]?.filter(([time]) => time <= now) }];
   });
 }
 
@@ -169,7 +169,7 @@ function figures(account: UsageAccount, measures: Measure[], history: MeasureHis
     const through = isDay(date) ? date : undefined;
     const base = { id: m.id, label: cleanLabel(m.label), basis: m.basis, worked: m.basis === 'calculated',
       asOf: m.asOf ?? account.observedAt, note: through ? undefined : m.note, ...(parts.length ? { parts } : {}) };
-    const series = history?.series[account.id]?.[m.id];
+    const series = seriesOf(history, account)?.[m.id];
     if (m.type === 'credit' || m.type === 'spend') {
       const days = graphDays(series, m, service, now);
       const past = days.map((entry) => entry.amount);
