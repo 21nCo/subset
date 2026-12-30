@@ -204,7 +204,7 @@ While the dashboard is open, it records quota percentages in `usage-history.json
 
 ## Address
 
-`subset usage serve` uses Devroll for `https://usage.localhost`. Up to version 0.4 the address was `https://subset-usage.localhost`; change a bookmark on it. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
+`subset usage serve` uses Devroll for `https://usage.localhost`. Up to version 0.4 the address was `https://subset-usage.localhost`; change a bookmark on it. The address `http://subset-usage.localhost` with a port shows a page that names the new one. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
 
 Use the address the dashboard prints.
 

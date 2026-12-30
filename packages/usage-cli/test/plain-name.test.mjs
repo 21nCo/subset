@@ -340,6 +340,28 @@ test('a second serve opens the plain name, and compares --port with the port beh
   assert.equal((await run.calls()).filter(({ call }) => call === 'attach').length, 1, 'only the running server has the name');
 });
 
+test('the http address of 0.4 is still refused, with one fixed page that names the new address', async (t) => {
+  const run = await serve(t, 'declined');
+  const old = `${SECOND}:${run.port}`;
+  const now = `http://127.0.0.1:${run.port}`;
+  const page = await run.ask('/', { host: old, headers: {} });
+  assert.equal(page.statusCode, 403);
+  assert.match(page.headers['content-type'], /^text\/html/);
+  assert.match(page.headers['content-security-policy'], /^default-src 'none'/);
+  assert.equal(page.headers['set-cookie'], undefined);
+  assert.deepEqual([...page.text.matchAll(/(?:href|src|action)="([^"]*)"/g)].map(([, link]) => link), [now]);
+  assert.doesNotMatch(page.text, /session|<script/i);
+  // Nothing of the request comes back, also not for a browser that is signed in.
+  await run.signIn();
+  for (const path of ['/?x=%3Cb%3E', '/index.html', '/favicon.svg', '/other#session=a']) assert.equal((await run.ask(path, { host: old })).text, page.text, path);
+  // Only for this name with this port, and never for the API or a change.
+  for (const [path, options] of [['/', { host: SECOND }], ['/', { host: `${SECOND}:1` }], ['/', { host: `${NAME}:${run.port}` }], ['/', { host: `x.${old}` }], ['/', { host: `${old}.example` }],
+    ['/api/status', { host: old }], ['/api/access', { host: old }], ['/', { host: old, method: 'POST', body: '{}' }]]) {
+    const refused = await run.ask(path, options);
+    assert.deepEqual([refused.statusCode, refused.text], [403, ''], `${options.host} ${path}`);
+  }
+});
+
 test('while Devroll is still asked, a second serve already gets a link to 127.0.0.1', async (t) => {
   const run = await serve(t, 'pending', { until: 'attaching' });
   const again = spawnSync(process.execPath, [...run.args, 'serve', '--no-open'], { cwd: hostDirectory, env: run.env, encoding: 'utf8', timeout: 15000 });

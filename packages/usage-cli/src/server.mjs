@@ -433,6 +433,14 @@ async function readJson(request) {
   catch { throw new Error('Invalid JSON request.'); }
 }
 
+/** Up to version 0.4 the page could be on this name over http. The name stays refused; a bookmark on it gets this one page, the same for every request. */
+function movedPage(response, port) {
+  const now = `http://127.0.0.1:${port}`;
+  response.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
+  response.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Subset Usage has moved</title><style>body{font:1rem/1.5 system-ui,sans-serif;max-width:28rem;margin:20vh auto 0;padding:0 1rem}h1{font-size:1.25rem}</style></head><body><h1>Subset Usage has a new address</h1><p>This address is from an older version. Open <a href="${now}">${now}</a> and change your bookmark.</p></body></html>`);
+}
+
 /** Answers that are only for a browser that is still allowed when they are ready: a removed one gets nothing more. */
 const onlyWhile = new WeakMap();
 function json(response, code, value) {
@@ -650,7 +658,11 @@ if (flag('--help') || flag('-h')) {
   const server = createServer(async (request, response) => {
     const host = request.headers.host;
     const ownOrigin = hosts?.originOf(host);
-    if (!ownOrigin) { response.writeHead(403).end(); return; }
+    if (!ownOrigin) {
+      if (request.method === 'GET' && host === `subset-usage.localhost:${port}` && !request.url?.startsWith('/api/')) movedPage(response, port);
+      else response.writeHead(403).end();
+      return;
+    }
     if (removesWorker(request, response)) return;
     const origin = request.headers.origin;
     if (origin && origin !== ownOrigin) { response.writeHead(403).end(); return; }
