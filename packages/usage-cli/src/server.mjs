@@ -728,9 +728,10 @@ if (flag('--help') || flag('-h')) {
           if (typeof body?.idempotencyKey !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.idempotencyKey)) throw new Error('Invalid reset request.');
           const profile = (await accounts.profiles()).find((item) => item.id === resetMatch[1] && adapterFor(item.provider)?.reset);
           if (!profile) throw new Error('Account was not found.');
-          await requireLocal(profile);
-          try { json(response, 200, { outcome: await withConsent(() => requireLocal(profile), () => adapterFor(profile.provider).reset(profile, { idempotencyKey: body.idempotencyKey })) }); }
-          catch { await requireLocal(profile); throw new Error('Codex could not use a reset.'); }
+          const authorizeReset = async () => { await requireLocal(profile); stillIn(); };
+          await authorizeReset();
+          try { json(response, 200, { outcome: await withConsent(authorizeReset, () => adapterFor(profile.provider).reset(profile, { idempotencyKey: body.idempotencyKey })) }); }
+          catch { await authorizeReset(); throw new Error('Codex could not use a reset.'); }
           // The windows changed, also when the answer to the reset was lost.
           finally { reader.forget(profile.id); }
           return;
@@ -761,7 +762,7 @@ if (flag('--help') || flag('-h')) {
         }
         if (path === '/api/connections' && request.method === 'POST') {
           const body = await readBody();
-          json(response, 201, await accounts.startLogin(body?.label)); return;
+          json(response, 201, await accounts.startLogin(body?.label, stillIn)); return;
         }
         if (path === '/api/connections/active' && request.method === 'GET') { json(response, 200, { connection: accounts.activeConnection() }); return; }
         const connectionMatch = path.match(/^\/api\/connections\/([a-zA-Z0-9_-]{1,64})$/);

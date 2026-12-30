@@ -902,7 +902,7 @@ export function createAccounts({
     return swept;
   }
 
-  async function startLogin(rawLabel) {
+  async function startLogin(rawLabel, still) {
     const label = labelOf(rawLabel);
     if (label === null) throw new Error('Enter an account name of at most 80 characters.');
     if ([...connections.values()].some((item) => item.state === 'starting' || item.state === 'pending' || item.state === 'validating')) throw new Error('Finish or cancel the current sign-in first.');
@@ -948,7 +948,10 @@ export function createAccounts({
         await rm(signInMarker(home), { force: true }).catch(() => {});
       } catch { await cleanup('Could not finish connecting this ChatGPT account.'); }
     };
-    const ensureStarting = () => { if (record.state !== 'starting') throw new Error('Sign-in was cancelled.'); };
+    const ensureStarting = () => {
+      if (record.state !== 'starting') throw new Error('Sign-in was cancelled.');
+      still?.();
+    };
     try {
       await mkdir(managedRoot, { recursive: true, mode: 0o700 });
       await mkdir(home, { mode: 0o700 });

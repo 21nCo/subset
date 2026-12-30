@@ -142,6 +142,7 @@ test('the server binds 127.0.0.1, a busy default port moves to the next free one
 
 test('the first state carries the headers when the daemon accepts the stream before sending a frame', async (t) => {
   const dataDir = tempDataDir(t);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const accepting = Promise.withResolvers();
   const release = Promise.withResolvers();
   const upstream = createHttpServer(async (incoming, response) => {
@@ -738,6 +739,36 @@ test('the page asking an older running daemon to go back gets the message that s
   const reply = await op(host.port, await signIn(host.port, host.openingUrl()), 'back', { id });
   assert.equal(reply.status, 409);
   assert.deepEqual(reply.json, { error: { code: 'invalid_state', message: OLDER_DAEMON_MESSAGE } });
+});
+
+test('a change waiting for the daemon is refused if its browser was removed before dispatch', async (t) => {
+  const dataDir = tempDataDir(t);
+  const starting = Promise.withResolvers();
+  const client = createClient({
+    dataDir,
+    spawn() {
+      starting.resolve();
+      return { on() {}, unref() {} };
+    }
+  });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(() => host.close());
+  const owner = await signIn(host.port, host.openingUrl());
+  const guest = await signIn(host.port, host.openingUrl());
+  const pending = op(host.port, guest, 'start', { timer: { kind: 'stopwatch', name: 'Waiting timer' } });
+  await within(starting.promise, 5_000, 'the daemon startup attempt');
+  const removed = await send(host.port, {
+    method: 'DELETE', path: '/api/browsers', body: { confirmation: 'others' },
+    headers: { ...owner, origin: host.address, 'content-type': 'application/json' }
+  });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.json.removed.length, 1);
+
+  const daemon = await startTestDaemon(t, { dataDir });
+  const refused = await within(pending, 5_000, 'the queued timer request');
+  assert.equal(refused.status, 401);
+  const list = await daemon.call('GET', '/v1/timers');
+  assert.deepEqual(list.body.structuredContent.timers, []);
 });
 
 test('the desktop grants one browser, revocation closes its stream, and a restart asks again', async (t) => {

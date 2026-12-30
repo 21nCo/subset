@@ -104,11 +104,16 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
   let named;
   let address;
 
+  const authorize = (signedIn) => () => {
+    if (!signedIn()) throw new Error(NO_SESSION);
+  };
+
   async function proxy(response, reply, signedIn) {
     let answer;
     try {
       answer = await reply;
     } catch (error) {
+      if (!signedIn()) return fail(response, 401, 'no_session', NO_SESSION);
       fail(response, 503, 'daemon_unavailable', error.message);
       return;
     }
@@ -139,7 +144,7 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
   async function runOp(request, response, name, signedIn) {
     const body = await readInput(request, response);
     if (!signedIn()) return fail(response, 401, 'no_session', NO_SESSION);
-    if (body) await proxy(response, client.op(name, body.input), signedIn);
+    if (body) await proxy(response, client.op(name, body.input, authorize(signedIn)), signedIn);
   }
 
   /** Relays the daemon's state and heartbeat events; the stream ends when the daemon's does. */
@@ -155,9 +160,11 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
     try {
       upstream = await client.events(({ event, data }) => {
         if (FORWARDED_EVENTS.has(event)) send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      });
+      }, authorize(signedIn));
     } catch (error) {
-      if (!gone) fail(response, 503, 'daemon_unavailable', error.message);
+      if (gone) return;
+      if (!signedIn()) return fail(response, 401, 'no_session', NO_SESSION);
+      fail(response, 503, 'daemon_unavailable', error.message);
       return;
     }
     if (gone || !signedIn()) {
@@ -197,8 +204,8 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
   }
 
   const routes = {
-    '/api/timers': { GET: (request, response, signedIn) => proxy(response, client.timers(), signedIn) },
-    '/api/presets': { GET: (request, response, signedIn) => proxy(response, client.presets(), signedIn) },
+    '/api/timers': { GET: (request, response, signedIn) => proxy(response, client.timers(authorize(signedIn)), signedIn) },
+    '/api/presets': { GET: (request, response, signedIn) => proxy(response, client.presets(authorize(signedIn)), signedIn) },
     '/api/events': { GET: events }
   };
 

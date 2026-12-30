@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { hostDirectory, noDevFn, startServe } from './serve-fixture.mjs';
+import { cookieOf, exchange, hostDirectory, linkIn, noDevFn, startServe } from './serve-fixture.mjs';
 
 const preload = `
 import child from 'node:child_process';
@@ -191,6 +191,36 @@ test('switching off during a Codex call stops before the next one, for every use
   assert.deepEqual(accounts.slice(0, 3).map(({ id, state }) => [id, state]), [['chat', 'ok'], ['apikey', 'unsupported'], ['none', 'unauthorized']]);
   assert.deepEqual((await f.lines()).filter((line) => line.endsWith('/rateLimits/read') && !line.includes('connected')), ['codex chat account/rateLimits/read']);
 });
+
+for (const { action, account, path, input } of [
+  { action: 'using a reset', account: 'chat', path: '/api/profiles/chat/reset', input: { idempotencyKey: '00000000-0000-4000-8000-000000000001' } },
+  { action: 'starting a sign-in', account: 'new-login', path: '/api/connections', input: { label: 'Test account' } }
+]) {
+  test(`revoking a browser while Codex starts prevents it from ${action}`, { timeout: 40_000 }, async (t) => {
+    const f = await fixture(t, ({ home }) => [{ id: 'chat', label: '', codexHome: join(home, 'chat') }]);
+    const server = await startServe({ ...f.env, NODE_OPTIONS: noDevFn + ' ' + f.env.NODE_OPTIONS });
+    t.after(() => server.stop());
+    assert.ok(await server.signIn());
+
+    const second = spawnSync(process.execPath, ['src/server.mjs', 'serve', '--no-open'], {
+      cwd: hostDirectory, env: server.env, encoding: 'utf8', timeout: 10_000
+    });
+    assert.equal(second.status, 0, second.stderr);
+    const grant = await exchange(linkIn(second.stdout));
+    assert.equal(grant.status, 200);
+    const guest = { 'X-Subset-Request': '1', Cookie: cookieOf(grant), 'X-Subset-Session': (await grant.json()).session };
+    await f.pause('codex', 'initialize');
+    const late = server.request(path, 'POST', input, server.base, guest);
+    try {
+      await f.started(`codex ${account} initialize`);
+      const removed = await server.request('/api/browsers', 'DELETE', { confirmation: 'others' });
+      assert.equal(removed.status, 200);
+      assert.equal((await removed.json()).removed.length, 1);
+    } finally { await f.resume('codex'); }
+    assert.equal((await late).status, 401);
+    assert.deepEqual(await f.lines(), [`codex ${account} initialize`]);
+  });
+}
 
 test('switching off just before a Codex reset starts never starts Codex', { timeout: 40_000 }, async (t) => {
   const f = await fixture(t, ({ home }) => [{ id: 'chat', label: '', codexHome: join(home, 'chat') }]);
