@@ -21,10 +21,10 @@ function cli(dataDir, ...argv) {
   return { code: result.status, stdout: result.stdout, stderr: result.stderr, json: () => JSON.parse(result.stdout) };
 }
 
-test('the manifest is ready to publish as @subset.dev/timer 0.1.0 with the subset-timer bin', () => {
+test('the manifest is ready to publish as @subset.dev/timer 0.1.1 with the subset-timer bin', () => {
   assert.deepEqual(
     { name: manifest.name, version: manifest.version, private: manifest.private, bin: manifest.bin, files: manifest.files, engines: manifest.engines },
-    { name: '@subset.dev/timer', version: '0.1.0', private: false, bin: { 'subset-timer': 'dist/cli.mjs' }, files: ['dist', 'web', 'mcp-app', 'skills', 'README.md', 'LICENSE'], engines: { node: '>=22.13' } }
+    { name: '@subset.dev/timer', version: '0.1.1', private: false, bin: { 'subset-timer': 'dist/cli.mjs' }, files: ['dist', 'web', 'mcp-app', 'skills', 'README.md', 'LICENSE'], engines: { node: '>=22.13' } }
   );
   // Workspaces are bundled, so nothing installs at runtime.
   assert.equal(manifest.dependencies, undefined);
@@ -49,7 +49,7 @@ test('the bundle is executable, imports only Node built-ins and its own chunks, 
   for (const file of ['common.mjs', 'mcp-server.mjs']) {
     assert.deepEqual(imports(file).filter((specifier) => !/^(?:node:|\.)/.test(specifier)), [], file);
   }
-  assert.equal(execFileSync(process.execPath, [CLI, '--version'], { encoding: 'utf8' }), '0.1.0\n');
+  assert.equal(execFileSync(process.execPath, [CLI, '--version'], { encoding: 'utf8' }), '0.1.1\n');
   // The bundled skill path is the package's own skills folder.
   assert.equal(execFileSync(process.execPath, [CLI, 'skill', 'path'], { encoding: 'utf8' }), `${join(PACKAGE_ROOT, 'skills', 'subset-timer')}\n`);
 });
@@ -154,7 +154,7 @@ test('npm pack ships dist/ (the CLI, its MCP server, their common chunk and the 
   // The board's hashed script and stylesheet, and the bundled Twenty One Native font files the stylesheet names.
   assert.ok(web.every((file) => /^web\/(?:index\.html|favicon\.svg|assets\/index-[\w-]+\.(?:js|css)|assets\/TwentyOneNative[A-Za-z]*-[\w-]+\.woff2)$/.test(file)), web.join(', '));
   assert.equal(packed.name, '@subset.dev/timer');
-  assert.equal(packed.version, '0.1.0');
+  assert.equal(packed.version, '0.1.1');
 });
 
 test('the built CLI starts the daemon on first use, reports it, and stops it', async (t) => {

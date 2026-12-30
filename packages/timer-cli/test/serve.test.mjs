@@ -11,7 +11,7 @@ import { createClient } from '../src/daemon/index.mjs';
 import { openingPage } from '../src/opening-page.mjs';
 import { startWebServer, PortInUseError } from '../src/serve.mjs';
 import { PACKAGE_ROOT, refuseSpawn, runCli } from './cli/helpers.mjs';
-import { eventually, startTestDaemon, tempDataDir, within } from './daemon/helpers.mjs';
+import { OLDER_DAEMON_MESSAGE, daemonBeforeBack, eventually, startTestDaemon, tempDataDir, within } from './daemon/helpers.mjs';
 
 // The package test script builds dist/cli.mjs and copies the built board into web/ first.
 const WEB_DIR = join(PACKAGE_ROOT, 'web');
@@ -661,4 +661,15 @@ test('the built CLI serves the board, starts the daemon for the page, and exits 
   // The daemon outlives the web host, and the timer the page started keeps running.
   const status = spawnSync(process.execPath, [CLI, 'list', '--json'], { env: { ...process.env, SUBSET_TIMER_DATA_DIR: dataDir, SUBSET_TIMER_ALERTS: 'off' }, encoding: 'utf8', timeout: 20_000 });
   assert.equal(JSON.parse(status.stdout).structuredContent.timers[0].projection.status, 'running');
+});
+
+test('the page asking an older running daemon to go back gets the message that says what to do', async (t) => {
+  const { daemon, op: run } = await startTestDaemon(t);
+  const { id } = (await run('start', { timer: { kind: 'stopwatch' } })).body.timer.definition;
+  const client = createClient({ dataDir: await daemonBeforeBack(t, daemon), spawn: refuseSpawn });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(() => host.close());
+  const reply = await op(host.port, await signIn(host.port, host.url), 'back', { id });
+  assert.equal(reply.status, 409);
+  assert.deepEqual(reply.json, { error: { code: 'invalid_state', message: OLDER_DAEMON_MESSAGE } });
 });

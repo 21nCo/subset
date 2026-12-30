@@ -7,7 +7,7 @@ import { createSilentSink } from '../../src/alerts/index.mjs';
 import { createClient, socketRequest } from '../../src/daemon/index.mjs';
 import { HELP, VERSION } from '../../src/commands/index.mjs';
 import { FIXTURES, PACKAGE_ROOT, cliDaemon, refuseSpawn, runCli } from './helpers.mjs';
-import { eventually, tempDataDir, within } from '../daemon/helpers.mjs';
+import { OLDER_DAEMON_MESSAGE, daemonBeforeBack, eventually, tempDataDir, within } from '../daemon/helpers.mjs';
 
 // "Ends at" lines are local times; the fixtures' 09:00 UTC reads the same everywhere this runs.
 process.env.TZ = 'UTC';
@@ -494,4 +494,15 @@ test('--help lists every command SKILL.md uses, and SKILL.md uses only commands 
   assert.match(skill, /when it ends/);
   assert.match(skill, /keep running after your turn ends/);
   assert.match(skill, /`npx -y subset\.dev timer reset` and `npx -y subset\.dev timer rm` only when the user explicitly asks/);
+});
+
+test('back with a running daemon from before it exits 4 and says when the update takes effect', async (t) => {
+  const { daemon } = await cliDaemon(t, { fixture: true });
+  const client = createClient({ dataDir: await daemonBeforeBack(t, daemon), spawn: refuseSpawn });
+  const text = await runCli(['back', 't_adygqpxx'], { client });
+  assert.equal(text.code, 4);
+  assert.ok(text.stderr.includes(OLDER_DAEMON_MESSAGE), text.stderr);
+  const json = await runCli(['back', 't_adygqpxx', '--json'], { client });
+  assert.equal(json.code, 4);
+  assert.ok((json.stdout + json.stderr).includes(JSON.stringify(OLDER_DAEMON_MESSAGE)), json.stdout + json.stderr);
 });

@@ -6,8 +6,8 @@ import { McpFnTestClient, assertManifestContract, validateMcpFnSchemaPortability
 import { BUILT_IN_PRESET_IDS, schemas } from '@subset.dev/timer-core';
 import { defineTimerMcpServer } from '../../src/mcp/server.mjs';
 import { DaemonUnavailableError, createClient } from '../../src/daemon/index.mjs';
-import { FIXTURES, cliDaemon } from '../cli/helpers.mjs';
-import { tempDataDir } from '../daemon/helpers.mjs';
+import { FIXTURES, cliDaemon, refuseSpawn } from '../cli/helpers.mjs';
+import { OLDER_DAEMON_MESSAGE, daemonBeforeBack, tempDataDir } from '../daemon/helpers.mjs';
 
 const fixture = (name) => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8'));
 const agentResult = fixture('agent-result.json');
@@ -375,4 +375,12 @@ test('results never carry the data directory or socket path', async (t) => {
     await call('timer_start', { durationSeconds: 60 }), await call('timer_pause', { id: 't_00000000' })
   ];
   for (const result of results) assert.ok(!JSON.stringify(result).includes(dataDir), JSON.stringify(result));
+});
+
+test('timer_back with a running daemon from before it says when the update takes effect', async (t) => {
+  const { daemon } = await cliDaemon(t, { fixture: true });
+  const client = createClient({ dataDir: await daemonBeforeBack(t, daemon), spawn: refuseSpawn });
+  const mcp = await McpFnTestClient.connect(defineTimerMcpServer({ client }).createServer());
+  t.after(() => mcp.close());
+  assert.equal(assertError(await mcp.callTool('timer_back', { id: 't_adygqpxx' }), 'invalid_state').message, OLDER_DAEMON_MESSAGE);
 });

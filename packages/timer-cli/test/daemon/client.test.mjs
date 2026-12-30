@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DAEMON_VERSION, createClient, pidAlive, socketRequest, startDaemon } from '../../src/daemon/index.mjs';
-import { eventually, startTestDaemon, stopBeforeRemoval, stopChild, tempDataDir, within } from './helpers.mjs';
+import { OLDER_DAEMON_MESSAGE, daemonBeforeBack, eventually, startTestDaemon, stopBeforeRemoval, stopChild, tempDataDir, within } from './helpers.mjs';
 
 const VERSIONED_DAEMON = fileURLToPath(new URL('./versioned-daemon.mjs', import.meta.url));
 
@@ -253,6 +253,16 @@ for (const [label, version] of [['an older daemon', '0.0.1'], ['a daemon that re
     assert.deepEqual(timers.map(({ definition, runtime }) => [definition.name, runtime.status]), [['Run', 'paused'], ['New', 'idle']]);
   });
 }
+
+test('an operation a running older daemon does not know says what to do; other refusals stay as they are', async (t) => {
+  const { daemon, op } = await startTestDaemon(t);
+  const { id } = (await op('start', { timer: { kind: 'stopwatch', name: 'Run' } })).body.timer.definition;
+  const client = createClient({ dataDir: await daemonBeforeBack(t, daemon), spawn: () => assert.fail('it started a daemon') });
+  assert.deepEqual(await client.op('back', { id }), { status: 409, body: { error: { code: 'invalid_state', message: OLDER_DAEMON_MESSAGE } } });
+  assert.equal((await client.op('pause', { id: 't_00000000' })).body.error.code, 'not_found');
+  assert.deepEqual((await client.op('nonsense', {})).body.error, { code: 'not_found', message: 'Unknown operation nonsense.' });
+  assert.equal((await client.timers()).body.structuredContent.timers.length, 1);
+});
 
 test('an older daemon is left alone while its sink plays an alert', async (t) => {
   const dataDir = tempDataDir(t);

@@ -55,7 +55,7 @@ test('subset-timer mcp speaks MCP on stdio, exits 0 when stdin closes, and leave
   const dataDir = tempDataDir(t);
   const mcp = startMcp(dataDir);
   const init = await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1.0.0' } });
-  assert.deepEqual(init.result.serverInfo, { name: 'subset-timer', version: '0.1.0' });
+  assert.deepEqual(init.result.serverInfo, { name: 'subset-timer', version: '0.1.1' });
   assert.ok(init.result.capabilities.tools);
   mcp.send({ method: 'notifications/initialized' });
 
