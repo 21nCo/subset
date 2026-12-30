@@ -22,7 +22,7 @@
 {/if}
 {#if local && store.stopped}
   <div class="notice bad" role="alert">
-    <div><strong>Subset Usage has stopped</strong><p><Text text={`These are the last values it read. Run \`${store.access.command}\` in the terminal to start it again.`} /></p></div>
+    <div><strong>Subset Usage has stopped</strong><p><Text text={`These are the last values it read. Run \`${store.access.command}\` in the terminal to start it again in your default browser.`} /></p></div>
     <span class="act"><Button size="sm" disabled={store.busy} onclick={() => void store.refresh()}>{store.busy ? 'Trying…' : 'Try again'}</Button></span>
   </div>
 {/if}

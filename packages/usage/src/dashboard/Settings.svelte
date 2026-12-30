@@ -25,7 +25,7 @@
     if (on) return 'Subset Usage runs in the background on this Mac, also after a restart. Turn this off and it won’t start at your next login.';
     if (reason === 'npx') return 'Install Subset Usage first with `npm install -g @subset.dev/usage`, then start it with `subset-usage`.';
     if (reason === 'moved') return 'It no longer starts, because Subset Usage moved. Turn it on again.';
-    return `Subset Usage stops when its terminal closes or the Mac restarts. Then run \`${store.access.command}\` in the terminal to start it.`;
+    return `Subset Usage stops when its terminal closes or the Mac restarts. Then run \`${store.access.command}\` in the terminal. It starts and opens in your default browser.`;
   });
 </script>
 

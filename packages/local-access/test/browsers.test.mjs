@@ -78,7 +78,7 @@ test('a start that may not keep browsers deletes the ones an earlier start kept'
 test('a damaged list lets nobody in and goes away', async (t) => {
   const { file, make } = await fixture(t);
   const row = { id: '00000000-0000-4000-8000-000000000001', name: 'Safari', addedAt: 1, lastUsedAt: 1, cookieDigest: 'x', keyDigest: 'x' };
-  for (const text of ['{', '[]', JSON.stringify({ schemaVersion: 1, browsers: [row] }), JSON.stringify({ schemaVersion: 2, browsers: [] })]) {
+  for (const text of ['{', '[]', JSON.stringify({ schemaVersion: 1, browsers: [row] }), JSON.stringify({ schemaVersion: 3, browsers: [] })]) {
     await writeFile(file, text);
     const browsers = make();
     await browsers.settle(true);
@@ -121,13 +121,63 @@ test('the browser used longest ago makes room for the twenty-first', async (t) =
   assert.equal(browsers.accepts(header(added[0].cookie), added[0].key, web), added[0].id);
 });
 
-test('only known names are shown', () => {
-  const engine = 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko)';
-  assert.equal(browserName(`${engine} Version/18.0 Safari/605.1.15`), 'Safari');
-  assert.equal(browserName(`${engine} Chrome/140.0 Safari/537.36`), 'Chrome');
-  assert.equal(browserName(`${engine} Chrome/140.0 Safari/537.36 Edg/140.0`), 'Edge');
-  assert.equal(browserName('Mozilla/5.0 (Macintosh; rv:140.0) Gecko/20100101 Firefox/140.0'), 'Firefox');
-  for (const value of [undefined, '', 'Your bank" & do shell script "x', ['Safari/1']]) assert.equal(browserName(value), 'A browser');
+const chromeAgent = (version, more = '') => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36${more}`;
+// What browsers sent on December 30, 2026: the real apps on a Mac, and the browsers of Playwright on Linux.
+const SAID = {
+  Chrome: [chromeAgent(158), '"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"'],
+  Brave: [chromeAgent(156), '"Not:A-Brand";v="8", "Chromium";v="156", "Brave";v="156"'],
+  aside: [chromeAgent(160), '"Not)A;Brand";v="99", "Chromium";v="160"'],
+  headless: ['Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/147.0.7727.15 Safari/537.36', '"HeadlessChrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"'],
+  Firefox: ['Mozilla/5.0 (X11; Linux x86_64; rv:148.0) Gecko/20100101 Firefox/148.0'],
+  Safari: ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15'],
+};
+// Not from a real Edge: published at https://learn.microsoft.com/en-us/microsoft-edge/web-platform/user-agent-guidance
+const EDGE_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0';
+const EDGE_BRANDS = ['"Chromium";v="92", "Microsoft Edge";v="92", "Placeholder;Browser Brand";v="99"', '"Not_A Brand";v="8", "Chromium";v="120", "Microsoft Edge";v="120"'];
+const nameOf = (userAgent, list) => browserName({ 'user-agent': userAgent, ...(list === undefined ? {} : { 'sec-ch-ua': list }) });
+
+test('a browser has a name only when it says its own', () => {
+  for (const name of ['Chrome', 'Brave', 'Firefox', 'Safari']) assert.equal(nameOf(...SAID[name]), name);
+  for (const name of ['aside', 'headless']) assert.equal(nameOf(...SAID[name]), null, name);
+  for (const list of EDGE_BRANDS) assert.equal(nameOf(EDGE_AGENT, list), 'Edge');
+  assert.equal(nameOf(EDGE_AGENT), 'Edge');
+  // The order of the list changes between versions.
+  for (const [agent, list, name] of [[...SAID.Chrome, 'Chrome'], [...SAID.Brave, 'Brave'], [...SAID.aside, null], [EDGE_AGENT, EDGE_BRANDS[1], 'Edge']]) {
+    const [one, two, three] = list.split(', ');
+    for (const order of [[three, two, one], [two, three, one], [three, one, two]]) assert.equal(nameOf(agent, order.filter(Boolean).join(', ')), name);
+  }
+});
+
+test('what is left over has no name', () => {
+  // Without a brand list a Chrome user agent can be any browser built on Chromium.
+  for (const name of ['Chrome', 'Brave', 'aside', 'headless']) assert.equal(nameOf(SAID[name][0]), null, name);
+  assert.equal(nameOf(chromeAgent(140, ' OPR/126.0.0.0')), 'Opera');
+  // Browsers built on Firefox or WebKit that add their own name.
+  for (const more of [' Other/1.0', ' Ddg/26.4']) for (const name of ['Firefox', 'Safari']) assert.equal(nameOf(SAID[name][0] + more), null);
+  for (const list of ['"Google Chrome Beta";v="1"', 'Google Chrome', '"x" & do shell script "Google Chrome"', ['"Brave";v="1"']]) assert.equal(nameOf(SAID.aside[0], list), null);
+  for (const value of [undefined, '', 'Your bank" & do shell script "x', ['Safari/1']]) assert.equal(nameOf(value), null);
+  assert.equal(browserName(), null);
+});
+
+test('a guessed name from an earlier version is not kept, and a browser that comes back gives its own', async (t) => {
+  const { file, make } = await fixture(t);
+  const first = make();
+  await first.settle(true);
+  const { id, cookie, key } = await first.add({ name: 'Chrome', https: true, lasting: true });
+  await first.close();
+  const text = await readFile(file, 'utf8');
+  const again = make();
+  await again.settle(true);
+  assert.equal(again.list()[0].name, 'Chrome');
+  await writeFile(file, text.replace('"schemaVersion":2', '"schemaVersion":1'));
+  const older = make();
+  await older.settle(true);
+  assert.deepEqual(older.list().map((item) => [item.id, item.name]), [[id, null]]);
+  assert.equal(older.accepts(header(cookie, named), key, { ...named, name: null }), id);
+  assert.equal(older.list()[0].name, null);
+  older.accepts(header(cookie, named), key, { ...named, name: 'Brave' });
+  assert.equal(older.list()[0].name, 'Brave');
+  await older.close();
 });
 
 function requests(t, options = {}) {

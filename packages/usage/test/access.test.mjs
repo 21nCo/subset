@@ -98,7 +98,7 @@ test('a page asks, polls once a second, survives a failed poll and goes on after
 
 test('a sign-in that ends with Usage does not promise more', limit, async (t) => {
   const store = make(t, { askBrowser: async () => request, browserAnswer: async () => ({ state: 'yes' }),
-    browsers: async () => ({ browsers: [], lasting: false, update: true }), access: async () => ({ browser: 'A browser', platform: 'linux' }) });
+    browsers: async () => ({ browsers: [], lasting: false, update: true }), access: async () => ({ browser: null, platform: 'linux' }) });
   store.access.close();
   await later();
   assert.deepEqual([store.access.name, store.access.inText, store.access.command], ['This browser', 'this browser', 'subset usage']);

@@ -18,11 +18,11 @@ export interface ConnectedProfile {
 }
 export interface StoredKey { since?: string; removed?: true; /** The variable it was copied from, while that is set. */ variable?: { name: string; same: boolean } }
 export interface KeyStore { ok: boolean; reason?: 'unavailable' | 'locked'; platform: 'mac' | 'windows' | 'linux' }
-export interface Access { browser: string; command?: string; platform: KeyStore['platform'] }
+export interface Access { /** Null when the browser does not say its own name. */ browser: string | null; command?: string; platform: KeyStore['platform'] }
 export type BrowserState = 'waiting' | 'queued' | 'no' | 'late' | 'unavailable' | 'paused' | 'full' | 'yes';
 export interface BrowserRequest { id: string; number: string; secret: string; state: BrowserState }
 export interface BrowserAnswer { state: BrowserState; retryAt?: string }
-export interface AllowedBrowser { id: string; name: string; addedAt: string; lastUsedAt: string; current: boolean }
+export interface AllowedBrowser { id: string; name: string | null; addedAt: string; lastUsedAt: string; current: boolean }
 export interface AllowedBrowsers { browsers: AllowedBrowser[]; /** Sign-ins go on after Usage stops. */ lasting: boolean; /** A newer Devroll would make them last. */ update: boolean }
 export interface LoginStart { supported: boolean; on: boolean; reason?: 'npx' | 'platform' | 'moved'; /** The question was never answered. */ offer: boolean }
 export interface Connection {
@@ -93,7 +93,7 @@ export class DashboardError extends Error {
 }
 /** The server names the command it was started with. Anything that is not such a name is left out. */
 const sessionMessage = (command: unknown) => `This page has no dashboard session. ${typeof command === 'string'
-  && /^subset[ -][a-z0-9-]{1,40}$/.test(command) ? `Run "${command}"` : 'Start Usage'} again to reopen the dashboard.`;
+  && /^subset[ -][a-z0-9-]{1,40}$/.test(command) ? `Run "${command}" again to open the dashboard in your default browser.` : 'Start Usage again to reopen the dashboard.'}`;
 export const sessionKeyName = 'subset-usage.session';
 const pathId = (id: string) => {
   if (!/^[\w-]{1,64}$/.test(id)) throw new DashboardError('Invalid account ID.');

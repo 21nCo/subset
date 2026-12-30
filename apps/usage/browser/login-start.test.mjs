@@ -50,7 +50,7 @@ test('Settings, Refresh: off, on, variables, and the ways it cannot start', { ti
     server.change({ keyStore: { ok: true } });
     await open(page, server);
     const panel = await settings(page, 'Refresh', 390);
-    await panel.getByText('Subset Usage stops when its terminal closes or the Mac restarts. Then run subset-usage in the terminal to start it.').waitFor();
+    await panel.getByText('Subset Usage stops when its terminal closes or the Mac restarts. Then run subset-usage in the terminal. It starts and opens in your default browser.').waitFor();
     await toggle(panel).click();
     await panel.getByText('Subset Usage runs in the background on this Mac, also after a restart. Turn this off and it won’t start at your next login.').waitFor();
     await panel.getByText(/read their keys from variables\. Subset can’t see variables when it starts by itself, so copy those keys to your Mac’s Keychain\./).waitFor();
@@ -82,7 +82,7 @@ test('a service that stopped keeps its last values until it answers again', { ti
     await page.route('**/api/**', (route) => route.abort());
     await button(page, 'Refresh').click();
     const box = page.getByRole('alert').filter({ hasText: 'Subset Usage has stopped' });
-    await box.getByText('These are the last values it read. Run subset-usage in the terminal to start it again.').waitFor();
+    await box.getByText('These are the last values it read. Run subset-usage in the terminal to start it again in your default browser.').waitFor();
     assert.equal(await page.getByRole('alert').count(), 1);
     await page.getByRole('heading', { name: 'Spend this period' }).waitFor();
     await page.unroute('**/api/**');

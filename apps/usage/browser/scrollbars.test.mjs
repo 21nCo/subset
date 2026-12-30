@@ -78,12 +78,15 @@ test('the message for a graph that could not be loaded is whole in a narrow card
   } finally { await browser.close(); }
 });
 
-test('a page without a session names the command of this installation', { timeout: 15000 }, async () => {
+test('without a window of the system the page names the command of this installation', { timeout: 15000 }, async () => {
   const browser = await launchBrowser();
   try {
     await scenario(browser, { viewport: sizes[1], allowFailure: (url, status) => url.includes('/api/') && (status === undefined || status === 401) }, async ({ page, server }) => {
       await page.goto(server.origin);
-      await page.getByText('Or run subset-usage again: it opens this page signed in.').waitFor();
+      await page.getByRole('button', { name: 'Use this browser' }).click();
+      await page.getByRole('heading', { name: 'Choose Allow on your Mac' }).waitFor();
+      server.answerWindow('unavailable');
+      await page.getByText('Run subset-usage serve --no-open and open the link it prints in this browser.').waitFor();
     });
   } finally { await browser.close(); }
 });

@@ -21,17 +21,28 @@ export const outlivesProgram = () => false;
 // Browsers share cookies between the ports of 127.0.0.1, so that name carries the port. The https name has one owner.
 export const cookieName = (cookie, https, port) => (https ? `__Host-${cookie}` : `${cookie}_${port}`);
 
-// Edge, Opera and Firefox on phones and Chrome all name Safari or Chrome too, so the order counts.
-const NAMES = [[/\bEdg(?:e|A|iOS)?\//, 'Edge'], [/\bOPR\//, 'Opera'], [/\b(?:Firefox|FxiOS)\//, 'Firefox'],
-  [/\b(?:Chrome|CriOS|Chromium)\//, 'Chrome'], [/\bSafari\//, 'Safari']];
-/** A short name for the browser a request claims to come from. Nothing of the request's own text is ever shown. */
-export const browserName = (userAgent) => NAMES.find(([pattern]) => typeof userAgent === 'string' && pattern.test(userAgent))?.[1] ?? 'A browser';
+/** What a browser calls itself in its brand list, `Sec-CH-UA`. "Chromium" alone is the engine of many. */
+const BRANDS = { 'Microsoft Edge': 'Edge', Brave: 'Brave', 'Google Chrome': 'Chrome' };
+// Marks in the user agent. Edge and Opera add one of their own. Safari and Firefox have the whole form of theirs and nothing
+// else: a browser built on them that adds its own name has another. A Chrome user agent says nothing, as all of Chromium has it.
+const MARKS = [[/ Edg\/[\d.]+$/, 'Edge'], [/ OPR\/[\d.]+/, 'Opera'], [/^Mozilla\/5\.0 \([^()]*; rv:[\d.]+\) Gecko\/[\d.]+ Firefox\/[\d.]+$/, 'Firefox'],
+  [/^Mozilla\/5\.0 \(Macintosh; [^()]*\) AppleWebKit\/[\d.]+ \(KHTML, like Gecko\) Version\/[\d.]+ Safari\/[\d.]+$/, 'Safari']];
+/**
+ * The name of the browser a request comes from, when it says its own name, or null: a guess would name another browser.
+ * Nothing of the request's own text is ever shown.
+ */
+export function browserName({ 'sec-ch-ua': list, 'user-agent': userAgent } = {}) {
+  const brands = typeof list === 'string' ? [...list.matchAll(/"([^"\\]*)"\s*;\s*v=/g)].map(([, brand]) => brand) : [];
+  const brand = Object.keys(BRANDS).find((item) => brands.includes(item));
+  return brand ? BRANDS[brand] : MARKS.find(([mark]) => typeof userAgent === 'string' && mark.test(userAgent))?.[1] ?? null;
+}
 
-const known = [...NAMES.map(([, name]) => name), 'A browser'];
+const known = [...Object.values(BRANDS), ...MARKS.map(([, name]) => name), null];
 const time = (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value < 8.64e15;
 const validRow = (row) => isRecord(row) && typeof row.id === 'string' && /^[\da-f-]{36}$/.test(row.id) && known.includes(row.name)
   && time(row.addedAt) && time(row.lastUsedAt) && [row.cookieDigest, row.keyDigest].every((item) => typeof item === 'string' && /^[\w-]{43}$/.test(item));
-const validFile = (value) => isRecord(value) && value.schemaVersion === 1 && Array.isArray(value.browsers) && value.browsers.length <= MAX_BROWSERS && value.browsers.every(validRow);
+// Version 1 had names that were guessed.
+const validFile = (value) => isRecord(value) && [1, 2].includes(value.schemaVersion) && Array.isArray(value.browsers) && value.browsers.length <= MAX_BROWSERS && value.browsers.every(validRow);
 
 /**
  * The browsers that are let in; `cookie` is the program's cookie name. Digests only are kept, and only those of lasting ones are written to `file`.
@@ -47,7 +58,7 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       savedAt = now();
       const lasting = [...records.values()].filter((record) => record.lasting);
       if (!lasting.length) { await rm(file, { force: true }); return; }
-      await writeStateFile(file, JSON.stringify({ schemaVersion: 1, browsers: lasting.map(({ id, name, addedAt, lastUsedAt, cookieDigest, keyDigest }) =>
+      await writeStateFile(file, JSON.stringify({ schemaVersion: 2, browsers: lasting.map(({ id, name, addedAt, lastUsedAt, cookieDigest, keyDigest }) =>
         ({ id, name, addedAt, lastUsedAt, cookieDigest: cookieDigest.toString('base64url'), keyDigest: keyDigest.toString('base64url') })) }) + '\n');
     });
     return writing;
@@ -66,7 +77,7 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       if (read.state === 'unreadable') await rm(file, { force: true });
       if (read.state !== 'ok') return;
       for (const row of read.value.browsers) {
-        records.set(row.id, { ...row, lasting: true, https: true, cookieDigest: Buffer.from(row.cookieDigest, 'base64url'), keyDigest: Buffer.from(row.keyDigest, 'base64url') });
+        records.set(row.id, { ...row, name: read.value.schemaVersion === 1 ? null : row.name, lasting: true, https: true, cookieDigest: Buffer.from(row.cookieDigest, 'base64url'), keyDigest: Buffer.from(row.keyDigest, 'base64url') });
       }
     },
     /** Lets a browser in. The cookie's value and the page's key are given out here only. */
@@ -81,14 +92,15 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       if (lasting) await save().catch(() => { record.lasting = false; });
       return { id, cookie, key, lasting: record.lasting };
     },
-    /** The id of the browser whose cookie AND page key a request carries, or null. */
-    accepts(header, sentKey, { https, port }) {
+    /** The id of the browser whose cookie AND page key a request carries, or null. `name` is what it calls itself now. */
+    accepts(header, sentKey, { https, port, name = null }) {
       if (typeof header !== 'string' || typeof sentKey !== 'string') return null;
       const prefix = `${cookieName(base, https, port)}=`;
       const cookies = header.split(';').map((part) => part.trim()).filter((part) => part.startsWith(prefix)).map((part) => part.slice(prefix.length));
       for (const record of records.values()) {
         if (record.https !== https || !matches(sentKey, record.keyDigest) || !cookies.some((cookie) => matches(cookie, record.cookieDigest))) continue;
         record.lastUsedAt = now();
+        record.name = name ?? record.name;
         if (record.lasting && now() - savedAt >= MINUTE) save().catch(() => {});
         return record.id;
       }
@@ -120,7 +132,7 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
 /**
  * The requests of pages without a session. Any program of this computer can make one, so a request gives nothing by
  * itself: the person has to allow it, and only the one who asked, who has the request's secret, gets the answer.
- * `confirm({ name, number, signal })` shows the window and gives 'yes', 'no', 'late' or 'unavailable'.
+ * `name` is null for a browser that does not say its own. `confirm({ name, number, signal })` shows the window and gives 'yes', 'no', 'late' or 'unavailable'.
  * One window is open at a time, others wait in line; its time starts when it opens.
  */
 export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE, pauseMs = 10 * MINUTE, maxWaiting = 3, maxWindows = 8 }) {
@@ -198,7 +210,7 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
       next();
       return { id: request.id, number: request.number, secret: given, state: request.state };
     },
-    /** What became of a request, or null for an unknown one. A final answer is given once; 'yes' comes with the browser's name. */
+    /** What became of a request, or null for an unknown one. A final answer is given once; 'yes' comes with the browser's name, or null. */
     answer(id, sent) {
       const request = find(id, sent);
       if (!request) return null;

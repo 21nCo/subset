@@ -525,9 +525,9 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
   return {
     origin, openingUrl: () => `${origin}/#session=${links.nonce()}`, requests,
     change: (next) => { Object.assign(here, next); },
-    /** Lists three browsers besides the one that looks, or as many as named. */
-    addBrowsers: (count = otherBrowsers.length) => { others = otherBrowsers.slice(0, count).map(([name, addedAt, lastUsedAt]) =>
-      ({ id: randomUUID(), name, addedAt: new Date(addedAt).toISOString(), lastUsedAt: new Date(lastUsedAt).toISOString() })); },
+    /** Lists three browsers besides the one that looks, or as many as asked for. `unnamed` ones do not say their name. */
+    addBrowsers: (count = otherBrowsers.length, { unnamed = false } = {}) => { others = otherBrowsers.slice(0, count).map(([name, addedAt, lastUsedAt]) =>
+      ({ id: randomUUID(), name: unnamed ? null : name, addedAt: new Date(addedAt).toISOString(), lastUsedAt: new Date(lastUsedAt).toISOString() })); },
     /** What the person chooses in the system's window: 'yes', 'no', 'late', or 'unavailable' when none can be shown. */
     answerWindow: (answer) => answerWindow(answer), windows: () => windows,
     /** Another page asks to be let in, and stands in the same line. */

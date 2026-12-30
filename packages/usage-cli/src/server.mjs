@@ -595,7 +595,7 @@ if (flag('--help') || flag('-h')) {
   const mayLast = (https) => outlivesProgram({ https, settingsAccess });
   /** Lets a browser in: its cookie goes to the browser, and its page key is returned for the page. */
   async function letIn(request, response, https) {
-    const name = browserName(request.headers['user-agent']);
+    const name = browserName(request.headers);
     const { cookie, key, lasting } = await browsers.add({ name, https, lasting: mayLast(https) });
     // 400 days is the longest that browsers keep a cookie.
     response.setHeader('Set-Cookie', `${cookieName(access.cookie, https, port)}=${cookie}; HttpOnly; ${https ? 'Secure; ' : ''}SameSite=Strict; Path=/${lasting ? '; Max-Age=34560000' : ''}`);
@@ -654,7 +654,7 @@ if (flag('--help') || flag('-h')) {
       response.writeHead(403).end(); return;
     }
     const https = ownOrigin.startsWith('https:');
-    const signedIn = () => browsers.accepts(request.headers.cookie, request.headers['x-subset-session'], { https, port });
+    const signedIn = () => browsers.accepts(request.headers.cookie, request.headers['x-subset-session'], { https, port, name: browserName(request.headers) });
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     // Another local page may frame only the embedded view, which has no controls and calls no API.
@@ -670,7 +670,7 @@ if (flag('--help') || flag('-h')) {
         json(response, 200, { session: signedIn() ? request.headers['x-subset-session'] : await letIn(request, response, https) }); return;
       }
       if (path === '/api/access' && request.method === 'GET') {
-        json(response, 200, { browser: browserName(request.headers['user-agent']), command: commandName, platform: system }); return;
+        json(response, 200, { browser: browserName(request.headers), command: commandName, platform: system }); return;
       }
       const askMatch = path.match(/^\/api\/browser-request(?:\/([\da-f-]{36})(\/show)?)?$/);
       if (askMatch) {
@@ -680,7 +680,7 @@ if (flag('--help') || flag('-h')) {
         if (!id) {
           if (request.method !== 'POST') { response.writeHead(405).end(); return; }
           await readJson(request);
-          const asked = requests.open({ name: browserName(request.headers['user-agent']) });
+          const asked = requests.open({ name: browserName(request.headers) });
           json(response, asked.id ? 201 : asked.state === 'full' ? 409 : 429, asked); return;
         }
         if (request.method === 'DELETE' && !again) { json(response, requests.cancel(id, sent) ? 200 : 404, {}); return; }

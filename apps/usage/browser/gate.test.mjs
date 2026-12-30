@@ -17,8 +17,8 @@ for (const [viewport, mode] of [[sizes[0], 'light'], [sizes[1], 'dark']]) {
       await page.goto(`${server.origin}/#/coding`);
       await heading(page, 'Chrome isn’t allowed yet').waitFor();
       await text(page, 'Your Mac asks you once. Choose Allow there, and Chrome can show and change your accounts.').waitFor();
-      await page.getByText('Or run subset-usage again: it opens this page signed in.').waitFor();
-      await text(page, 'You can remove this browser at any time in Settings.').waitFor();
+      // The name, one sentence and the button. A command would open another browser, and there is nothing to remove yet.
+      assert.equal((await page.locator('.card').innerText()).replace(/\s+/g, ' ').trim(), 'Subset Usage Chrome isn’t allowed yet Your Mac asks you once. Choose Allow there, and Chrome can show and change your accounts. Use this browser');
       assert.doesNotMatch(await page.locator('body').innerText(), /account[s]? \d|\d accounts|OpenRouter|Claude/);
       await fits(page, 'the question');
       await namedControls(page.locator('body'));
@@ -65,14 +65,15 @@ test('refused, late, no window, a pause after three times, and Cancel', { timeou
     await fits(page, 'the pause');
   });
   await scenario(browser, { allowFailure }, async ({ page, server }) => {
-    server.change({ platform: 'linux', browser: 'A browser', lasting: false });
+    server.change({ platform: 'linux', browser: null, lasting: false });
     await page.goto(server.origin);
     await heading(page, 'This browser isn’t allowed yet').waitFor();
+    await text(page, 'Your computer asks you once. Choose Allow there, and this browser can show and change your accounts.').waitFor();
     await button(page, 'Use this browser').click();
     await heading(page, 'Choose Allow on your computer').waitFor();
     server.answerWindow('unavailable');
     await heading(page, 'Your computer can’t show a window now').waitFor();
-    await page.getByText('Run subset-usage again instead: it opens this page signed in.').waitFor();
+    await page.getByText('Run subset-usage serve --no-open and open the link it prints in this browser.').waitFor();
     await open(page, server);
   });
 });

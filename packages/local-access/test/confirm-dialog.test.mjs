@@ -30,6 +30,9 @@ test('the name and number are data for a script that never changes', async () =>
   assert.equal(usual.program, '/usr/bin/osascript');
   assert.equal(usual.args[2], 'Allow Safari to open Test Page?');
   assert.match(usual.args[3], /^Safari shows the code 0412\. .* It can then read the test\.$/);
+  const unnamed = (await ask({ code: 0 }, { name: null })).calls[0];
+  assert.equal(unnamed.args[2], 'Allow a browser to open Test Page?');
+  assert.match(unnamed.args[3], /^It shows the code 0412\. /);
   const hostile = (await ask({ code: 0 }, { name: `x" & (do shell script "id") & "\n\u202e<b>${'y'.repeat(200)}` })).calls[0];
   assert.deepEqual(hostile.args.slice(0, 2), usual.args.slice(0, 2));
   for (const shown of hostile.args.slice(2)) assert.doesNotMatch(shown, /[<>&\n\u202e]/);

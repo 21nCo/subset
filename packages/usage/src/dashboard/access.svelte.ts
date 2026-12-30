@@ -34,8 +34,8 @@ export class Access {
   /** Set while this browser may not see anything. The page then shows the gate and nothing else. */
   gate = $state.raw<Gate | null>(null);
   about = $state.raw<About | null>(null);
-  /** The browser as a title names it, and as a sentence does. */
-  name = $derived(!this.about || this.about.browser === 'A browser' ? 'This browser' : this.about.browser);
+  /** The browser as a title names it, and as a sentence does. It has a name only when it says its own. */
+  name = $derived(this.about?.browser ?? 'This browser');
   inText = $derived(this.name === 'This browser' ? 'this browser' : this.name);
   /** How this installation is started. */
   command = $derived(/^subset[ -][a-z0-9-]{1,40}$/.test(this.about?.command ?? '') ? this.about!.command! : 'subset usage');
@@ -61,7 +61,7 @@ export class Access {
   async describe() {
     if (this.about) return;
     try { this.about = await this.local.access(); }
-    catch { if (this.gate) this.about = { browser: 'A browser', platform: 'linux' }; } // Those words are true everywhere.
+    catch { if (this.gate) this.about = { browser: null, platform: 'linux' }; } // Those words are true everywhere.
   }
 
   /** This browser may not read any more: everything about accounts leaves the page. */
@@ -183,7 +183,7 @@ export class Access {
       const gone = this.browsers.filter((item) => ids.includes(item.id));
       if (this.allowed) this.allowed = { ...this.allowed, browsers: this.allowed.browsers.filter((item) => !ids.includes(item.id)) };
       if (gone.length) {
-        this.removed = { ids, text: gone.length > 1 ? `${gone.length} browsers removed.` : `${gone[0].name} removed.` };
+        this.removed = { ids, text: gone.length > 1 ? `${gone.length} browsers removed.` : `${gone[0].name ?? 'Unnamed browser'} removed.` };
         this.undoTimer = setTimeout(() => this.endUndo(), UNDO_MS);
       } else await this.loadBrowsers();
     } catch { this.problem = 'Could not remove this. Try again.'; }

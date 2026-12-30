@@ -18,7 +18,7 @@ for (const [viewport, mode] of [[sizes[0], 'light'], [sizes[1], 'dark']]) {
       await panel.getByText('These browsers can open Subset Usage. A removed one has to ask again.').waitFor();
       const rows = panel.locator('li').filter({ has: page.locator('.who') });
       const read = async () => (await rows.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
-      assert.deepEqual(await read(), ['Chrome In use now · Allowed Dec 18 This browser', 'Chrome Last used today, 11:40 AM · Allowed Dec 4 Remove',
+      assert.deepEqual(await read(), ['Chrome In use now · Allowed today, 12:00 PM This browser', 'Chrome Last used today, 11:40 AM · Allowed Dec 4 Remove',
         'Firefox Last used Dec 15 · Allowed Dec 9 Remove', 'Chrome Last used Nov 28 · Allowed Nov 21 Remove']);
       assert.equal(await panel.getByText('have to ask again when Subset Usage stops').count(), 0);
       await fits(page, 'Browsers');
@@ -56,5 +56,22 @@ test('one other browser has no Remove all, and a sign-in that does not last says
     assert.equal(await panel.getByText('npm install -g devroll@latest', { exact: true }).count(), update ? 1 : 0);
     assert.equal(await button(panel, 'Remove all others…').count(), 0);
     await fits(page, 'Browsers that do not last');
+  });
+});
+
+test('browsers that do not say their name are told apart by their times', { timeout: 20000 }, async () => {
+  await scenario(browser, { viewport: sizes[0] }, async ({ page, server }) => {
+    server.addBrowsers(2, { unnamed: true });
+    server.change({ browser: null });
+    await open(page, server);
+    const panel = await settings(page, 'Browsers', sizes[0].width);
+    const rows = panel.locator('li').filter({ has: page.locator('.who') });
+    await rows.first().waitFor();
+    const [mine, ...others] = (await rows.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
+    assert.match(mine, /^Unnamed browser In use now · Allowed today, .* This browser$/);
+    assert.deepEqual(others, ['Unnamed browser Last used today, 11:40 AM · Allowed Dec 4 Remove', 'Unnamed browser Last used Dec 15 · Allowed Dec 9 Remove']);
+    await button(panel, 'Remove Unnamed browser, last used Dec 15, allowed Dec 9').click();
+    await panel.getByText('Unnamed browser removed.', { exact: true }).waitFor();
+    await fits(page, 'Browsers without a name');
   });
 });

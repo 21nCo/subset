@@ -3,8 +3,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
-const question = (name, product) => `Allow ${name} to open ${product}?`;
-const text = (name, number, sentence) => `${name === 'A browser' ? 'It' : name} shows the code ${number}. Allow it only if you asked for this and see the same code there. ${sentence}`;
+const question = (name, product) => `Allow ${name || 'a browser'} to open ${product}?`;
+const text = (name, number, sentence) => `${name || 'It'} shows the code ${number}. Allow it only if you asked for this and see the same code there. ${sentence}`;
 // Return and Escape both mean no. `activate` brings the window to the front; without it, it can open behind the browser.
 const SCRIPT = `on run argv
   try
@@ -31,12 +31,12 @@ function runProgram(program, args, { signal }) {
   });
 }
 
-const clean = (name) => String(name).replace(/[\p{C}\p{Z}]+/gu, ' ').replace(/[<>&\\]/g, '').trim().slice(0, 60) || 'A browser';
+const clean = (name) => String(name ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').replace(/[<>&\\]/g, '').trim().slice(0, 60);
 
 /**
  * Asks the person at this computer. Everything but a clear "Allow" is 'no', or 'late' after two minutes;
  * 'unavailable' means that no window can be shown here.
- * `product` is the program's name, and `sentence` says what the browser can do then.
+ * `name` is the browser's own, or null when it says none. `product` is the program's name, and `sentence` says what the browser can do then.
  * @returns {Promise<'yes' | 'no' | 'late' | 'unavailable'>}
  */
 export async function confirmBrowser({ product, sentence, name, number, signal, run = runProgram, platform = process.platform, env = process.env, exists = existsSync }) {

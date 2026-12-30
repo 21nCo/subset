@@ -25,8 +25,8 @@
       case 'late': return { title: `Nobody answered on ${computer}`, text: `The window closed after two minutes. Ask again when you are at ${computer}.`, again: 'Ask again' };
       case 'paused': return { title: 'This browser wasn’t allowed three times', text: pause, again: minutes ? undefined : 'Ask again' };
       case 'full': return { title: 'Too many browsers are waiting', text: 'Try again in a minute.', again: 'Ask again' };
-      case 'unavailable': return { title: `${Computer} can’t show a window now`, text: `Run \`${access.command}\` again instead: it opens this page signed in.` };
-      case 'failed': return { title: 'Subset Usage doesn’t answer', text: `If it has stopped, run \`${access.command}\` in the terminal to start it again.`, again: 'Try again' };
+      case 'unavailable': return { title: `${Computer} can’t show a window now`, text: `Run \`${access.command} serve --no-open\` and open the link it prints in this browser.` };
+      case 'failed': return { title: 'Subset Usage doesn’t answer', text: `If it has stopped, run \`${access.command}\` in the terminal. It starts again and opens in your default browser.`, again: 'Try again' };
       default: return null;
     }
   });
@@ -45,8 +45,6 @@
       <h1>{access.name} isn’t allowed yet</h1>
       <p>{Computer} asks you once. Choose Allow there, and {access.inText} can show and change your accounts.</p>
       <Button variant="primary" disabled={access.asking} onclick={() => void access.ask()}>Use this browser</Button>
-      <p class="fine"><Text text={`Or run \`${access.command}\` again: it opens this page signed in.`} /></p>
-      <p class="fine">You can remove this browser at any time in Settings.</p>
     {/if}
   {:else if step === 'waiting'}
     <h1>Choose Allow on {computer}</h1>
@@ -72,7 +70,6 @@
   .mark b { font-weight: var(--ui-font-weight-medium); }
   h1 { font-size: var(--ui-font-size-xl); font-weight: var(--ui-font-weight-bold); }
   p { color: var(--ui-color-text-secondary); text-wrap: pretty; }
-  .fine { font-size: var(--ui-font-size-sm); }
   .code { padding: var(--ui-space-3); text-align: center; font-size: 2.5rem; line-height: 1.2; font-weight: var(--ui-font-weight-bold); letter-spacing: .12em; text-indent: .12em; color: var(--ui-color-text-primary); border-radius: var(--ui-radius-control); background: var(--ui-color-surface-sunken); }
   .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .wait { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--ui-space-2); font-size: var(--ui-font-size-sm); }

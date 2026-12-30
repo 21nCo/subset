@@ -19,7 +19,8 @@
     return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric',
       ...(at.getFullYear() === new Date(store.now).getFullYear() ? {} : { year: 'numeric' }) }).format(at);
   };
-  const used = (time: string) => new Date(time).toDateString() === new Date(store.now).toDateString()
+  /** With the time on the same day, so that two browsers without a name can be told apart. */
+  const when = (time: string) => new Date(time).toDateString() === new Date(store.now).toDateString()
     ? `today, ${new Intl.DateTimeFormat('en-US', { timeStyle: 'short' }).format(new Date(time))}` : day(time);
 
   // The button that was used is gone afterwards, so the focus goes to the one that answers or takes the change back.
@@ -46,9 +47,9 @@
       {#each access.browsers as item (item.id)}
         <li>
           <Icon icon={AppWindowIcon} size={18} />
-          <span class="who"><b>{item.name}</b><small>{item.current ? 'In use now' : `Last used ${used(item.lastUsedAt)}`} · Allowed {day(item.addedAt)}</small></span>
+          <span class="who"><b>{item.name ?? 'Unnamed browser'}</b><small>{item.current ? 'In use now' : `Last used ${when(item.lastUsedAt)}`} · Allowed {when(item.addedAt)}</small></span>
           {#if item.current}<Pill>This browser</Pill>
-          {:else}<Button size="sm" disabled={access.changing} aria-label={`Remove ${item.name}, last used ${used(item.lastUsedAt)}`} onclick={() => void drop(item.id)}>Remove</Button>{/if}
+          {:else}<Button size="sm" disabled={access.changing} aria-label={`Remove ${item.name ?? 'Unnamed browser'}, last used ${when(item.lastUsedAt)}, allowed ${when(item.addedAt)}`} onclick={() => void drop(item.id)}>Remove</Button>{/if}
         </li>
       {/each}
     </ul>
