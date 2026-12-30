@@ -223,6 +223,12 @@ test('a copy of a list is not taken for the list of another profiles file', { ti
   const second = createAccounts({ profilesFile: join(root, 'work.json'), snapshotRoot: join(root, 'snapshots'), readClaudeAuth: async () => null, keyStore: memory });
   await second.sweepKeys();
   assert.deepEqual([...memory.entries.values()], ['test-key-one']);
+  // A profiles file may itself have a name like that. Its list counts.
+  const left = storedName('CURSOR_API_KEY');
+  memory.entries.set(left, 'test-key-left');
+  await writeFile(join(root, 'usage-key-changes-work.unreadable-2026-archive.json'), JSON.stringify({ schemaVersion: 1, names: [left] }));
+  await second.sweepKeys();
+  assert.deepEqual([...memory.entries.values()], ['test-key-one']);
 });
 
 test('a key that could not be deleted is deleted at the next start with another profiles file of the folder', { timeout: 20_000 }, async (t) => {
