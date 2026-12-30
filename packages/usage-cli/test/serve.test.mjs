@@ -141,6 +141,27 @@ test('a second serve opens the running dashboard, or names it, and never starts 
   for (const path of [...locks, ...(socket ? [socket] : [])]) await assert.rejects(stat(path), { code: 'ENOENT' });
 });
 
+test('while another version still runs, the command says so in one sentence and starts nothing', async (t) => {
+  const { data, config, env, start } = await sandbox(t);
+  const server = await start();
+  const { version } = JSON.parse(await readFile(join(hostDirectory, 'package.json'), 'utf8'));
+  assert.equal((await (await server.request('/api/access')).json()).version, version);
+  const locks = [join(data, 'usage-serve.lock'), join(config, 'usage-serve.lock')];
+  const { version: own, ...before } = JSON.parse(await readFile(locks[0], 'utf8'));
+  assert.equal(own, version);
+  // 0.4.0 wrote no version. The options do not matter here, and a version that is none is not repeated.
+  for (const [lock, name] of [[before, 'An older version of Subset Usage'], [{ ...before, version: '0.4.9' }, 'Subset Usage 0.4.9'], [{ ...before, version: '\u001b[2J' }, 'An older version of Subset Usage']]) {
+    for (const path of locks) await writeFile(path, JSON.stringify(lock));
+    for (const args of [[], ['--port', '1']]) {
+      const again = second(env, args);
+      assert.equal(again.status, 1);
+      assert.equal(again.stdout, '');
+      assert.equal(again.stderr, `${name} is still running at ${server.base} (PID ${server.child.pid}): stop it with Ctrl-C in its window, then run subset-usage again to start ${version}.\n`);
+    }
+  }
+  assert.equal(server.child.exitCode, null, 'the other program is not stopped');
+});
+
 for (const platform of ['darwin', 'linux']) test(`the program that opens the browser on ${platform} gets a private page, never the link or its code`, async (t) => {
   const { root, bin, data, env } = await sandbox(t);
   // Stand-ins for the system's openers write down what they were given.

@@ -607,19 +607,26 @@ if (flag('--help') || flag('-h')) {
   const openingUrl = () => `${address}/#session=${links.nonce()}`;
   // Two servers must not write the same files: the data directory, and the profiles and preferences.
   const details = { profilesFile, dataRoot, web };
+  // Read once: an update replaces the files while this program goes on running.
+  const version = await packageVersion();
   let claim;
   try {
     await safeAbove(dataRoot);
     for (const folder of [dataRoot, dirname(collectorShim)]) await ownFolder(folder);
     await ownSignIns(resolve(dataRoot, 'codex-accounts'));
     await removeForeignCollectors(dirname(collectorShim));
-    claim = await claimServe({ dataDirectory: dataRoot, directories: [dirname(profilesFile)], details, openUrl: openingUrl });
+    claim = await claimServe({ dataDirectory: dataRoot, directories: [dirname(profilesFile)], details, version, openUrl: openingUrl });
   } catch (error) { process.stderr.write(`Could not start the dashboard: its data folder ${dataRoot} or ${dirname(profilesFile)} cannot be written (${error?.code ?? 'unknown'}).\n`); process.exit(1); }
   if (claim.running) {
     const { running } = claim;
     // Only a dashboard's own link is ever opened, whatever answered on the socket.
     const same = isOwnLink(running.openUrl, plainNames) && Object.keys(details).every((key) => running.details?.[key] === details[key]) && (requested === undefined || running.port === port);
     const name = `Subset usage is already running${running.url ? ` at ${running.url}` : ''}${running.pid ? ` (PID ${running.pid})` : ''}`;
+    if (running.openUrl && running.version !== version) {
+      const other = /^\d+\.\d+\.\d+[\w.-]{0,40}$/.test(running.version ?? '') ? `Subset Usage ${running.version}` : 'An older version of Subset Usage';
+      process.stderr.write(`${other} is still running${running.url ? ` at ${running.url}` : ''}${running.pid ? ` (PID ${running.pid})` : ''}: stop it with Ctrl-C in its window, then run ${commandName} again to start ${version}.\n`);
+      process.exit(1);
+    }
     if (same) {
       process.stdout.write(`${name}.\n`);
       await showDashboard(running.openUrl);
@@ -670,7 +677,7 @@ if (flag('--help') || flag('-h')) {
         json(response, 200, { session: signedIn() ? request.headers['x-subset-session'] : await letIn(request, response, https) }); return;
       }
       if (path === '/api/access' && request.method === 'GET') {
-        json(response, 200, { browser: browserName(request.headers), command: commandName, platform: system }); return;
+        json(response, 200, { browser: browserName(request.headers), command: commandName, platform: system, version }); return;
       }
       const askMatch = path.match(/^\/api\/browser-request(?:\/([\da-f-]{36})(\/show)?)?$/);
       if (askMatch) {

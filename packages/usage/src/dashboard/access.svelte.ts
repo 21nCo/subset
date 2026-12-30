@@ -1,8 +1,9 @@
 import type { Access as About, AllowedBrowsers, BrowserAnswer, BrowserRequest } from './client.js';
 import type { UsageStore } from './store.svelte.js';
 
-/** Where a browser stands that may not see anything yet. `failed`: Usage does not answer the question at all. */
-export type GateStep = 'ask' | 'waiting' | 'queued' | 'no' | 'late' | 'unavailable' | 'paused' | 'full' | 'failed';
+/** Where a browser stands that may not see anything yet. `failed`: Usage does not answer the question at all.
+ *  `other-version`: the program behind this page is not the one the page was installed with. */
+export type GateStep = 'ask' | 'waiting' | 'queued' | 'no' | 'late' | 'unavailable' | 'paused' | 'full' | 'failed' | 'other-version';
 export interface Gate { step: GateStep; number?: string; retryAt?: string }
 
 const POLL_MS = 1000;
@@ -10,6 +11,9 @@ const POLL_MS = 1000;
 const MISSES = 5;
 const UNDO_MS = 10_000;
 const codeOf = (cause: unknown) => (cause as { code?: unknown } | null)?.code;
+
+/** The version of the installed files, which the page itself came from. The build writes it into the page; without it nothing is compared. */
+const pageVersion = () => globalThis.document?.querySelector?.<HTMLMetaElement>('meta[name="subset-usage-version"]')?.content;
 
 /** The same client; `lost` is called when any of its calls finds that this browser may not read any more. */
 export function watched<T extends object>(client: T, lost: () => void): T {
@@ -59,9 +63,25 @@ export class Access {
   private get local() { return this.store.client.local!; }
 
   async describe() {
-    if (this.about) return;
-    try { this.about = await this.local.access(); }
-    catch { if (this.gate) this.about = { browser: null, platform: 'linux' }; } // Those words are true everywhere.
+    if (this.about && !this.oldProgram) return;
+    this.oldProgram = false;
+    try {
+      this.about = await this.local.access();
+      if (pageVersion() && this.about.version !== pageVersion()) this.stopAtOldProgram();
+    } catch (cause) {
+      // Every program since 0.5.0 answers this. One that answers anything else is older.
+      if (pageVersion() && codeOf(cause) !== 'stopped') this.stopAtOldProgram();
+      if (this.gate) this.about = { browser: null, platform: 'linux' }; // Those words are true everywhere.
+    }
+  }
+  /** An update was installed, but the program from before it still runs. What this page sends it can be wrong there. */
+  private oldProgram = false;
+  private stopAtOldProgram() {
+    this.oldProgram = true;
+    this.endAsking();
+    this.gate = { step: 'other-version' };
+    this.forgetBrowsers();
+    this.store.forget();
   }
 
   /** This browser may not read any more: everything about accounts leaves the page. */

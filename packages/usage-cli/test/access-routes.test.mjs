@@ -45,7 +45,8 @@ async function texts(folder, skip) {
 test('a page without a session can ask, and only the window lets it in', { timeout: 30_000 }, async (t) => {
   const { at, server, json } = await start(t);
   const safari = { ...own, 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15' };
-  assert.deepEqual((await json('/api/access', 'GET', undefined, server.base, safari)).body, { browser: 'Safari', command: 'subset-usage', platform: { darwin: 'mac', win32: 'windows' }[process.platform] ?? 'linux' });
+  assert.deepEqual((await json('/api/access', 'GET', undefined, server.base, safari)).body, { browser: 'Safari', command: 'subset-usage', platform: { darwin: 'mac', win32: 'windows' }[process.platform] ?? 'linux',
+    version: JSON.parse(await readFile(join(hostDirectory, 'package.json'), 'utf8')).version });
   // A browser of Chromium is named by its own brand only.
   const chromium = { ...own, 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36' };
   for (const [list, name] of [['"Not)A;Brand";v="99", "Chromium";v="160"', null], ['"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"', 'Chrome']]) {

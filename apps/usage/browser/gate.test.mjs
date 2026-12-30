@@ -78,6 +78,23 @@ test('refused, late, no window, a pause after three times, and Cancel', { timeou
   });
 });
 
+test('a page of a newer installation says that the older program still runs, and works once that is new', { timeout: 25000 }, async () => {
+  await scenario(browser, { viewport: sizes[1], allowFailure }, async ({ page, server }) => {
+    server.change({ installed: '0.5.0', version: null });
+    await page.goto(server.openingUrl());
+    await heading(page, 'An older version is still running').waitFor();
+    await text(page, 'Subset Usage was updated, but the program from before the update still runs. Stop it with Ctrl-C in its window, then start it again.').waitFor();
+    assert.doesNotMatch(await page.locator('body').innerText(), /OpenRouter|Claude|Add account/);
+    await fits(page, 'the older program');
+    server.change({ version: '0.4.9' });
+    await button(page, 'Try again').click();
+    await heading(page, 'Another version is still running').waitFor();
+    server.change({ version: '0.5.0' });
+    await button(page, 'Try again').click();
+    await heading(page, 'Home').waitFor();
+  });
+});
+
 test('a second browser waits in line, and too many are sent away', { timeout: 20000 }, async () => {
   await scenario(browser, { allowFailure }, async ({ page, server }) => {
     server.askElsewhere();

@@ -14,6 +14,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const webSource = fileURLToPath(new URL('../../../apps/usage/dist/', import.meta.url));
 // The MCP App build writes into apps/usage/dist; it is served as a ui:// resource, not by `serve`.
 const mcpAppSource = `${webSource}mcp-app/`;
+const versionTag = async () => `<meta name="subset-usage-version" content="${JSON.parse(await readFile(`${root}package.json`, 'utf8')).version}" />`;
 const exists = (path) => stat(path).then(() => true, () => false);
 
 if (process.argv.includes('--check')) {
@@ -22,6 +23,7 @@ if (process.argv.includes('--check')) {
   const present = await Promise.all(files.map((file) => exists(`${root}${file}`)));
   const missing = files.filter((_, index) => !present[index]);
   if (missing.length) { console.error(`Missing ${missing.join(', ')}. Run npm run build at the repository root first.`); process.exit(1); }
+  if (!(await readFile(`${root}web/index.html`, 'utf8')).includes(await versionTag())) { console.error('web/index.html does not name this version.'); process.exit(1); }
   const head = (await readFile(`${root}dist/cli.mjs`, 'utf8')).slice(0, 40);
   if (!head.startsWith('#!/usr/bin/env node')) { console.error('dist/cli.mjs has no shebang.'); process.exit(1); }
   const chunks = (await readdir(`${root}dist`)).filter((name) => name.endsWith('.mjs'));
@@ -61,6 +63,11 @@ if (!(await exists(`${webSource}index.html`)) || !(await exists(`${mcpAppSource}
 await rm(`${root}web`, { recursive: true, force: true });
 await mkdir(`${root}web`, { recursive: true });
 await cp(webSource, `${root}web`, { recursive: true, filter: (source) => !`${source}/`.startsWith(mcpAppSource) });
+// The page names the version it was installed with, so that it can tell when an older program still serves it.
+const page = await readFile(`${root}web/index.html`, 'utf8');
+const tag = await versionTag();
+if (!page.includes('<head>')) { console.error('apps/usage/dist/index.html has no <head>.'); process.exit(1); }
+await writeFile(`${root}web/index.html`, page.replace('<head>', () => `<head>${tag}`));
 await rm(`${root}mcp-app`, { recursive: true, force: true });
 await mkdir(`${root}mcp-app`, { recursive: true });
 await cp(`${mcpAppSource}dashboard.html`, `${root}mcp-app/dashboard.html`);

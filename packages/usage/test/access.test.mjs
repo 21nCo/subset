@@ -238,6 +238,28 @@ test('the start at login is offered once, at the right moment, and copies keys o
   assert.deepEqual([store.login.on, store.login.problem], [true, 'Could not save this setting.']);
 });
 
+test('a page whose program is from before the update shows only that, until the program is the same', limit, async (t) => {
+  t.after(() => { delete globalThis.document; });
+  globalThis.document = { querySelector: (name) => name === 'meta[name="subset-usage-version"]' ? { content: '0.5.0' } : null };
+  for (const access of [async () => { throw coded(undefined); }, async () => { throw coded('no_session'); },
+    async () => ({ browser: null, platform: 'mac' }), async () => ({ browser: null, platform: 'mac', version: '0.4.9' })]) {
+    const store = make(t, { access });
+    await store.load();
+    assert.equal(store.access.gate.step, 'other-version');
+    assert.deepEqual([store.accounts, store.managedAccounts, store.keys.keyStore], [[], [], null]);
+    // The link of the new program lets the page in again.
+    store.client.local.access = async () => ({ browser: null, platform: 'mac', version: '0.5.0' });
+    store.access.open();
+    await store.load();
+    assert.deepEqual([store.access.gate, store.accounts.length], [null, 3]);
+    t.mock.timers.reset();
+  }
+  // Nothing answers: that says nothing about a version.
+  const store = make(t, { access: async () => { throw coded('stopped'); } });
+  await store.load();
+  assert.equal(store.access.gate, null);
+});
+
 test('a view that only reads has no gate', limit, async () => {
   const store = new UsageStore({ status: async () => { throw coded('no_session'); } });
   await store.refresh();

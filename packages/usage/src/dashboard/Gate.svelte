@@ -27,6 +27,7 @@
       case 'full': return { title: 'Too many browsers are waiting', text: 'Try again in a minute.', again: 'Ask again' };
       case 'unavailable': return { title: `${Computer} can’t show a window now`, text: `Run \`${access.command} serve --no-open\` and open the link it prints in this browser.` };
       case 'failed': return { title: 'Subset Usage doesn’t answer', text: `If it has stopped, run \`${access.command}\` in the terminal. It starts again and opens in your default browser.`, again: 'Try again' };
+      case 'other-version': return { title: `${access.about?.version ? 'Another' : 'An older'} version is still running`, text: 'Subset Usage was updated, but the program from before the update still runs. Stop it with `Ctrl-C` in its window, then start it again.', again: 'Try again' };
       default: return null;
     }
   });
@@ -59,7 +60,7 @@
   {:else if end}
     <h1>{end.title}</h1>
     <p role="alert"><Text text={end.text} /></p>
-    {#if end.again}<Button variant="primary" disabled={access.asking} onclick={() => void access.ask()}>{end.again}</Button>{/if}
+    {#if end.again}<Button variant="primary" disabled={access.asking} onclick={() => step === 'other-version' ? location.reload() : void access.ask()}>{end.again}</Button>{/if}
   {/if}
 </div></main>
 

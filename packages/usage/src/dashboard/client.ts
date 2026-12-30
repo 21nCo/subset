@@ -18,7 +18,7 @@ export interface ConnectedProfile {
 }
 export interface StoredKey { since?: string; removed?: true; /** The variable it was copied from, while that is set. */ variable?: { name: string; same: boolean } }
 export interface KeyStore { ok: boolean; reason?: 'unavailable' | 'locked'; platform: 'mac' | 'windows' | 'linux' }
-export interface Access { /** Null when the browser does not say its own name. */ browser: string | null; command?: string; platform: KeyStore['platform'] }
+export interface Access { /** Null when the browser does not say its own name. */ browser: string | null; command?: string; platform: KeyStore['platform']; /** Missing in a program from before 0.5.0. */ version?: string }
 export type BrowserState = 'waiting' | 'queued' | 'no' | 'late' | 'unavailable' | 'paused' | 'full' | 'yes';
 export interface BrowserRequest { id: string; number: string; secret: string; state: BrowserState }
 export interface BrowserAnswer { state: BrowserState; retryAt?: string }

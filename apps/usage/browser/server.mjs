@@ -290,7 +290,8 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
       if (!links.use((await bodyOf(request)).nonce)) return error('This link was already used.', 401);
       return send({ session: signedIn(request) ? request.headers['x-subset-session'] : await letIn(response) });
     }
-    if (route === 'GET /api/access') return send({ browser: here.browser, command: here.command, platform: here.platform });
+    if (route === 'GET /api/access' && here.version === null) return error('', 404);
+    if (route === 'GET /api/access') return send({ version: here.version, browser: here.browser, command: here.command, platform: here.platform });
     if (path === '/api/browser-request' && method === 'POST') {
       const asked = asking.open({ name: here.browser });
       return send(asked, asked.id ? 201 : asked.state === 'full' ? 409 : 429);
@@ -511,7 +512,9 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
         .end(agentPage(searchParams.get('theme') === 'dark' ? 'dark' : 'light', data, searchParams.get('storage') === '1'));
       const file = await realpath(resolve(dist, '.' + (pathname === '/' ? '/index.html' : pathname)));
       if (!file.startsWith(dist + sep)) return response.writeHead(404).end();
-      const content = await readFile(file);
+      let content = await readFile(file);
+      // The built package names its version in the page. `installed` stands in for that.
+      if (here.installed && pathname === '/') content = String(content).replace('<head>', `<head><meta name="subset-usage-version" content="${here.installed}" />`);
       return response.writeHead(200, { 'Content-Type': mime[extname(file)] ?? 'application/octet-stream' }).end(content);
     } catch {
       if (request.url?.startsWith('/api/')) return response.writeHead(400, { 'Content-Type': 'application/json' })
