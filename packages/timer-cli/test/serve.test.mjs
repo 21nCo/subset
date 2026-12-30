@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { createServer, Server } from 'node:net';
+import { createServer, Server, Socket } from 'node:net';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -394,6 +394,33 @@ test('the event stream carries a state event after an operation and lets go of t
   assert.equal(daemon.subscriberCount, 1);
   stream.close();
   await eventually(() => daemon.subscriberCount === 0);
+});
+
+test('the first state leaves in one write with the headers of the event stream', async (t) => {
+  const { port, page } = await servedDaemon(t);
+  // Each _write or _writev of a socket is one write to the system. WebKit can hold back a small second one.
+  const writes = [];
+  const record = (socket, chunks) => {
+    if (socket.localPort === port) writes.push(Buffer.concat(chunks.map(({ chunk, encoding }) => Buffer.from(chunk, encoding))).toString('utf8'));
+  };
+  const { _write, _writev } = Socket.prototype;
+  t.after(() => Object.assign(Socket.prototype, { _write, _writev }));
+  Socket.prototype._write = function (chunk, encoding, done) {
+    record(this, [{ chunk, encoding }]);
+    return _write.call(this, chunk, encoding, done);
+  };
+  Socket.prototype._writev = function (chunks, done) {
+    record(this, chunks);
+    return _writev.call(this, chunks, done);
+  };
+  // The daemon's first state must be there before the headers go, each time.
+  for (let time = 1; time <= 5; time += 1) {
+    writes.length = 0;
+    const stream = openEvents(port, page);
+    await stream.waitFor((events) => events.length > 0, 'the first state');
+    stream.close();
+    assert.match(writes[0], /^HTTP\/1\.1 200 OK\r\n[^]*\r\n\r\n[^]*event: state\ndata: \{.*\}\n\n/, `stream ${time}`);
+  }
 });
 
 test('a daemon that cannot be reached is a 503, and closing the host ends open streams', async (t) => {
