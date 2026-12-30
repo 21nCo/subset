@@ -22,7 +22,7 @@ test('Appearance and the expanded timer have no focus ring after mouse activatio
   const palette = page.getByRole('button', { name: 'Appearance' });
   await palette.click();
   const dialog = page.getByRole('dialog', { name: 'Appearance' });
-  await expect(dialog.getByRole('heading')).toHaveCSS('box-shadow', 'none');
+  await expect(dialog.getByRole('heading', { name: 'Appearance', exact: true })).toHaveCSS('box-shadow', 'none');
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(palette).toBeFocused();
   await expect(palette).toHaveCSS('box-shadow', 'none');
@@ -37,7 +37,7 @@ test('the keyboard keeps the focus ring in Appearance, on its trigger and on the
   await page.goto(board.url);
   const palette = page.getByRole('button', { name: 'Appearance' });
   await palette.press('Enter');
-  const title = page.getByRole('dialog', { name: 'Appearance' }).getByRole('heading');
+  const title = page.getByRole('dialog', { name: 'Appearance' }).getByRole('heading', { name: 'Appearance', exact: true });
   await expect(title).toBeFocused();
   await expect(title).not.toHaveCSS('box-shadow', 'none');
   await page.keyboard.press('Escape');

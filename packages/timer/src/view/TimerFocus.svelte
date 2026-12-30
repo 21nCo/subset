@@ -23,7 +23,7 @@
   import Menu from '@subset.dev/ui/components/Menu.svelte';
   import MenuItem from '@subset.dev/ui/components/MenuItem.svelte';
   import IconButton from '@subset.dev/ui/components/IconButton.svelte';
-  import { confirmMenuAction } from './confirm-menu-action.js';
+  import { confirmMenuAction } from './confirm-menu-action.svelte.js';
   import type { TimerSnapshot } from '../agent.js';
   import {
     cardModel, controlStates, focusDisplaced, focusView, formatRemaining, isArmed, keyControl, primaryControl,

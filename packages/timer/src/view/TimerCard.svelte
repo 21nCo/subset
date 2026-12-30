@@ -18,7 +18,7 @@
   import Menu from '@subset.dev/ui/components/Menu.svelte';
   import MenuItem from '@subset.dev/ui/components/MenuItem.svelte';
   import Pill from '@subset.dev/ui/components/Pill.svelte';
-  import { confirmMenuAction } from './confirm-menu-action.js';
+  import { confirmMenuAction } from './confirm-menu-action.svelte.js';
   import type { TimerSnapshot } from '../agent.js';
   import {
     cardModel, controlStates, focusDisplaced, focusView, isArmed, keyControl, primaryControl,
