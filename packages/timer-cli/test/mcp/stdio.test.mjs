@@ -82,7 +82,7 @@ test('subset-timer mcp speaks MCP on stdio, exits 0 when stdin closes, and leave
   // stdout held only complete JSON-RPC frames; logs went to stderr.
   assert.equal(mcp.rest(), '');
   assert.deepEqual(mcp.frames.map((frame) => [frame.jsonrpc, frame.id, 'result' in frame]), [1, 2, 3, 4, 5].map((id) => ['2.0', id, true]));
-  assert.match(mcp.stderr(), /^subset-timer mcp: 0\.1\.0 serving on stdio$/m);
+  assert.match(mcp.stderr(), /^subset-timer mcp: 0\.1\.1 serving on stdio$/m);
 
   // The daemon and the timer outlive the session.
   assert.ok(pidAlive(pid));
