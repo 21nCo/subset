@@ -296,7 +296,7 @@ export class UsageStore {
     } catch (cause) {
       if (order === this.orderRead) {
         this.stopped = hasStopped(cause) && !!this.snapshot;
-        this.error = this.stopped ? '' : message(cause, 'Status service is unavailable.');
+        this.error = this.stopped ? '' : message(cause, 'Subset Usage doesn’t answer. If it has stopped, start it again.');
       }
     } finally {
       if (this.marksDuringRead === marks) this.marksDuringRead = undefined;

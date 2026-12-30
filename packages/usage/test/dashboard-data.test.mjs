@@ -339,6 +339,15 @@ test('reported zero budgets stay in the limits and keep the reported spend', () 
   }
 });
 
+test('a half used quota that runs out before its reset is among the limits, in the words of the provider page', () => {
+  const at = (used) => change('current', { windows: [{ ...raw('current').windows[0], durationMinutes: 7 * 1440, usedPercent: used,
+    remainingPercent: 100 - used, resetsAt: new Date(now + 5 * 86_400_000).toISOString() }] });
+  const [fast] = m.limits([at(50)]);
+  assert.equal(fast.early, 'Runs out in 2d');
+  assert.equal(fast.early, m.paceOf(fast.account.quota[0], 'left').text);
+  assert.equal(m.limits([at(10)])[0].early, undefined);
+});
+
 test('quota values retain fractional room and use actual thresholds', () => {
   for (const used of [0.4, 84.6, 99.6, 100]) {
     const window = { ...raw('current').windows[0], usedPercent: used, remainingPercent: 100 - used };

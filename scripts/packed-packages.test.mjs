@@ -238,7 +238,7 @@ test('@subset.dev/usage ships its setup and MCP views and starts with every regi
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
   assert.deepEqual(manifest.dependencies, { '@devroll/dev': '0.1.1' });
   // The native part of the key store. The rest of it is inside dist/keychain.mjs.
-  assert.deepEqual(manifest.optionalDependencies, { '@napi-rs/keyring': '2.1.3' });
+  assert.deepEqual(manifest.optionalDependencies, { '@napi-rs/keyring': '2.1.2' });
   assert.ok(existsSync(join(installed, 'dist/keychain.mjs')));
   assert.deepEqual(manifest.peerDependencies ?? {}, {});
   assert.ok(existsSync(join(consumer, 'node_modules/@devroll/dev/package.json')));

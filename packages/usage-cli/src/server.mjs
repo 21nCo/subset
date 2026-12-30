@@ -459,7 +459,7 @@ const publicErrors = new Set([
   needsInstall, notOurs, notItself, ...keyMessages,
   full, busy, collectorOffAfterFailedRemoval, localSignInsOff, 'The account was removed, but its history could not be cleared.',
   'Expected a JSON request.', 'Request is too large.', 'Invalid JSON request.',
-  'The current Codex home is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
+  'Codex on this computer is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
   'Enter an account name of at most 80 characters.', 'Finish or cancel the current sign-in first.',
   'Invalid account ID.', 'Account was not found.', 'Sign-in was not found.', 'No active sign-in was found.',
   'Could not start ChatGPT sign-in.', 'Could not read Codex profiles configuration.',
@@ -598,9 +598,9 @@ if (flag('--help') || flag('-h')) {
     const state = await loginStart.state();
     return { ...state, offer: state.supported && !state.on && !state.reason && !await accounts.loginStartOffered() };
   };
-  /** What Devroll says about its settings, once the name works: 'owner', or 'open' for other programs too. */
-  let settingsAccess;
-  const mayLast = (https) => outlivesProgram({ https, settingsAccess });
+  // Devroll's `settingsAccess` holds only for the moment of its answer, so it is not kept: whatever comes to rely on it
+  // has to ask Devroll again right before. Until then no browser outlives the program.
+  const mayLast = (https) => outlivesProgram({ https });
   /** Lets a browser in: its cookie goes to the browser, and its page key is returned for the page. */
   async function letIn(request, response, https) {
     const name = browserName(request.headers);
@@ -891,9 +891,8 @@ if (flag('--help') || flag('-h')) {
   const stop = new AbortController();
   const named = attachFirstName({ names: plainNames, port, signal: stop.signal, interactive: process.stdout.isTTY === true, load: () => import('@devroll/dev/proxy/attach') });
   const settled = named.then(async (name) => {
-    // Without the https name nothing is known, and nobody who was allowed on it can come in.
-    if (name.url.startsWith('https:')) settingsAccess = name.settingsAccess === 'owner' ? 'owner' : 'open';
-    await browsers.settle(settingsAccess && mayLast(true));
+    // Without the https name nobody who was allowed on it can come in.
+    if (name.url.startsWith('https:')) await browsers.settle(mayLast(true));
   }).catch((error) => logFailure('reading the allowed browsers', error));
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
     if (stop.signal.aborted) process.exit(1);

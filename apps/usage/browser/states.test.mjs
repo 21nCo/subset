@@ -146,3 +146,25 @@ test('omission line is absent for an ordinary response and counts the display ca
     assert.equal(await page.getByText('Account over the display limit').count(), 0);
   });
 });
+
+test('Home and the page of the provider say the same about a half used quota that runs out before its reset', { timeout: 35000 }, async () => {
+  await scenario(browser, { set: 'states' }, async ({ page, server }) => {
+    await page.route('**/api/status*', async (route) => {
+      const response = await route.fetch(); const body = await response.json();
+      const account = body.accounts.find((item) => item.id === 'current');
+      account.windows = [{ ...account.windows[0], durationMinutes: 7 * 1440, usedPercent: 50, remainingPercent: 50,
+        resetsAt: new Date(Date.parse(body.generatedAt ?? account.observedAt) + 5 * 86_400_000).toISOString() }];
+      await route.fulfill({ response, json: { ...body, accounts: [account] } });
+    });
+    await open(page, server);
+    const card = page.locator('section.card', { has: page.getByRole('heading', { name: 'Close to the limit' }) });
+    await card.getByText(/Runs out in \d/).waitFor();
+    assert.equal(await page.getByText('Every budget and quota has room.').count(), 0);
+    const words = (await card.getByText(/Runs out in \d/).first().innerText()).trim();
+    await at(page, 'runs-out', 'Running out');
+    await text(page, words).waitFor();
+    assert.equal(await page.getByText('All have room').count(), 1, 'Only the budgets');
+    await at(page, 'coding/codex-chatgpt', /ChatGPT/);
+    await text(page, new RegExp(words.replace('Runs out', '(Runs o|O)ut'))).waitFor();
+  });
+});

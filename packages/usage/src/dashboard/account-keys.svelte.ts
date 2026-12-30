@@ -61,7 +61,7 @@ export class AccountKeys {
     // Nothing was pasted, so no sentence may speak of a field.
     const kept = account.source.method === 'key';
     const still = kept ? `The key in ${this.words.short} is still in use.` : 'Subset still uses the variable.';
-    if (stop.fail === 'offline') return { ...stop, text: `${name} isn’t answering, so the key couldn’t be checked. ${still}` };
+    if (stop.fail === 'offline') return { ...stop, text: `There was no answer from ${name}, so the key couldn’t be checked. Check your internet connection, wait a minute and try again. ${still}` };
     if (stop.fail === 'other' && !stop.text) return { ...stop, text: `Subset couldn’t check the key. ${still}` };
     if (!aboutKey(stop)) return stop;
     if (kept) return { fail: 'other', text: `${name} doesn’t accept the variable’s key. ${still}` };

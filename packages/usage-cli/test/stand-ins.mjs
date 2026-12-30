@@ -8,7 +8,8 @@ const at = process.env.STAND_IN;
 export async function confirmBrowser({ name, number, signal }) {
   appendFileSync(at + '/asked', JSON.stringify({ name, number }) + '\\n');
   while (!signal.aborted) {
-    if (existsSync(at + '/confirm')) return readFileSync(at + '/confirm', 'utf8');
+    const answer = existsSync(at + '/confirm') ? readFileSync(at + '/confirm', 'utf8') : ''; // Empty while a test still writes it.
+    if (answer) return answer;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   return 'no';

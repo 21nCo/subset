@@ -29,7 +29,7 @@
   /** What the page is about right now: its kind of provider and the chosen filter, in the chosen order. The summary follows it too. */
   const scope = $derived(sorted(representatives(store.visible.filter((account) => byPlace(account) && passes(account))), store.order, store.history, store.now)); const sum = $derived(totals(scope)); const all = $derived(totals(store.visible));
   const grouped = (accounts: Account[]) => accounts.reduce<Group[]>((list, account) => { const at = list.find((item) => item.provider.id === account.provider); if (at) at.accounts.push(account); else list.push({ provider: provider(account.provider), accounts: [account] }); return list; }, []);
-  const few = $derived(compact ? 3 : 5); const next = $derived(eventsFor(scope, 28).filter((event) => event.kind !== 'quota')); const near = $derived(limits(scope, store.percent).filter((row) => row.used >= 70));
+  const few = $derived(compact ? 3 : 5); const next = $derived(eventsFor(scope, 28).filter((event) => event.kind !== 'quota')); const near = $derived(limits(scope, store.percent).filter((row) => row.used >= 70 || row.early));
   const byCategory = $derived(CATEGORIES.map((item) => ({ ...item, groups: groups.filter((entry) => entry.provider.category === item.id), spend: all.categories.find((entry) => entry.id === item.id)!.spend })).filter((item) => item.groups.length)); const kind = $derived(byCategory.find((item) => item.id === place) ?? null);
   const hiddenHere = $derived(store.hiddenOnes.filter((account) => open ? account.provider === open : byPlace(account) && passes(account)));
   const gone = $derived.by(() => {

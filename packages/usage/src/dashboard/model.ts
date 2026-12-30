@@ -265,6 +265,8 @@ export function paceOf(window: Quota, percent: 'used' | 'left'): { text: string;
   if (pace.beforeReset) return { text: `Runs out in ${compactDuration(pace.exhaustsInMs)}`, tone: 'bad' };
   return { text: paceText(pace, percent === 'left' ? 'remaining' : 'used').line };
 }
+/** The words of `paceOf` when a quota runs out before it starts again, so that every page says the same about it. */
+export const runsOut = (window: Quota): string | undefined => { const pace = paceOf(window, 'used'); return pace?.tone === 'bad' ? pace.text : undefined; };
 export const bankedText = (account: Account) => account.banked ? `${account.banked} banked ${account.banked === 1 ? 'reset' : 'resets'}` : '';
 export const endTone = (days: number): Tone => days <= 3 ? 'bad' : days <= 10 ? 'warn' : 'good';
 export const dateIn = (days: number) => new Date(clock.now + days * DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -453,12 +455,12 @@ export function urgency(account: Account, next?: UsageEvent): number {
 }
 
 /** One budget or quota as a share of its limit, for lists that rank both together. */
-export interface Limit { key: string; account: Account; kind: 'cap' | 'quota'; label: string; used: number; /** Percent used or left, as the setting says. */ shown: number; amount: string; of: string; note: string; }
+export interface Limit { key: string; account: Account; kind: 'cap' | 'quota'; label: string; used: number; /** Percent used or left, as the setting says. */ shown: number; amount: string; of: string; note: string; /** It runs out before it starts again, though it can be far from full now. */ early?: string; }
 /** Every budget and quota with a known share, fullest first. A quota's `amount` follows the used or left setting. */
 export function limits(accounts: Account[], percent: 'used' | 'left' = 'used'): Limit[] {
   return accounts.filter((account) => !account.hidden && !account.sameAsId && !outdated(account)).flatMap((account): Limit[] => [
     ...(account.caps ?? []).flatMap((cap): Limit[] => { const used = cap.left !== undefined && cap.left <= 0 ? 100 : share(cap); return used === null ? [] : [{ key: `${account.id}:budget:${cap.id ?? cap.label}`, account, kind: 'cap', label: cap.label, used, shown: shown(used, percent), amount: cap.used === undefined ? capValue(cap, percent) : percent === 'used' ? usd(cap.used) : `${percentText(shown(used, percent))}`, of: cap.limit !== undefined ? percent === 'used' ? `of ${budgetLimit(cap.limit)}` : `left of ${budgetLimit(cap.limit)}` : '', note: capText(cap) }]; }),
-    ...(account.quota ?? []).map((window): Limit => ({ key: `${account.id}:${window.label}`, account, kind: 'quota', label: `${window.label} quota`, used: window.used, shown: shown(window.used, percent), amount: `${percentText(shown(window.used, percent))}`, of: percent, note: window.resetsInH === null ? 'Reset time not reported' : `Resets in ${inTime(window.resetsInH / 24)}` })),
+    ...(account.quota ?? []).map((window): Limit => ({ key: `${account.id}:${window.label}`, account, kind: 'quota', label: `${window.label} quota`, used: window.used, shown: shown(window.used, percent), amount: `${percentText(shown(window.used, percent))}`, of: percent, note: window.resetsInH === null ? 'Reset time not reported' : `Resets in ${inTime(window.resetsInH / 24)}`, early: runsOut(window) })),
   ]).sort((a, b) => b.used - a.used);
 }
 /** Why an account's spend is outside the total, or null when it is counted or the provider has none to give. */

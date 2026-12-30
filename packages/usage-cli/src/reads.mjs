@@ -121,7 +121,7 @@ const unusable = 'The system\'s key store cannot be used here.';
 const lostKey = {
   removed: { code: 'key_removed', message: 'The key was removed. Paste a new one.' },
   gone: { code: 'key_gone', message: 'The key is no longer in the system\'s key store. Paste it again.' },
-  locked: { code: 'key_store_locked', message: 'The system\'s key store is locked. Unlock it and refresh.' },
+  locked: { code: 'key_store_locked', message: 'The system\'s key store is locked, or its window is still waiting for an answer. Answer or close the window, unlock the store and refresh.' },
   refused: { code: 'key_store_refused', message: 'The system\'s key store refused access or could not show its window. Refresh at the computer itself, and allow it when you are asked.' },
   unavailable: { code: 'key_store_unavailable', message: unusable },
   // macOS does not say which of these it was.

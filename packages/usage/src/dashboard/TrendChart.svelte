@@ -90,7 +90,7 @@
     return () => { media.removeEventListener('change', again); forced.removeEventListener('change', again); look.disconnect(); size.disconnect(); chart?.dispose(); chart = undefined; };
   });
   $effect(() => { void theme; void trend; void height; render(); });
-  const marks = $derived(trend.marks.map((mark) => `${mark.text} ${new Date(mark.at).toLocaleString()}`).join('. '));
+  const marks = $derived(trend.marks.map((mark) => `${mark.text || 'Reset'} ${new Date(mark.at).toLocaleString()}`).join('. '));
 </script>
 
 <div bind:this={element} style:height={`${height}px`} role="img" aria-label={`${name} trend, ${trend.kind === 'bars' ? trend.series[0].name + ', ' : ''}${trend.label}. ${trend.text ?? ''} ${marks}`}></div>

@@ -201,7 +201,7 @@ test('a stopped service keeps the last values until a later read works', limit, 
   const store = make(t);
   store.client.status = async () => { throw coded('stopped'); };
   await store.refresh();
-  assert.deepEqual([store.stopped, store.error], [false, 'Status service is unavailable.']);
+  assert.deepEqual([store.stopped, store.error], [false, 'Subset Usage doesn’t answer. If it has stopped, start it again.']);
   store.client.status = async () => snapshot;
   await store.refresh();
   assert.equal(store.error, '');

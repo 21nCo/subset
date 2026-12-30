@@ -28,7 +28,7 @@
 {/if}
 {#if local && store.keys.lockedCount}
   <div class="notice amber" role="alert">
-    <div><strong>{upper(words.store)} is locked</strong><p>{store.keys.lockedCount} {store.keys.lockedCount === 1 ? 'account' : 'accounts'} can’t be read until it is open. Try again, and enter {words.password} when {words.computer} asks for it.</p></div>
+    <div><strong>{upper(words.store)} is locked</strong><p>{store.keys.lockedCount} {store.keys.lockedCount === 1 ? 'account' : 'accounts'} can’t be read until it is open. If a window of {words.computer} is still waiting, answer or close it first. Then try again, and enter {words.password} when it asks.</p></div>
     <span class="act"><Button disabled={store.busy} onclick={() => void store.refresh()}>{store.busy ? 'Trying…' : 'Try again'}</Button></span>
   </div>
 {/if}

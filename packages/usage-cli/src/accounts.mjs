@@ -243,7 +243,7 @@ export function createAccounts({
   async function addCurrent() {
     const profile = { id: 'current', label: '', provider: 'codex-chatgpt', codexHome: currentHome, managed: false };
     const account = await withConsent(requireLocal, () => readCodexProfile(profile, { codexBinary }));
-    if (!['ok', 'partial'].includes(account.state)) throw new Error('The current Codex home is not signed in with a ChatGPT account.');
+    if (!['ok', 'partial'].includes(account.state)) throw new Error('Codex on this computer is not signed in with a ChatGPT account.');
     return mutate(async (existing, keys) => {
       await requireLocal();
       const found = existing.find((item) => item.codexHome === currentHome);

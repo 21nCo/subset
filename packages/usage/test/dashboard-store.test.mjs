@@ -70,7 +70,7 @@ test('overlapping answers, older observations and a failed refresh keep the last
   store.client.status = async () => { throw new Error('untrusted detail'); };
   await store.refresh();
   assert.equal(store.find('router').spend.amount, previous);
-  assert.equal(store.error, 'Status service is unavailable.');
+  assert.equal(store.error, 'Subset Usage doesn’t answer. If it has stopped, start it again.');
   assert.equal(await store.pin('current'), false);
   assert.equal(await store.remove('current'), false);
   assert.equal(await store.useReset('current'), false);
@@ -221,7 +221,7 @@ test('opting out drops old usage even when the status fetch fails', async (t) =>
   assert.equal(store.find('current')?.state, 'no-reading');
   assert.equal(store.accounts.some(({ id }) => id === 'current'), false);
   assert.equal(store.history?.series.current, undefined);
-  assert.equal(store.error, 'Status service is unavailable.');
+  assert.equal(store.error, 'Subset Usage doesn’t answer. If it has stopped, start it again.');
 });
 
 test('local actions use real IDs and retry a lost reset response with the same request ID', async (t) => {

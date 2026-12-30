@@ -12,7 +12,7 @@ export function quotaTrend(account: Account, id: TrendRangeId, percent: 'used' |
   const range = trendRange(id);
   const series = quotasIn(account, group).flatMap((window) => { const { points, observed } = clipSeries(window.past ?? [], end, range.ms); return trendReady(observed) ? [{ name: shortLabel(window), used: points }] : []; }).slice(0, 4);
   if (!series.length) return null;
-  const start = Math.min(...series.map((item) => item.used[0][0])); const marks = [...new Set(series.flatMap((item) => historyResets(item.used)))].sort((a, b) => a - b).map((at) => ({ at, text: 'Reset' }));
+  const start = Math.min(...series.map((item) => item.used[0][0])); const marks = [...new Set(series.flatMap((item) => historyResets(item.used)))].sort((a, b) => a - b).map((at, index, all) => ({ at, text: index === all.length - 1 ? 'Reset' : '' }));
   const lines = series.map(({ name, used }) => {
     const points = used.map(([time, value]): Point => [time, percent === 'used' ? value : Math.round((100 - value) * 100) / 100]);
     // A quota comes back at once. The last reading is held until the first one after it, so missing readings draw no slow climb.

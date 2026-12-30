@@ -168,7 +168,7 @@ const computer = () => ({
 /** Other browsers that were let in before: name, when it was allowed and when it was last used. */
 const otherBrowsers = [['Chrome', Date.UTC(2026, 11, 4, 9), Date.UTC(2026, 11, 18, 11, 40)],
   ['Firefox', Date.UTC(2026, 11, 9, 9), Date.UTC(2026, 11, 15, 9)], ['Chrome', Date.UTC(2026, 10, 21, 9), Date.UTC(2026, 10, 28, 9)]];
-const storeFaults = { locked: ['key_store_locked', 'The key store is locked, so the key is not saved.'],
+const storeFaults = { locked: ['key_store_locked', 'The key store is locked, or its window is still waiting for an answer, so the key is not saved.'],
   denied: ['key_store_refused', 'The key store refused access, so the key is not saved.'] };
 
 /** `signedOff` serves the accounts of the signed-off pictures in place of the ones the checks use. */
@@ -539,7 +539,7 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
     removeBrowsers: () => browsers.remove(browsers.list().map((item) => item.id)),
     /** One account can't be read, because the key store says so. */
     lockKey: (id) => { for (const account of data.status.accounts) if (account.id === id) Object.assign(account, { state: 'unauthorized',
-      errors: [{ code: 'key_store_locked', kind: 'missing_key', message: 'The system\'s key store is locked. Unlock it and refresh.' }] }); },
+      errors: [{ code: 'key_store_locked', kind: 'missing_key', message: 'The system\'s key store is locked, or its window is still waiting for an answer. Answer or close the window, unlock the store and refresh.' }] }); },
     snapshot: () => structuredClone(data), finishLoading: () => loading.resolve(),
     setOffline: (value) => { offline = value; }, setSignIn: (value) => { outcome = value; },
     close: () => new Promise((done, reject) => {

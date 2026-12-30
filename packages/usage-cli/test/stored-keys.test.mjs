@@ -233,7 +233,7 @@ test('a key that could not be deleted is deleted at the next start with another 
 });
 
 test('a locked, refusing or missing store saves nothing and says why', { timeout: 20_000 }, async (t) => {
-  for (const [reason, message] of [['locked', 'The key store is locked, so the key is not saved.'],
+  for (const [reason, message] of [['locked', 'The key store is locked, or its window is still waiting for an answer, so the key is not saved.'],
     ['unavailable', 'This computer has no safe place where Subset can keep a key.']]) {
     const { root, accounts } = await fixture(t, { fail: () => reason });
     assert.deepEqual(await accounts.keyStoreState(), { ok: false, reason });
