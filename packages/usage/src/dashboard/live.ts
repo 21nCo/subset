@@ -27,7 +27,7 @@ function shortWhy(account: UsageAccount, state: AccountState, id: string, missin
   if (state === 'blocked') return STOPPED[id];
   if (state === 'key-refused') return 'make a new key';
   if (state === 'key-missing' && account.errors.some((error) => error.code === 'key_removed')) return 'no key';
-  if (state === 'signed-out') return 'sign in again';
+  if (state === 'signed-out' || state === 'sign-in-refused') return 'sign in again';
   if (state === 'older' && account.state !== 'ok') return account.errors.some((error) => error.kind === 'bad_answer') ? 'answer not readable' : `${provider(id).name} doesn’t answer`;
   if (state === 'waiting' && profile?.collector?.state === 'not-installed') return 'collector not installed';
   if (state !== 'partly') return undefined;
@@ -81,6 +81,8 @@ function lostText(code: string): string {
 }
 /** How the service ends its message about a refused key that this computer keeps. The agent's view has no profile that says so. */
 const REPLACE = 'replace it here.';
+/** And about one in a variable. */
+const RESTART = 'Check the key and restart Subset.';
 /** For an account whose key this computer keeps: a variable or a restart never helps there. */
 function keptText(kind: ErrorKind, service: string, account: UsageAccount, dashboard: boolean): string | undefined {
   const item = provider(service);
@@ -124,6 +126,8 @@ const blocked: Record<string, string> = {
   railway: 'The workspace is over its hard limit.',
 };
 
+/** A tool that says itself that nobody is signed in. */
+const NOBODY_IN = ['amp_signed_out', 'unauthorized'];
 function stateOf(account: UsageAccount, older: boolean, env: boolean): AccountState {
   const kinds = account.errors.flatMap((error) => error.kind ? [error.kind] : []);
   if (account.provider === 'unknown' || kinds.includes('newer_version')) return 'newer';
@@ -132,8 +136,9 @@ function stateOf(account: UsageAccount, older: boolean, env: boolean): AccountSt
   // Without an optional second key the account is still read.
   if (lost && account.state !== 'blocked') return 'partly';
   if (account.state === 'unauthorized') {
-    // A refused sign-in that still shows its last reading says so; without one there is only the sign-in to repair.
-    if (!env && (kinds.includes('missing_key') || (kinds.includes('key_rejected') && !account.observedAt))) return 'signed-out';
+    // An account without a key of its own reads a sign-in, so there is no key to make: the person signs in again.
+    if (!env && (kinds.includes('missing_key') || account.errors.some(({ code }) => NOBODY_IN.includes(code)))) return 'signed-out';
+    if (!env && kinds.includes('key_rejected')) return 'sign-in-refused';
     if (kinds.includes('missing_key')) return 'key-missing';
     if (kinds.includes('key_rejected')) return 'key-refused';
     if (kinds.includes('no_permission')) return 'not-allowed';
@@ -217,14 +222,14 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
   // Refused when its key was to be copied. The last read can still be good for a while, so it counts only until a later one.
   const refusedAt = variables.length ? here.refused.get(account.id) : undefined;
   const uncopied = refusedAt !== undefined && !(account.observedAt && Date.parse(account.observedAt) > refusedAt);
-  const env = variables.length > 0 || kept || profile?.apiKeyConfigured || provider(account.provider).signIn === 'env-key';
+  const env = variables.length > 0 || kept || account.errors.some(({ message }) => message?.endsWith(RESTART)) || profile?.apiKeyConfigured || provider(account.provider).signIn === 'env-key';
   const state = uncopied ? 'key-refused' : stateOf(account, elapsed !== null && elapsed >= Math.max(3_600_000, staleAfterMs), env);
   const newer = state === 'newer';
   const id = newer ? 'unknown' : account.service ?? loginService.get(profile?.login ?? '') ?? account.provider;
   const name = cleanLabel(accountName(account));
   const reasons = [...new Set(account.errors.map((error) => {
     if (Object.hasOwn(KEY_CODES, error.code)) return profile ? lostText(error.code) : error.message;
-    if (!error.kind || state === 'signed-out') return error.message;
+    if (!error.kind || state === 'signed-out' || state === 'sign-in-refused') return error.message;
     return kept && keptText(error.kind, id, account, !!profile) || errorText(error.kind, id, error.message);
   }))];
   if (state === 'blocked' && blocked[id]) reasons.unshift(blocked[id]);

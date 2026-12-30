@@ -22,6 +22,7 @@
   let painted = $state(false);
   $effect(() => { if (!store.first && !store.busy) painted = true; });
   const width = $derived(innerWidth.current ?? 1440); const phone = $derived(!agent && width < 640); const compact = $derived(agent || phone); const rail = $derived(folded ?? width < 1100);
+  /** The open page's name in the menu, for when no account gives it one. */ const pageName = $derived([...TOP, ...FOOT].find((entry) => entry.id === place)?.name ?? 'Home');
   const groups = $derived(groupByProvider(store.visible)); const group = $derived(groups.find((item) => item.provider.id !== 'unknown' && item.provider.id === open) ?? null);
   const category = $derived(CATEGORIES.find((item) => item.id === place));
   const byPlace = (account: Account) => !category || provider(account.provider).category === place; const passes = (account: Account) => !only || (only === 'pinned' ? !!account.pinned : account.provider === only);
@@ -120,8 +121,8 @@
       </header>
       <AllHidden all={gone.all} name={gone.name} count={gone.accounts.length} agent={agent || store.readonly}
         show={() => showAgain(hiddenAccounts)} go={openAccounts} />
-    {:else if !store.managedAccounts.length && !store.leftOut && !store.error}<Empty {store} {agent} />
-    {:else if !store.managedAccounts.length}<header><h1>{agent ? 'Usage' : 'Home'}</h1>{@render fresh()}</header>
+    {:else if !store.managedAccounts.length && !store.leftOut && !store.error}{#if pageName !== 'Home' && !agent}<header><h1>{pageName}</h1></header>{/if}<Empty {store} {agent} {place} />
+    {:else if !store.managedAccounts.length}<header><h1>{agent ? 'Usage' : pageName}</h1>{@render fresh()}</header>
     {:else if group}{@const from = agent ? 'Home' : categoryName(group.provider.category)}{@const go = () => to(agent ? 'home' : group.provider.category)}<header>{@render arrow(from, go)}<Mark id={group.provider.id} size={40} tile /><div><h1>{group.provider.name}{#if check(group)}{@const state = check(group)!}<span class={`pill t-${state.tone}`}>{state.text}</span>{/if}</h1>{#if linkOf(group)}{@const link = linkOf(group)!}<p class="lead"><TextLink href={link.href} icon={ArrowSquareOutIcon} data-ui-tip={link.tip}>{link.text}</TextLink></p>{/if}{@render left(hiddenHere.length)}</div>{@render fresh()}{#if !agent && !store.readonly}<ShownMenu {group} {store} size="md" />{/if}{#if !agent && !store.readonly}<Button icon={PlusIcon} onclick={() => store.add(group.provider.id)}>Add another</Button>{/if}</header>
       <Figures label={`${group.provider.name} at a glance`} items={headlines(group, store.lookOf(group.provider.category).percent)} /><Compare {group} {store} tip={false} />
     {:else if place === 'runs-out'}<header><div><h1>Running out</h1>{@render left(hiddenHere.length)}</div>{@render fresh()}</header><RunningOut {store} />

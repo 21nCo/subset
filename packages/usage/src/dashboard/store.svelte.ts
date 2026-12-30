@@ -333,6 +333,7 @@ export class UsageStore {
     await this.refresh();
     const item = this.find(id);
     if (!this.error && !this.stopped && item?.state === 'signed-out') this.say(`${provider(item.provider).name} is still signed out.`);
+    if (!this.error && !this.stopped && item?.state === 'sign-in-refused') this.say(`${provider(item.provider).name} still refuses this sign-in.`);
   }
 
   private async run(action: () => Promise<void>, fallback: string, onError: (text: string) => void | Promise<void> = (text) => this.say(text, true)) {

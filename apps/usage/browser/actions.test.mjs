@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { at, button, dialog, heading, launchBrowser, open, scenario, sizes } from './browser.mjs';
+import { at, button, dialog, fits, heading, launchBrowser, open, scenario, sizes } from './browser.mjs';
 import { accountButton, banked, detail, remove, rename, settings, setup, startLogin } from './stories.mjs';
 
 let browser;
@@ -128,6 +128,32 @@ test('setup checks a variable and scope before saving, rejects a pasted key, and
     await page.reload();
     await heading(page, /^Vercel AI Gateway/).waitFor();
     await page.getByText('Gateway example', { exact: true }).first().waitFor();
+  });
+});
+
+test('without an account every entry of the menu shows its own page', { timeout: 25000 }, async () => {
+  for (const viewport of sizes) await scenario(browser, { set: 'first-run', viewport }, async ({ page, server }) => {
+    await open(page, server);
+    const go = async (name) => {
+      if (viewport.width <= 390) await button(page, 'Menu').click();
+      await page.getByRole('navigation', { name: 'App' }).getByRole('button', { name, exact: true }).click();
+    };
+    const welcome = heading(page, 'See what’s left everywhere you pay for usage');
+    for (const [name, sentence] of [['Running out', /^Credits, budgets and quotas appear here once you add an account/], ['Spend', /^What each account spent .* appears here once you add one\.$/],
+      ['Accounts', /^Every account you add appears here/]]) {
+      await go(name);
+      await heading(page, name).waitFor();
+      await page.getByText(sentence).waitFor();
+      assert.equal(await welcome.count(), 0, name);
+      assert.equal(await page.locator('main .picks').count(), 0, name);
+      assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1, name);
+      await button(page.locator('main'), 'Add account').click();
+      await heading(page, 'Add an account').waitFor();
+    }
+    await go('Home');
+    await welcome.waitFor();
+    assert.equal(await page.locator('main .picks').getByRole('button').count(), 5);
+    await fits(page, 'the welcome');
   });
 });
 

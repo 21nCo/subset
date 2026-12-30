@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runnerImport } from 'vite';
-import { isUsageStatus } from '../dist/index.js';
+import { isUsageStatus, usageText } from '../dist/index.js';
 import { isUsageHistory } from '../dist/history.js';
 import { isMeasureHistory } from '../dist/measure-history.js';
 import { catalog } from '../dist/providers/catalog.js';
@@ -373,4 +373,38 @@ test('recent order finds the latest increase even when that window is absent fro
     [second.id]: { other: points(now - 3_600_000) },
   } };
   assert.deepEqual(sorted([second, first], 'recent', history, now).map(({ id }) => id), [first.id, second.id]);
+});
+
+test('an account that reads a sign-in says that the sign-in was refused, never that a key is to be made', () => {
+  const tools = Object.values(catalog).filter(({ signIn }) => signIn !== 'env-key');
+  assert.equal(tools.length, 11);
+  const refused = (provider, message, patch = {}) => ({ id: 'one', provider, label: 'Work', source: 'Local sign-in', plan: null, observedAt: null,
+    state: 'unauthorized', windows: [], resetCredits: null, errors: [{ code: 'example_unauthorized', kind: 'key_rejected', message }], ...patch });
+  const values = { observedAt: new Date(now - 7_200_000).toISOString(), windows: raw('current').windows };
+  for (const { id, credentials } of tools) for (const patch of [{}, values]) {
+    const profile = { id: 'one', provider: id, label: 'Work' };
+    for (const given of [profile, undefined]) {
+      const account = liveAccount(refused(id, 'The service rejected this sign-in. Open the tool to sign in again.', patch), undefined, now, undefined, given);
+      assert.deepEqual([account.state, m.STATE[account.state].label, account.why], ['sign-in-refused', 'Sign-in refused', 'sign in again'], id);
+      assert.equal(account.problem, 'The service rejected this sign-in. Open the tool to sign in again.');
+      assert.equal(m.needsKey(account), false);
+      assert.equal(m.outdated(account), true);
+    }
+    const status = { schemaVersion: 1, accounts: [refused(id, 'The service rejected this sign-in.', values)] };
+    assert.match(usageText(status, new Date(now)), /; Sign-in refused/);
+    if (!credentials.length) continue;
+    // The same tool read with a key: its message names the key, also where the page has no profile to look at.
+    const keyed = refused(id, 'The service rejected this key. Check the key and restart Subset.', patch);
+    const variable = credentials[0].suggestedEnv;
+    for (const given of [{ ...profile, credentials: { [credentials[0].slot]: variable } }, undefined]) {
+      const account = liveAccount(keyed, undefined, now, undefined, given);
+      assert.deepEqual([account.state, account.why], ['key-refused', 'make a new key'], id);
+    }
+    assert.match(usageText({ schemaVersion: 1, accounts: [{ ...keyed, ...values }] }, new Date(now)), /; Key refused/);
+  }
+  // Nobody is signed in: that is not a refusal.
+  for (const [provider, code] of [['amp', 'amp_signed_out'], ['codex-chatgpt', 'unauthorized']]) {
+    const account = liveAccount(refused(provider, 'Not signed in.', { errors: [{ code, kind: 'key_rejected', message: 'Not signed in.' }] }), undefined, now);
+    assert.deepEqual([account.state, account.why], ['signed-out', 'sign in again']);
+  }
 });

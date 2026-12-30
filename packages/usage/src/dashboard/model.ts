@@ -8,7 +8,7 @@ export type Category = ProviderInfo['category'];
 export type Measure = 'quota' | 'credit' | 'spend' | 'cap' | 'plan';
 /** `key` is a pasted key that this computer keeps. `env` names a variable. */
 export type Method = 'key' | 'env' | 'signin';
-export type AccountState = 'loading' | 'ok' | 'partly' | 'older' | 'waiting' | 'blocked' | 'key-missing' | 'key-locked' | 'key-unread' | 'key-refused' | 'not-allowed' | 'id-not-found' | 'other-plan' | 'down' | 'newer' | 'signed-out' | 'no-reading';
+export type AccountState = 'loading' | 'ok' | 'partly' | 'older' | 'waiting' | 'blocked' | 'key-missing' | 'key-locked' | 'key-unread' | 'key-refused' | 'sign-in-refused' | 'not-allowed' | 'id-not-found' | 'other-plan' | 'down' | 'newer' | 'signed-out' | 'no-reading';
 export type Gap = MissingReason;
 export type Tone = 'good' | 'warn' | 'bad' | 'muted';
 
@@ -203,7 +203,7 @@ export function gap(account: Account, measure: Measure) {
   return { short, reason: GAP[reason], long };
 }
 export const absent = (account: Account, measure: Measure) => gap(account, measure)?.short ??
-  (['signed-out', 'key-refused', 'down', 'key-missing', 'key-locked', 'key-unread', 'id-not-found'].includes(account.state) ? 'Not read' : 'Not reported');
+  (['signed-out', 'sign-in-refused', 'key-refused', 'down', 'key-missing', 'key-locked', 'key-unread', 'id-not-found'].includes(account.state) ? 'Not read' : 'Not reported');
 export const nextTry = (account: Account, now = clock.now) => account.nextReadAt ? `Next try ${dayStamp(Date.parse(account.nextReadAt), now)}` : '';
 export const nameOf = (account: Account) => account.name || account.who || provider(account.provider).name;
 /** A percentage as the setting shows it: used, or left. */
@@ -253,7 +253,7 @@ export const LINKS: Record<string, { text: string; href: string; tip: string }> 
 /** The two pages the foot of the dashboard links to. */
 export const SITES = { maker: 'https://21n.co', code: 'https://github.com/21nCo/subset' };
 /** Only for the provider's own sign-in: a Claude login kept in another tool may not be the one the browser has. */
-export const linkOf = (group: Group) => group.accounts.some((account) => account.usage.provider === group.provider.id && account.state !== 'signed-out' && !unread(account)) ? LINKS[group.provider.id] : undefined;
+export const linkOf = (group: Group) => group.accounts.some((account) => account.usage.provider === group.provider.id && !['signed-out', 'sign-in-refused'].includes(account.state) && !unread(account)) ? LINKS[group.provider.id] : undefined;
 export const inTime = (days: number) => days < 1 / 24 ? 'under 1h' : days < 1 ? `${Math.round(days * 24)}h` : days < 2 ? `1d ${Math.round((days - 1) * 24)}h` : `${Math.round(days)} days`;
 /** Where a quota ends up if use goes on as it has since the quota started: an estimate, and only once enough of it has passed. */
 export function paceOf(window: Quota, percent: 'used' | 'left'): { text: string; tone?: Tone } | null {
@@ -269,11 +269,11 @@ export const STATE: Record<AccountState, { label: string; tone: Tone }> = {
   loading: { label: 'Reading', tone: 'muted' }, 'no-reading': { label: 'No reading', tone: 'muted' }, ok: { label: 'Up to date', tone: 'good' }, partly: { label: 'Partly read', tone: 'warn' }, older: { label: 'Older values', tone: 'warn' }, waiting: { label: 'Waiting', tone: 'warn' },
   blocked: { label: 'Blocked', tone: 'bad' }, 'key-missing': { label: 'Key missing', tone: 'bad' }, 'key-unread': { label: 'Key not readable', tone: 'warn' },
   'key-locked': { get label() { return `${upper(here.words.short.replace('the ', ''))} locked`; }, tone: 'warn' },'key-refused': { label: 'Key refused', tone: 'bad' }, 'id-not-found': { label: 'ID not found', tone: 'bad' }, 'not-allowed': { label: 'Key not allowed', tone: 'bad' }, 'other-plan': { label: 'Needs another plan', tone: 'muted' },
-  down: { label: 'No answer', tone: 'warn' }, newer: { label: 'Needs a newer Subset', tone: 'warn' }, 'signed-out': { label: 'Signed out', tone: 'bad' },
+  down: { label: 'No answer', tone: 'warn' }, newer: { label: 'Needs a newer Subset', tone: 'warn' }, 'signed-out': { label: 'Signed out', tone: 'bad' }, 'sign-in-refused': { label: 'Sign-in refused', tone: 'bad' },
 };
 /** Nothing to show: no values were ever read, or the page cannot understand them. */
 export const unread = (account: Account) => !account.quota && !account.credits && !account.spend && account.caps === undefined && !account.includes && !account.gaps;
-export const aged = (account: Account) => ['older', 'waiting', 'down', 'signed-out', 'key-refused', 'key-locked', 'key-unread'].includes(account.state) && !unread(account);
+export const aged = (account: Account) => ['older', 'waiting', 'down', 'signed-out', 'sign-in-refused', 'key-refused', 'key-locked', 'key-unread'].includes(account.state) && !unread(account);
 /** Read with a key, kept here or in a variable. */
 export const keyed = (account: Account) => account.source.method === 'key' || !!account.credentials;
 export const sourceText = (account: Account) => !keyed(account) ? account.source.value : account.state === 'key-missing' ? 'No key' : `Key in ${account.source.value}`;
@@ -361,8 +361,8 @@ export const undated = (accounts: Account[]) => accounts.flatMap((account) => {
 /** All of it, for a tooltip: what is wrong, how old the values are, and the next try. */
 export const problemText = (account: Account) => ['ok', 'loading'].includes(account.state) ? '' : [`${STATE[account.state].label}.`, account.problem?.replaceAll('`', ''), aged(account) ? `Values from ${ago(account.readMinAgo)}.` : '', account.nextReadAt ? `${nextTry(account)}.` : ''].filter(Boolean).join(' ');
 /** Values from before a sign-in or key stopped working: shown with their time, never counted as current. */
-export const outdated = (account: Account) => ['signed-out', 'key-refused'].includes(account.state);
-const ORDER: AccountState[] = ['blocked', 'signed-out', 'key-missing', 'key-refused', 'not-allowed', 'id-not-found', 'key-unread', 'key-locked', 'down', 'waiting', 'older', 'partly', 'newer', 'other-plan'];
+export const outdated = (account: Account) => ['signed-out', 'sign-in-refused', 'key-refused'].includes(account.state);
+const ORDER: AccountState[] = ['blocked', 'signed-out', 'sign-in-refused', 'key-missing', 'key-refused', 'not-allowed', 'id-not-found', 'key-unread', 'key-locked', 'down', 'waiting', 'older', 'partly', 'newer', 'other-plan'];
 /** Worst first: stopped, then unreadable, then late, then partial. */
 export const bySeverity = (a: Account, b: Account) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state);
 export const hiddenText = (count: number) => count ? `${count} hidden account${count === 1 ? '' : 's'} not counted` : '';
@@ -396,7 +396,7 @@ export function totals(accounts: Account[]): Totals {
   const unreadSpend = visible.filter((item) => omitted.get(item.id) === 'no_spend' && supports(item, 'spend') && item.gaps?.spend !== 'other_currency').length;
   return { spend: total, leftOut, readers: accounts.length - late.length - leftOut.length,
     left: ['subscription fees', unreadSpend ? `${unreadSpend} ${unreadSpend === 1 ? 'account' : 'accounts'} whose spend wasn’t read` : '',
-      late.length ? `${late.length} ${late.every((item) => item.state === 'key-refused') ? 'whose key was refused' : 'signed out'}` : '',
+      late.length ? `${late.length} ${late.every((item) => item.state === 'key-refused') ? 'whose key was refused' : late.every((item) => item.state === 'sign-in-refused') ? 'whose sign-in was refused' : 'signed out'}` : '',
       other ? `${other} in another currency` : '', count('unknown_period') ? `${count('unknown_period')} without a period` : '',
       count('partOf') ? `${count('partOf')} already included` : '', count('sameAs') ? `${count('sameAs')} connected twice` : ''].filter(Boolean).join(', '),
     categories: CATEGORIES.map((category) => {
@@ -458,7 +458,7 @@ export function limits(accounts: Account[], percent: 'used' | 'left' = 'used'): 
 }
 /** Why an account's spend is outside the total, or null when it is counted or the provider has none to give. */
 export function uncounted(account: Account): string | null {
-  if (outdated(account) && account.spend && !account.sameAsId) return `${usd(account.spend.amount)} from before the ${account.state === 'key-refused' ? 'key stopped working' : 'sign-in ended'}`;
+  if (outdated(account) && account.spend && !account.sameAsId) return `${usd(account.spend.amount)} from before the ${account.state === 'key-refused' ? 'key stopped working' : account.state === 'sign-in-refused' ? 'sign-in was refused' : 'sign-in ended'}`;
   const reason = sumSpend([account.usage]).leftOut[0]?.reason;
   if (!reason || reason === 'hidden') return null;
   if (reason === 'sameAs') return `Same account as ${account.sameAs}, counted there`;
