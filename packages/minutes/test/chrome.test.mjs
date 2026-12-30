@@ -11,11 +11,14 @@ import { isMinutesEvent, parseMeetingLink, runMeetingSession } from '../dist/ind
 const RECORDER = '1000.5-recorder';
 const never = () => new Promise(() => {});
 
-/** A page whose bindings the test calls as the page's own scripts would. No end screen ever shows. */
+/** A page whose bindings the test calls as the page's own scripts would. An end screen shows only after `showEndScreen()`. */
 function fakePage() {
   const bindings = new Map();
   const mainFrame = {};
+  let showEndScreen;
+  const endScreen = new Promise((resolve) => { showEndScreen = () => resolve({}); });
   return {
+    showEndScreen,
     call: (name, ...args) => bindings.get(name)(...args),
     exposeFunction: async (name, fn) => { bindings.set(name, fn); },
     exposeBinding: async (name, fn) => { bindings.set(name, (...args) => fn({ frame: mainFrame }, ...args)); },
@@ -23,13 +26,15 @@ function fakePage() {
     addInitScript: async () => {},
     evaluate: async (expression) => (expression.includes('.start()') ? RECORDER : expression.includes('.stop()')),
     isClosed: () => false,
-    waitForSelector: (_selector, { timeout }) => (timeout ? new Promise((_resolve, reject) => setTimeout(() => reject(new Error('Timeout')), timeout)) : never()),
+    waitForSelector: (_selector, { timeout }) => (timeout
+      ? Promise.race([endScreen, new Promise((_resolve, reject) => { setTimeout(() => reject(new Error('Timeout')), timeout).unref(); })])
+      : endScreen),
     waitForEvent: never,
   };
 }
 
 /** Runs a session; `inMeeting(page)` runs once the bot is in the meeting and has recorded "audio". */
-async function run(t, inMeeting, captureOptions) {
+async function run(t, inMeeting, captureOptions, signal) {
   const root = await mkdtemp(path.join(tmpdir(), 'minutes-chrome-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const page = fakePage();
@@ -42,6 +47,7 @@ async function run(t, inMeeting, captureOptions) {
     driver: { open: async ({ log }) => new ChromeMeetingPage(adapter, page, context, undefined, log, async () => {}, captureOptions) },
     // Long enough for the 5 s a new document has to show an end screen; a session that misses the failure ends as `time_limit`.
     maxDurationMs: 15_000,
+    signal,
     emit: (event) => {
       events.push(event);
       if (event.type !== 'state' || event.state !== 'in_meeting') return;
@@ -87,4 +93,20 @@ test('a full disk ends the session as failed at the first failed write and keeps
   await assertFailedWithPartialFile(outcome, /^The disk is full/);
   assert.equal(writes, 2);
   assert.ok(Date.now() - started < 5_000, 'the session ends at the failed write, not at its time limit');
+});
+
+test('a stop right after a reload, before the page is judged, is a failure and not a success', async (t) => {
+  const stop = new AbortController();
+  const outcome = await run(t, (page) => { page.call('__minutesAudioDocument__', '2000-reloaded'); stop.abort(); }, undefined, stop.signal);
+  await assertFailedWithPartialFile(outcome, /page reloaded after the bot joined/);
+});
+
+test('a meeting whose end screen is a new document ends as a success', async (t) => {
+  const { result } = await run(t, (page) => {
+    page.call('__minutesAudioDocument__', '2000-end-screen');
+    // The new document never recorded, so it answers `idle`.
+    page.evaluate = async () => 'idle';
+    page.showEndScreen();
+  });
+  assert.deepEqual([result.state, result.reason, result.bytes, result.error], ['ended', 'meeting_ended', 5, null]);
 });

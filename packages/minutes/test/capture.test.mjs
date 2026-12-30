@@ -331,3 +331,40 @@ test('after an ambiguous report during the start, a slow page holds neither the 
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(replacedCalls, 1);
 });
+
+test('a stop answered by a document that never recorded fails, even before that document reported', async (t) => {
+  const outputPath = await setup(t);
+  const page = fakePage();
+  const capture = await begunCapture(page, outputPath);
+  page.evaluate = async () => 'idle';
+  await assert.rejects(capture.stop(), (error) => error.code === 'capture_failed' && /reloaded/.test(error.message));
+  assert.equal(await readFile(outputPath, 'utf8'), 'audio');
+});
+
+test('a last write that is still under way at the stop and then fails is not a success', async (t) => {
+  const outputPath = await setup(t);
+  const page = fakePage();
+  const openStream = () => {
+    const stream = new Writable({
+      write: (_chunk, _encoding, done) => setTimeout(() => done(new Error('test-disk-full')), 10),
+      // A file closes before its error is emitted, so `end` reports the error first.
+      destroy: (error, done) => setTimeout(() => done(error), 20),
+    });
+    setImmediate(() => stream.emit('open'));
+    return stream;
+  };
+  const capture = await installAudioCapture(page, outputPath, { openStream });
+  await capture.begin();
+  await page.bindings.get('__minutesAudioTrack__')();
+  await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
+  await assert.rejects(capture.stop(), (error) => error.code === 'capture_failed' && /test-disk-full/.test(error.message));
+});
+
+test('one end screen found is enough while the platform\'s other end screens are still awaited', async (t) => {
+  const { page, capture, failures, documentReports } = await watchedCapture(t);
+  page.waitForSelector = (selector) => (selector === '.ended' ? Promise.resolve({}) : new Promise(() => {}));
+  watchRecorderDocument(page, capture, ['.other', '.ended'], 10);
+  await documentReports('2000-replacement');
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(failures, []);
+});

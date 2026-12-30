@@ -14,7 +14,7 @@ const DOCUMENT_BINDING = '__minutesAudioDocument__';
  *
  * A silent source keeps the timeline continuous. Only the top-level document records, so a page with several frames still produces one WebM stream.
  * `window.__minutesCapture__.stop()` stops the recorder and resolves after the final slice reached Node:
- * true when every slice was delivered, false when one was lost. Each connected remote track is reported to
+ * true when every slice was delivered, false when one was lost, 'idle' when this document never recorded. Each connected remote track is reported to
  * Node, so a recording that only ever held the silent source is detected even if the page has closed.
  */
 export const CAPTURE_INIT_SCRIPT = `
@@ -104,6 +104,7 @@ export const CAPTURE_INIT_SCRIPT = `
   const recorder = new MediaRecorder(destination.stream, mimeType ? { mimeType: mimeType } : {});
   let pending = Promise.resolve();
   let lostSlice = false;
+  let started = false;
   recorder.ondataavailable = function (event) {
     if (!event.data || event.data.size === 0) return;
     const blob = event.data;
@@ -121,6 +122,7 @@ export const CAPTURE_INIT_SCRIPT = `
     // Returns this document's id, so Node knows which document holds the recorder.
     start: function () {
       if (recorder.state === 'inactive') recorder.start(4000);
+      started = true;
       if (ctx.state === 'suspended') ctx.resume().catch(function () {});
       return documentId;
     },
@@ -128,6 +130,8 @@ export const CAPTURE_INIT_SCRIPT = `
     id: function () { return documentId; },
     stop: function () {
       return new Promise(function (resolve) {
+        // A document that never recorded has nothing to confirm; Node must not take it for the recorder's answer.
+        if (!started) { resolve('idle'); return; }
         const done = function () { pending.then(function () { resolve(!lostSlice); }); };
         if (recorder.state === 'inactive') { done(); return; }
         recorder.addEventListener('stop', done, { once: true });
@@ -164,9 +168,13 @@ export interface AudioCapture {
    * Stops recording, waits for the last slice, closes the file, and returns its size in bytes. Throws
    * `capture_failed` (after closing the file) when a write failed, the recording was marked broken, audio
    * slices were not delivered, or no remote audio track ever reached the recorder (the file would hold only silence).
+   * It also throws when another document replaced the recorder's, unless `meetingEnded` says the platform's end
+   * screen was seen: a stop soon after a reload must not pass for a complete recording.
    */
-  stop(): Promise<number>;
+  stop(options?: { meetingEnded?: boolean }): Promise<number>;
 }
+
+const RELOADED_MESSAGE = 'The meeting page reloaded after the bot joined, so the recording stopped there.';
 
 /** How long a document loaded after the join has to show a "meeting ended" screen before it counts as a broken recording. */
 export const END_SCREEN_GRACE_MS = 5_000;
@@ -191,10 +199,11 @@ export function watchRecorderDocument(
     // One new document is enough to judge: the recorder cannot come back.
     unsubscribe();
     void (async () => {
-      const endScreens = endSelectors.map((selector) => page.waitForSelector(selector, { timeout: grace }).then(() => true, () => false));
-      const shown = await Promise.race([Promise.all(endScreens).then((found) => found.some(Boolean)), delay(grace).then(() => false)]);
+      // The first end screen found decides; the others keep waiting until the grace period ends.
+      const endScreen = Promise.any(endSelectors.map((selector) => page.waitForSelector(selector, { timeout: grace })));
+      const shown = await Promise.race([endScreen.then(() => true, () => false), delay(grace).then(() => false)]);
       if (cancelled || shown) return;
-      capture.fail('The meeting page reloaded after the bot joined, so the recording stopped there.');
+      capture.fail(RELOADED_MESSAGE);
     })();
   });
   return () => { cancelled = true; unsubscribe(); };
@@ -336,7 +345,7 @@ export async function installAudioCapture(page: Page, outputPath: string, option
           .then((current) => { if (current !== started) reportOtherDocument(); });
       }
     },
-    stop() {
+    stop({ meetingEnded = false } = {}) {
       stopped ??= (async () => {
         // Nothing to flush when recording never began. Once it began, only the recorder's own confirmation
         // counts: a page that closed took its last, undelivered slice with it.
@@ -346,9 +355,15 @@ export async function installAudioCapture(page: Page, outputPath: string, option
             page.evaluate('window.__minutesCapture__ ? window.__minutesCapture__.stop() : false').catch(() => 'error'),
             new Promise((resolve) => setTimeout(() => resolve('timeout'), 10_000).unref()),
           ]);
-          flushed = result === true;
+          const replaced = otherDocumentSeen || result === 'idle';
+          if (replaced && !meetingEnded) fail(RELOADED_MESSAGE);
+          flushed = result === true || (result === 'idle' && meetingEnded);
         }
-        await new Promise<void>((resolve) => stream.end(() => resolve()));
+        // A last write that fails is reported here before the stream's 'error' event.
+        await new Promise<void>((resolve) => stream.end((error?: Error | null) => {
+          if (error) writeError ??= error;
+          resolve();
+        }));
         if (writeError) throw new MinutesError('capture_failed', writeFailureMessage(writeError));
         if (failure) throw failure;
         if (!flushed || lateSlices > 0) {

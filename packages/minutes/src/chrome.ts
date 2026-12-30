@@ -119,6 +119,7 @@ export function createChromeDriver(options: ChromeDriverOptions = {}): MeetingDr
 export class ChromeMeetingPage implements MeetingPage {
   private capture: AudioCapture | null = null;
   private stopWatching: () => void = () => {};
+  private meetingEnded = false;
 
   constructor(
     private readonly adapter: PlatformAdapter,
@@ -171,13 +172,14 @@ export class ChromeMeetingPage implements MeetingPage {
         });
       }
     }).finally(() => controller.abort());
+    this.meetingEnded = result === 'meeting_ended';
     return result;
   }
 
   async stopCapture(): Promise<number> {
     // Leaving or closing the meeting after the recording stopped is not a broken recording.
     this.stopWatching();
-    return this.capture ? this.capture.stop() : 0;
+    return this.capture ? this.capture.stop({ meetingEnded: this.meetingEnded }) : 0;
   }
 
   async leave(): Promise<void> {
