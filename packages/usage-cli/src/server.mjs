@@ -890,7 +890,7 @@ if (flag('--help') || flag('-h')) {
   await settled;
   // Only the name that this run got, and only now: Devroll asks the dashboard on it before it answers, and any answer,
   // also this server's refusal, tells it that the way works. On Devroll's own port a browser sends the port as well.
-  for (const item of urls) hosts.add(item);
+  for (const item of urls) if (item.startsWith('https:')) hosts.add(item);
   // Over http the name is not shown either: whoever listens on [::1] could answer there with a page of their own.
   if (url.startsWith('https:')) address = url;
   if (!stop.signal.aborted) {

@@ -136,7 +136,7 @@ for (const [kind, { input }] of Object.entries(kinds)) {
 
   test(`${kind}: the old key stays when the new one cannot be saved`, { timeout: 20_000 }, async (t) => {
     let refuse;
-    const { root, accounts, memory, settled, clean } = await fixture(t, { fail: (operation) => refuse?.(operation) });
+    const { root, accounts, memory, open, settled, clean } = await fixture(t, { fail: (operation) => refuse?.(operation) });
     const { id } = await accounts.addProvider(input('test-key-old'));
     for (const reason of ['locked', 'refused', 'failed']) {
       refuse = (operation) => operation === 'set' ? reason : undefined;
@@ -162,7 +162,8 @@ for (const [kind, { input }] of Object.entries(kinds)) {
     await clean();
     await rm(file, { recursive: true });
     await rename(`${file}.kept`, file);
-    await accounts.sweepKeys();
+    // The next start: until then the names of the calls that failed stay listed.
+    await open().sweepKeys();
     assert.deepEqual([...memory.entries.values()], ['test-key-old']);
     await settled();
   });

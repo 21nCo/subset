@@ -201,7 +201,7 @@ test('sign-in waits, resumes across reload, can be cancelled, fails and can succ
     await button(page, 'Cancel').click();
     await page.getByText('Sign-in cancelled.', { exact: true }).waitFor();
     // The notice can lie over the list for its four seconds.
-    await page.getByText('Sign-in cancelled.', { exact: true }).waitFor({ state: 'hidden' });
+    await page.getByText('Sign-in cancelled.', { exact: true }).waitFor({ state: 'hidden', timeout: 7000 });
     await startLogin(page);
     server.setSignIn('failed');
     await message(page, /Sign-in failed/);

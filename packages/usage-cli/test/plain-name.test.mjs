@@ -165,7 +165,7 @@ test('serve lets Devroll ask only when stdout is a terminal', async (t) => {
 
 test('serve prints the address Devroll falls back to with its reason', async (t) => {
   const cases = {
-    declined: (port) => `http://${NAME}:${port}\nPlain names are turned off.`,
+    declined: (port) => `http://127.0.0.1:${port}\nPlain names are turned off.`,
     held: () => `https://${SECOND}\nhttps://${NAME} is held by another program.`,
     'held-old': () => `https://${SECOND}\nhttps://${NAME} is held by another program.`,
     'held-both': (port) => `http://127.0.0.1:${port}\nhttps://${NAME} is held by another program. https://${SECOND} is held by another program.`,
