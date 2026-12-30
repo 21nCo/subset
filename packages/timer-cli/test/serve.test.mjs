@@ -748,14 +748,15 @@ test('a change waiting for the daemon is refused if its browser was removed befo
   t.after(() => host.close());
   const owner = await signIn(host.port, host.openingUrl());
   const guest = await signIn(host.port, host.openingUrl());
+  const { id } = (await send(host.port, { path: '/api/browsers', headers: guest })).json.browsers.find(({ current }) => current);
   const pending = op(host.port, guest, 'start', { timer: { kind: 'stopwatch', name: 'Waiting timer' } });
+  void pending.catch(() => {}); // Closing the host also settles this if an earlier assertion fails.
   await within(starting.promise, 5_000, 'the daemon startup attempt');
   const removed = await send(host.port, {
-    method: 'DELETE', path: '/api/browsers', body: { confirmation: 'others' },
-    headers: { ...owner, origin: host.address, 'content-type': 'application/json' }
+    method: 'DELETE', path: `/api/browsers/${id}`, headers: { ...owner, origin: host.address }
   });
   assert.equal(removed.status, 200);
-  assert.equal(removed.json.removed.length, 1);
+  assert.deepEqual(removed.json.removed, [id]);
 
   const daemon = await startTestDaemon(t, { dataDir });
   const refused = await within(pending, 5_000, 'the queued timer request');
