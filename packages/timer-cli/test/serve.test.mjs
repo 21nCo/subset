@@ -542,6 +542,27 @@ function fakeOpener(t, platform, script) {
   return bin;
 }
 
+test('a delayed opener can still read the private page after serve prints the link', async (t) => {
+  const bin = fakeOpener(t, 'darwin', `/bin/sleep 5.5
+test -f "$1" && : > "\${0%/*}"/page-read
+: > "\${0%/*}"/finished`);
+  const dataDir = tempDataDir(t);
+  const client = createClient({ dataDir, spawn: refuseSpawn });
+  let stdout = '';
+  const result = await runCli(['serve', '--port', String(await freePort())], {
+    client,
+    stdout: (text) => { stdout += text; },
+    untilStopped: async () => {
+      await eventually(() => stdout.includes('Press Ctrl-C'), 10_000);
+      assert.match(stdout, /^Open http:\/\/127\.0\.0\.1:/m);
+      await eventually(() => existsSync(join(bin, 'finished')));
+      assert.ok(existsSync(join(bin, 'page-read')), 'the browser could still read the handoff after the deadline');
+    },
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(!readdirSync(dataDir).some((name) => name.startsWith(PAGE_PREFIX)), 'stopping removes the handoff');
+});
+
 const PRINTED = {
   'macOS with the private page opened': { platform: 'darwin', plain: true },
   'macOS with --no-open': { platform: 'darwin', noOpen: true },

@@ -23,6 +23,7 @@
   import Menu from '@subset.dev/ui/components/Menu.svelte';
   import MenuItem from '@subset.dev/ui/components/MenuItem.svelte';
   import IconButton from '@subset.dev/ui/components/IconButton.svelte';
+  import { confirmMenuAction } from './confirm-menu-action.svelte.js';
   import type { TimerSnapshot } from '../agent.js';
   import {
     cardModel, controlStates, focusDisplaced, focusView, formatRemaining, isArmed, keyControl, primaryControl,
@@ -94,17 +95,19 @@
     if (view?.isConnected && focusDisplaced(origin, document.activeElement, document.body)) view.focus();
   }
 
-  async function act(control: ControlName) {
-    if (busy || table[control] !== 'enabled') return;
+  async function act(control: ControlName): Promise<boolean> {
+    if (busy || table[control] !== 'enabled') return false;
     const origin = view?.contains(document.activeElement) ? document.activeElement : null;
     await oncontrol(control);
     // A control disabled while the host answers, or gone once the timer finishes, would drop focus to the page
     // and with it the view's keys; focus goes back to that control if it is usable again, else to the collapse
     // button. Focus the person moved elsewhere meanwhile stays.
     await tick();
-    if (!view?.isConnected || !focusDisplaced(origin, document.activeElement, document.body)) return;
-    const back = origin instanceof HTMLButtonElement && origin.isConnected && !origin.disabled ? origin : view;
-    back?.focus();
+    if (view?.isConnected && focusDisplaced(origin, document.activeElement, document.body)) {
+      const back = origin instanceof HTMLButtonElement && origin.isConnected && !origin.disabled ? origin : view;
+      back.focus();
+    }
+    return true;
   }
 
   /**
@@ -181,15 +184,16 @@
     {/if}
     {#if table.remove !== 'hidden'}
       <Menu icon={DotsThreeIcon} label="More actions for {definition.name}" placement="above" bind:open={menuOpen}>
-        <!-- Remove needs a second press in the same place, so the shared Menu, which closes on any chosen item, does not see the click. -->
         <MenuItem
           icon={TrashIcon}
           tone="danger"
           disabled={busy}
-          onclick={(event) => {
-            event.stopPropagation();
-            void act('remove');
-          }}
+          onclick={(event) => confirmMenuAction(event, {
+            run: () => act('remove'),
+            isArmed: () => isArmed(armed, definition.id, 'remove', clock),
+            close: () => (menuOpen = false),
+            view
+          })}
         >
           {destructiveLabel('remove')}
         </MenuItem>
@@ -280,7 +284,7 @@
       {#if focus.list.length}{@render stepList('Workout', focus.list)}{:else if model.laps.length}{@render lapList()}{/if}
     </div>
   {:else if timerStyle === 'display'}
-    <div class="display-body">
+    <div class="display-body" class:without-steps={!focus.list.length}>
       <div class="display-readout">
         <!-- The phase above the step's own name, unless the name is just the phase ("Rest"). -->
         {#if model.isStep && model.label.toLowerCase() !== model.phase}<p class="label">{model.phase}</p>{/if}
@@ -312,7 +316,7 @@
           </svg>
           <div class="dial-text">
             <p class="label" class:step={model.isStep}>{model.label}</p>
-            <p class="time" role="timer">{model.time}</p>
+            <p class="time" class:long-time={model.time.length >= 7} style:--time-length={model.time.length} role="timer">{model.time}</p>
             {#if model.detail}<p class="detail">{model.detail}</p>{/if}
           </div>
         </div>
@@ -422,7 +426,7 @@
   /* Ring: a large ring beside the upcoming steps. */
   .ring-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: var(--ui-space-6); align-items: center; }
   .ring-stage { display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-5); }
-  .dial { position: relative; width: min(60vmin, 30rem); aspect-ratio: 1; display: grid; place-items: center; }
+  .dial { position: relative; container-type: inline-size; width: min(60vmin, 30rem); aspect-ratio: 1; display: grid; place-items: center; }
   .dial svg { position: absolute; inset: 0; transform: rotate(-90deg); }
   .dial circle { fill: none; stroke-width: 2.5; }
   .track { stroke: var(--ui-color-surface-sunken); }
@@ -430,8 +434,19 @@
   .dial-text { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-2); text-align: center; max-width: 75%; }
   .style-ring .label { font-size: clamp(1.25rem, 3.5vw, 2.25rem); }
   .style-ring .time { font-size: clamp(3.5rem, 11vmin, 7.5rem); font-weight: var(--ui-font-weight-light); letter-spacing: -0.04em; }
+  .style-ring .long-time { font-size: min(clamp(3.5rem, 11vmin, 7.5rem), calc(120cqi / var(--time-length))); }
   .style-ring .steps { align-self: stretch; padding: var(--ui-space-3); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); max-height: calc(100dvh - 14rem); }
 
+  @media (min-width: 761px) {
+    .meter-body:not(:has(.steps)),
+    .ring-body:not(:has(.steps)) { grid-template-columns: minmax(0, 1fr); }
+    .meter-body:not(:has(.steps)) .readout-panel,
+    .display-body.without-steps .display-readout { text-align: center; }
+    .meter-body:not(:has(.steps)) .bottom { width: min(100%, 44rem); align-self: center; }
+    .display-body.without-steps .display-foot { flex-direction: column; }
+    .display-body.without-steps .grow { flex: none; width: min(100%, 44rem); }
+    .display-body.without-steps .grow:empty { display: none; }
+  }
   @media (max-width: 760px) {
     .focus { padding: var(--ui-space-4); }
     .meter-body,

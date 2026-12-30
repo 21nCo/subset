@@ -14,6 +14,7 @@ const run = (command, args, options = {}) => execFileSync(command, args, {
 
 run(process.execPath, [cli, 'install', '--with-deps', ...engines]);
 run('npm', ['run', 'build:usage']);
+run('npm', ['run', 'build:timer']);
 run(process.execPath, [cli, 'test', '--config=apps/timer/playwright.config.ts', '--workers=2']);
 const files = readdirSync(new URL('../apps/usage/browser/', import.meta.url))
   .filter((name) => name.endsWith('.test.mjs')).map((name) => 'apps/usage/browser/' + name);

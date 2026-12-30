@@ -4,6 +4,8 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import Button from '@subset.dev/ui/components/Button.svelte';
+  import SegmentedControl from '@subset.dev/ui/components/SegmentedControl.svelte';
   import type { Preset } from '../model.js';
   import { BUILT_IN_PRESETS } from '../presets.js';
   import IntervalEditor from './IntervalEditor.svelte';
@@ -28,11 +30,11 @@
   let { density, busy, loadPresets, oncreate, variant = 'inline', oncreated }: Props = $props();
   const uid = $props.id();
 
-  const MODES: { id: CreateMode; label: string }[] = [
-    { id: 'preset', label: 'Preset' },
-    { id: 'countdown', label: 'Duration' },
-    { id: 'stopwatch', label: 'Stopwatch' },
-    { id: 'interval', label: 'Intervals' }
+  const MODES: { value: CreateMode; label: string }[] = [
+    { value: 'preset', label: 'Preset' },
+    { value: 'countdown', label: 'Duration' },
+    { value: 'stopwatch', label: 'Stopwatch' },
+    { value: 'interval', label: 'Intervals' }
   ];
 
   // Compact boards, such as an inline chat card, start with the form closed.
@@ -87,17 +89,21 @@
 <section class="create" class:dialog={variant === 'dialog'} aria-labelledby={variant === 'inline' ? `${uid}-title` : undefined}>
   {#if variant === 'inline'}
     <h3 id="{uid}-title">
-      <button type="button" class="toggle" aria-expanded={open} aria-controls={open ? `${uid}-form` : undefined} onclick={() => (open = !open)}>New timer</button>
+      <Button size="sm" aria-expanded={open} aria-controls={open ? `${uid}-form` : undefined} onclick={() => (open = !open)}>New timer</Button>
     </h3>
   {/if}
   {#if open}
     <form id="{uid}-form" onsubmit={submit} novalidate>
-      <fieldset class="modes">
-        <legend>Create from</legend>
-        {#each MODES as option (option.id)}
-          <label class="mode"><input type="radio" name="{uid}-mode" value={option.id} bind:group={mode} />{option.label}</label>
-        {/each}
-      </fieldset>
+      {#if variant === 'dialog'}
+        <SegmentedControl label="Create from" options={MODES} bind:value={mode} wrap />
+      {:else}
+        <fieldset class="modes">
+          <legend>Create from</legend>
+          {#each MODES as option (option.value)}
+            <label class="mode"><input type="radio" name="{uid}-mode" value={option.value} bind:group={mode} />{option.label}</label>
+          {/each}
+        </fieldset>
+      {/if}
 
       <label class="field">
         Name (optional)
@@ -137,7 +143,7 @@
         <IntervalEditor bind:draft={interval} {errors} />
       {/if}
 
-      <button type="submit" class="submit" disabled={busy}>Add timer</button>
+      <Button type="submit" class="submit" variant="primary" disabled={busy}>Add timer</Button>
     </form>
   {/if}
 </section>
@@ -180,43 +186,6 @@
     align-items: center;
     gap: 4px;
   }
-  .dialog .modes {
-    gap: 4px;
-    padding: 4px;
-    border-radius: 12px;
-    background: var(--ui-color-surface-sunken);
-  }
-  .dialog legend {
-    float: left;
-    width: 100%;
-    margin-bottom: 6px;
-  }
-  .dialog .mode {
-    position: relative;
-    flex: 1;
-    justify-content: center;
-    padding: 6px 10px;
-    border-radius: 9px;
-    cursor: pointer;
-    color: var(--ui-color-text-secondary);
-  }
-  .dialog .mode input {
-    position: absolute;
-    opacity: 0;
-    inset: 0;
-    margin: 0;
-    cursor: pointer;
-  }
-  .dialog .mode:has(input:checked) {
-    background: var(--ui-color-surface-raised);
-    color: var(--ui-color-text-primary);
-    font-weight: 600;
-    box-shadow: var(--ui-shadow-raised);
-  }
-  .dialog .mode:has(input:focus-visible) {
-    outline: 2px solid var(--ui-color-accent-solid);
-    outline-offset: 1px;
-  }
   .field {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -258,8 +227,7 @@
     max-width: 100%;
   }
   input[type='text'],
-  select,
-  button {
+  select {
     font: inherit;
     color: var(--ui-color-text-primary);
     background: var(--ui-color-surface-raised);
@@ -272,39 +240,20 @@
     border-color: var(--ui-color-danger-text);
   }
   input:focus-visible,
-  select:focus-visible,
-  button:focus-visible {
+  select:focus-visible {
     outline: 2px solid var(--ui-color-accent-solid);
     outline-offset: 1px;
-  }
-  .toggle {
-    font-weight: 600;
   }
   .dialog input[type='text'],
   .dialog select {
     padding: 8px 10px;
-    border-radius: var(--ui-radius-control);
   }
   .dialog form {
     gap: 14px;
     margin-top: 0;
   }
-  .dialog .submit {
-    justify-self: end;
-    padding: 8px 18px;
-    border-radius: 999px;
-    color: var(--ui-color-accent-contrast);
-  }
-  .submit {
-    justify-self: start;
-    background: var(--ui-color-accent-solid);
-    border-color: var(--ui-color-accent-solid);
-    color: var(--ui-color-accent-contrast);
-    font-weight: 600;
-  }
-  .submit:disabled {
-    opacity: 0.5;
-  }
+  form :global(.submit) { justify-self: start; }
+  .dialog :global(.submit) { justify-self: end; }
   .error {
     color: var(--ui-color-danger-text);
   }

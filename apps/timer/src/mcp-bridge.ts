@@ -6,6 +6,7 @@
 // `ui/resource-teardown`. Every tool call has a deadline, so a reply the host never sends cannot stall
 // the refresh or leave a control busy. It touches no DOM, so it runs under `node --test` with a fake host.
 // `@modelcontextprotocol/ext-apps` 2.0.3 was evaluated and not used; see the README.
+import { createBridgeState } from '@subset.dev/ui';
 import type { OperationName, TimerBoardResult, TimerError } from '@subset.dev/timer-core';
 import type { TimerActionOutcome, TimerBoardActions } from '@subset.dev/timer-core/view-model';
 
@@ -198,12 +199,8 @@ export function createBridge({
   setTimeout: after = globalThis.setTimeout,
   clearTimeout: cancel = globalThis.clearTimeout as (handle: unknown) => void
 }: BridgeOptions): Bridge {
-  let current: BridgeState = { result: null, toolError: null, refreshError: null, theme: null, displayModes: [], closed: false };
-  const listeners = new Set<(state: BridgeState) => void>();
-  const update = (change: Partial<BridgeState>) => {
-    current = { ...current, ...change };
-    for (const listener of listeners) listener(current);
-  };
+  const bridgeState = createBridgeState<BridgeState>({ result: null, toolError: null, refreshError: null, theme: null, displayModes: [], closed: false });
+  const { update, subscribe } = bridgeState;
 
   let nextId = 0;
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; deadline: unknown }>();
@@ -223,7 +220,7 @@ export function createBridge({
    * message and forgets the request, so a reply that comes later has no effect.
    */
   function request(method: string, params: Record<string, unknown>, timeout?: { ms: number; message: string }): Promise<unknown> {
-    if (current.closed) return Promise.reject(new Error('The host closed the Timer view.'));
+    if (bridgeState.current.closed) return Promise.reject(new Error('The host closed the Timer view.'));
     const id = ++nextId;
     return new Promise((resolve, reject) => {
       const deadline = timeout
@@ -251,10 +248,10 @@ export function createBridge({
    * answers after passing a newer tool result is dropped: that result is the newer board.
    */
   async function refresh() {
-    if (refreshing || current.closed || !ready) return;
+    if (refreshing || bridgeState.current.closed || !ready) return;
     refreshing = true;
     const issued = generation;
-    const stillNewest = () => !current.closed && issued === generation;
+    const stillNewest = () => !bridgeState.current.closed && issued === generation;
     try {
       const result = await callTool({ name: 'timer_list', arguments: {} }, true);
       if (!stillNewest()) return;
@@ -268,7 +265,7 @@ export function createBridge({
   }
 
   function schedule() {
-    const wanted = ready && visible && !current.closed;
+    const wanted = ready && visible && !bridgeState.current.closed;
     if (wanted && refreshHandle === null) refreshHandle = every(() => void refresh(), REFRESH_MS);
     if (!wanted && refreshHandle !== null) {
       stopEvery(refreshHandle);
@@ -312,7 +309,7 @@ export function createBridge({
   function onNotification(method: string, params: unknown) {
     if (method === 'ui/notifications/tool-result') takeToolResult(params);
     else if (method === 'ui/notifications/host-context-changed') readHostContext(params);
-    else if (method === 'ui/notifications/tool-cancelled' && !current.result) update({ toolError: 'The tool call was cancelled.' });
+    else if (method === 'ui/notifications/tool-cancelled' && !bridgeState.current.result) update({ toolError: 'The tool call was cancelled.' });
   }
 
   function onResponse(message: Record<string, unknown>) {
@@ -330,7 +327,7 @@ export function createBridge({
 
   const listener = (event: { source: unknown; data: unknown }) => {
     // Only the host's own messages count; anything else in the page, or not JSON-RPC, is ignored.
-    if (event.source !== host || current.closed) return;
+    if (event.source !== host || bridgeState.current.closed) return;
     const message = event.data;
     if (!isObject(message) || message.jsonrpc !== '2.0') return;
     if (typeof message.method === 'string') {
@@ -343,7 +340,7 @@ export function createBridge({
   view.addEventListener('message', listener);
 
   function sendSize() {
-    if (!ready || !size || current.closed) return;
+    if (!ready || !size || bridgeState.current.closed) return;
     const key = `${size.width}x${size.height}`;
     if (key === sentSize) return;
     sentSize = key;
@@ -351,7 +348,7 @@ export function createBridge({
   }
 
   function close() {
-    if (current.closed) return;
+    if (bridgeState.current.closed) return;
     view.removeEventListener('message', listener);
     update({ closed: true });
     schedule();
@@ -378,14 +375,11 @@ export function createBridge({
 
   return {
     actions,
-    state: () => current,
-    subscribe(next) {
-      listeners.add(next);
-      return () => listeners.delete(next);
-    },
+    state: () => bridgeState.current,
+    subscribe,
     async connect() {
       const result = await request('ui/initialize', { protocolVersion: PROTOCOL_VERSION, appInfo, appCapabilities: {} });
-      if (current.closed) return;
+      if (bridgeState.current.closed) return;
       if (isObject(result)) readHostContext(result.hostContext);
       send({ method: 'ui/notifications/initialized' });
       ready = true;
@@ -404,7 +398,7 @@ export function createBridge({
       sendSize();
     },
     async requestDisplayMode(mode) {
-      if (!ready || current.closed || !current.displayModes.includes(mode)) return false;
+      if (!ready || bridgeState.current.closed || !bridgeState.current.displayModes.includes(mode)) return false;
       try {
         await request('ui/request-display-mode', { mode }, { ms: 5_000, message: 'The host did not answer the display mode request.' });
         return true;

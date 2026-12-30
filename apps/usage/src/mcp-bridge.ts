@@ -7,6 +7,7 @@
 // have a deadline, so a reply the host never sends cannot leave the view loading or Refresh busy, but a
 // reply that comes later is still taken. It
 // touches no DOM beyond the events it is given, so it runs under `node --test` with a fake host.
+import { createBridgeState } from '@subset.dev/ui';
 import { readUsageStatus, type UsageStatus } from '@subset.dev/usage-core';
 import { isUsageHistory, type UsageHistory } from '@subset.dev/usage-core/history';
 import { isMeasureHistory, type MeasureHistory } from '@subset.dev/usage-core/measure-history';
@@ -142,12 +143,8 @@ export function createBridge({
   setTimeout: after = globalThis.setTimeout,
   clearTimeout: cancel = globalThis.clearTimeout as (handle: unknown) => void
 }: BridgeOptions): Bridge {
-  let current: BridgeState = { status: null, leftOut: 0, history: undefined, toolError: null, refreshError: null, connectError: null, busy: false, theme: null, closed: false };
-  const listeners = new Set<(state: BridgeState) => void>();
-  const update = (change: Partial<BridgeState>) => {
-    current = { ...current, ...change };
-    for (const listener of listeners) listener(current);
-  };
+  const bridgeState = createBridgeState<BridgeState>({ status: null, leftOut: 0, history: undefined, toolError: null, refreshError: null, connectError: null, busy: false, theme: null, closed: false });
+  const { update, subscribe } = bridgeState;
 
   let nextId = 0;
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; deadline: unknown }>();
@@ -175,7 +172,7 @@ export function createBridge({
    * runs if no reply came by then, and the request stays open: only its reply or teardown ends it.
    */
   function request(method: string, params: Record<string, unknown>, timeout?: { ms: number; expired(): void }): Promise<unknown> {
-    if (current.closed) return Promise.reject(new Error('The host closed the usage view.'));
+    if (bridgeState.current.closed) return Promise.reject(new Error('The host closed the usage view.'));
     const id = ++nextId;
     return new Promise((resolve, reject) => {
       const entry = { resolve, reject, deadline: null as unknown };
@@ -205,7 +202,7 @@ export function createBridge({
     return new Promise((done) => {
       callTool('usage_history', { hours: HISTORY_HOURS }, { ms: HISTORY_TIMEOUT_MS, expired: done })
         .then((result) => {
-          if (read < historyShown || current.closed || result.isError || !isUsageHistory(result.structuredContent)) return;
+          if (read < historyShown || bridgeState.current.closed || result.isError || !isUsageHistory(result.structuredContent)) return;
           historyShown = read;
           const { schemaVersion, series, localSignInHistoryHidden } = result.structuredContent;
           // Both series maps share the tool result's version.
@@ -228,9 +225,9 @@ export function createBridge({
 
   /** A Refresh's reply: shown unless something newer was; returns whether a status was taken (only then is history read again). */
   function takeRefresh(order: number, result: ReturnType<typeof statusOf>): boolean {
-    if (current.closed) return false;
+    if (bridgeState.current.closed) return false;
     const latest = order === latestRefresh;
-    if (latest && current.busy) update({ busy: false });
+    if (latest && bridgeState.current.busy) update({ busy: false });
     if (order < statusShown) return false;
     if ('status' in result) {
       statusShown = order;
@@ -243,7 +240,7 @@ export function createBridge({
   }
 
   function refresh(): Promise<void> {
-    if (current.busy || current.closed) return Promise.resolve();
+    if (bridgeState.current.busy || bridgeState.current.closed) return Promise.resolve();
     if (!ready) return connect();
     const order = ++statusOrder;
     latestRefresh = order;
@@ -251,7 +248,7 @@ export function createBridge({
     return new Promise((done) => {
       const expired = () => {
         // Refresh works again; the call stays open, and its reply still shows if nothing newer has.
-        if (!current.closed && order === latestRefresh && current.busy) update({ busy: false, ...(order > statusShown ? { refreshError: STATUS_LATE } : {}) });
+        if (!bridgeState.current.closed && order === latestRefresh && bridgeState.current.busy) update({ busy: false, ...(order > statusShown ? { refreshError: STATUS_LATE } : {}) });
         done();
       };
       callTool('usage_status', provider === undefined ? {} : { provider }, { ms: STATUS_TIMEOUT_MS, expired })
@@ -263,7 +260,7 @@ export function createBridge({
 
   /** The host's answer to `ui/initialize`: the first one connects the view; any later one is ignored. */
   function initialized(result: unknown): Promise<void> | undefined {
-    if (ready || current.closed) return undefined;
+    if (ready || bridgeState.current.closed) return undefined;
     ready = true;
     if (isObject(result)) readHostContext(result.hostContext);
     send({ method: 'ui/notifications/initialized' });
@@ -274,13 +271,13 @@ export function createBridge({
   }
 
   function connect(): Promise<void> {
-    if (ready || current.closed || current.busy) return Promise.resolve();
+    if (ready || bridgeState.current.closed || bridgeState.current.busy) return Promise.resolve();
     const order = ++connectOrder;
     // The first `ui/initialize` shows the dashboard's loading state; one Refresh sends again shows it busy.
     if (order > 1) update({ busy: true });
     // A failure shows only for the latest `ui/initialize`, and only while the view is still not connected.
     const failed = (message: string) => {
-      if (ready || current.closed || order !== connectOrder) return;
+      if (ready || bridgeState.current.closed || order !== connectOrder) return;
       update({ connectError: message, busy: false });
     };
     return new Promise((done) => {
@@ -328,7 +325,7 @@ export function createBridge({
     if (method === 'ui/notifications/tool-result') takeToolResult(params);
     else if (method === 'ui/notifications/tool-input') takeToolInput(params);
     else if (method === 'ui/notifications/host-context-changed') readHostContext(params);
-    else if (method === 'ui/notifications/tool-cancelled' && !current.status) update({ toolError: 'The usage_status call was cancelled.' });
+    else if (method === 'ui/notifications/tool-cancelled' && !bridgeState.current.status) update({ toolError: 'The usage_status call was cancelled.' });
   }
 
   function onResponse(message: Record<string, unknown>) {
@@ -346,7 +343,7 @@ export function createBridge({
 
   const listener = (event: MessageEventLike) => {
     // Only the host's own messages count; anything else in the page, or not JSON-RPC, is ignored.
-    if (event.source !== host || current.closed) return;
+    if (event.source !== host || bridgeState.current.closed) return;
     const message = event.data;
     if (!isObject(message) || message.jsonrpc !== '2.0') return;
     if (typeof message.method === 'string') {
@@ -364,14 +361,14 @@ export function createBridge({
     const target = event.target as { closest?: (selectors: string) => unknown } | null;
     if (event.key !== 'r' || event.metaKey || event.ctrlKey || event.altKey) return;
     if (typeof target?.closest === 'function' && target.closest('input, textarea, select, dialog')) return;
-    if (!current.status && !current.toolError && !current.connectError) return;
+    if (!bridgeState.current.status && !bridgeState.current.toolError && !bridgeState.current.connectError) return;
     event.preventDefault();
     void refresh();
   };
   view.addEventListener('keydown', onKey);
 
   function sendSize() {
-    if (!ready || !size || current.closed) return;
+    if (!ready || !size || bridgeState.current.closed) return;
     const key = `${size.width}x${size.height}`;
     if (key === sentSize) return;
     sentSize = key;
@@ -379,7 +376,7 @@ export function createBridge({
   }
 
   function close() {
-    if (current.closed) return;
+    if (bridgeState.current.closed) return;
     view.removeEventListener('message', listener);
     view.removeEventListener('keydown', onKey);
     update({ closed: true, busy: false });
@@ -392,11 +389,8 @@ export function createBridge({
   }
 
   return {
-    state: () => current,
-    subscribe(next) {
-      listeners.add(next);
-      return () => listeners.delete(next);
-    },
+    state: () => bridgeState.current,
+    subscribe,
     connect,
     refresh,
     sizeChanged(width, height) {
