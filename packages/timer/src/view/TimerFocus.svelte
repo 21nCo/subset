@@ -284,7 +284,7 @@
       {#if focus.list.length}{@render stepList('Workout', focus.list)}{:else if model.laps.length}{@render lapList()}{/if}
     </div>
   {:else if timerStyle === 'display'}
-    <div class="display-body">
+    <div class="display-body" class:without-steps={!focus.list.length}>
       <div class="display-readout">
         <!-- The phase above the step's own name, unless the name is just the phase ("Rest"). -->
         {#if model.isStep && model.label.toLowerCase() !== model.phase}<p class="label">{model.phase}</p>{/if}
@@ -437,6 +437,16 @@
   .style-ring .long-time { font-size: min(clamp(3.5rem, 11vmin, 7.5rem), calc(120cqi / var(--time-length))); }
   .style-ring .steps { align-self: stretch; padding: var(--ui-space-3); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); max-height: calc(100dvh - 14rem); }
 
+  @media (min-width: 761px) {
+    .meter-body:not(:has(.steps)),
+    .ring-body:not(:has(.steps)) { grid-template-columns: minmax(0, 1fr); }
+    .meter-body:not(:has(.steps)) .readout-panel,
+    .display-body.without-steps .display-readout { text-align: center; }
+    .meter-body:not(:has(.steps)) .bottom { width: min(100%, 44rem); align-self: center; }
+    .display-body.without-steps .display-foot { flex-direction: column; }
+    .display-body.without-steps .grow { flex: none; width: min(100%, 44rem); }
+    .display-body.without-steps .grow:empty { display: none; }
+  }
   @media (max-width: 760px) {
     .focus { padding: var(--ui-space-4); }
     .meter-body,
