@@ -14,15 +14,16 @@ export async function openBrowser(directory, prefix, link, web, signal) {
       if (match && !pidAlive(Number(match[2]))) removeOpeningPages(directory, match[1]);
     }
     const page = await writeOpeningPage(directory, prefix, link, web);
+    const removePage = () => removeOpeningPages(directory, prefix, link.split('#session=')[1]);
     if (signal.aborted) {
-      removeOpeningPages(directory, prefix, link.split('#session=')[1]);
+      removePage();
       return false;
     }
     return await new Promise((resolve) => {
       const child = spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [page], { stdio: 'ignore', detached: true });
       const done = (opened) => {
         clearTimeout(timeout);
-        if (!opened) removeOpeningPages(directory, prefix, link.split('#session=')[1]);
+        if (!opened) removePage();
         resolve(opened);
       };
       // A browser that is still starting may read the page after we print the fallback link.
@@ -30,6 +31,9 @@ export async function openBrowser(directory, prefix, link, web, signal) {
       child.once('error', () => done(false));
       child.once('exit', (code) => done(code === 0));
       child.unref();
+    }).catch(() => {
+      removePage();
+      return false;
     });
   } catch {
     return false;
