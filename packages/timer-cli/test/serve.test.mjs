@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer as createHttpServer, request } from 'node:http';
 import { createServer, Server } from 'node:net';
 import { basename, join } from 'node:path';
 import test from 'node:test';
@@ -138,6 +138,42 @@ test('the server binds 127.0.0.1, a busy default port moves to the next free one
   assert.ok(host.port > busy, `expected a port after ${busy}, got ${host.port}`);
   assert.equal(BOARD_URL.exec(host.openingUrl())?.[1], String(host.port), 'the URL names the port and carries a token');
   await assert.rejects(startWebServer({ client, webDir: WEB_DIR, port: busy, strictPort: true }), PortInUseError);
+});
+
+test('the first state carries the headers when the daemon accepts the stream before sending a frame', async (t) => {
+  const dataDir = tempDataDir(t);
+  const accepting = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const upstream = createHttpServer(async (incoming, response) => {
+    if (incoming.url !== '/v1/events') {
+      response.writeHead(200).end('{}');
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.flushHeaders();
+    accepting.resolve();
+    await release.promise;
+    response.end('event: state\ndata: {"structuredContent":{"timers":[]}}\n\n');
+  });
+  await new Promise((resolve) => upstream.listen(join(dataDir, 'daemon.sock'), resolve));
+  const client = createClient({ dataDir, spawn: refuseSpawn });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(async () => {
+    release.resolve();
+    await host.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  });
+  const stream = openEvents(host.port, await signIn(host.port, host.openingUrl()));
+  await within(accepting.promise, 5_000, 'the daemon to accept the stream');
+  const beforeState = await Promise.race([
+    stream.connected.then(() => 'headers'),
+    new Promise((resolve) => setTimeout(resolve, 50, 'waiting'))
+  ]);
+  assert.equal(beforeState, 'waiting');
+  release.resolve();
+  await stream.waitFor((events) => events.some(({ event }) => event === 'state'), 'the delayed state');
+  assert.equal((await stream.connected).statusCode, 200);
+  await eventually(() => stream.ended);
 });
 
 test('/api/* needs the page header, its own host and origin even with a session, and sends no CORS headers', async (t) => {

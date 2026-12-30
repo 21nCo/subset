@@ -173,8 +173,8 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
     });
     void upstream.done.then(() => response.end());
     response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', connection: 'keep-alive' });
-    // Send headers with the buffered first frame. WebKit can hold back part of a separate body write.
-    if (!early.length) response.flushHeaders();
+    // The first write sends the headers too, even when the daemon takes time to send the first frame.
+    // WebKit can hold back part of a body written separately from the headers.
     // While the page has not read a frame, only the latest state waits; a heartbeat is dropped.
     let waiting = false;
     let latest = null;
