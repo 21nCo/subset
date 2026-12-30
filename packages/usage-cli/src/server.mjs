@@ -692,6 +692,9 @@ if (flag('--help') || flag('-h')) {
       const browser = path.startsWith('/api/') ? signedIn() : null;
       if (path.startsWith('/api/') && !browser) { json(response, 401, { error: 'The dashboard has no session.', command: commandName }); return; }
       if (browser) onlyWhile.set(response, () => !!signedIn());
+      // A browser can be removed while its request is still arriving or waits for a provider: then nothing is changed any more.
+      const stillIn = () => { if (!signedIn()) throw new Error('The browser was removed.'); };
+      const readBody = async () => { const value = await readJson(request); stillIn(); return value; };
       if (path === '/api/status' && request.method === 'GET') {
         if (!searchParams.has('quiet')) keyStore.forget();
         json(response, 200, await recordedStatus()); return;
@@ -729,42 +732,43 @@ if (flag('--help') || flag('-h')) {
       if (path.startsWith('/api/')) {
         if (request.method !== 'GET' && origin !== ownOrigin) { response.writeHead(403).end(); return; }
         if (path === '/api/profiles' && request.method === 'POST') {
-          const body = await readJson(request);
+          const body = await readBody();
           json(response, 201, await accounts.addProvider(body)); return;
         }
         if (path === '/api/profiles/check' && request.method === 'POST') {
-          json(response, 200, await checkProfile(accounts.candidateFor(await readJson(request)))); return;
+          json(response, 200, await checkProfile(accounts.candidateFor(await readBody()))); return;
         }
-        if (path === '/api/teams' && request.method === 'POST') { json(response, 200, { teams: await teamsOf(await readJson(request)) }); return; }
+        if (path === '/api/teams' && request.method === 'POST') { json(response, 200, { teams: await teamsOf(await readBody()) }); return; }
         const keysMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/keys$/);
         if (keysMatch && request.method === 'PUT') {
-          const { unchecked, ...input } = await readJson(request) ?? {};
+          const { unchecked, ...input } = await readBody() ?? {};
           const candidate = await accounts.keysCandidate(keysMatch[1], input);
           const check = unchecked === true ? null : await checkProfile(candidate);
           // The old key goes on working until the provider took the new one and it is saved.
           const saved = !check || accepted(check);
+          if (saved) stillIn();
           if (saved) try { await accounts.saveKeys(keysMatch[1], candidate); } finally { reader.forget(keysMatch[1]); }
           json(response, 200, { saved, check }); return;
         }
         if (keysMatch && request.method === 'DELETE') {
-          if ((await readJson(request))?.confirmation !== keysMatch[1]) throw new Error('Invalid account ID.');
+          if ((await readBody())?.confirmation !== keysMatch[1]) throw new Error('Invalid account ID.');
           try { await accounts.removeKeys(keysMatch[1]); } finally { reader.forget(keysMatch[1]); }
           json(response, 200, { removed: true }); return;
         }
         const browserMatch = path.match(/^\/api\/browsers(?:\/([\da-f-]{36}))?$/);
         if (browserMatch && request.method === 'DELETE') {
           const [, id] = browserMatch;
-          if (!id && (await readJson(request))?.confirmation !== 'others') throw new Error('Invalid settings.');
+          if (!id && (await readBody())?.confirmation !== 'others') throw new Error('Invalid settings.');
           if (id === browser) throw new Error(notItself);
           json(response, 200, { removed: await browsers.remove(id ? [id] : browsers.list().map((item) => item.id).filter((item) => item !== browser)) }); return;
         }
         if (path === '/api/browsers/restore' && request.method === 'POST') {
-          const ids = (await readJson(request))?.ids;
+          const ids = (await readBody())?.ids;
           if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw new Error('Invalid settings.');
           json(response, 200, { restored: await browsers.restore(ids) }); return;
         }
         if (path === '/api/login-start' && request.method === 'PUT') {
-          const { on, offerAnswered } = await readJson(request) ?? {};
+          const { on, offerAnswered } = await readBody() ?? {};
           if (on !== undefined ? typeof on !== 'boolean' : offerAnswered !== true) throw new Error('Invalid settings.');
           if (on !== undefined) await loginStart[on ? 'enable' : 'disable']();
           await accounts.endLoginStartOffer();
@@ -772,7 +776,7 @@ if (flag('--help') || flag('-h')) {
         }
         if (path === '/api/profiles/current' && request.method === 'POST') { json(response, 201, await accounts.addCurrent()); return; }
         if (path === '/api/profiles/claude-default' && request.method === 'POST') { json(response, 201, await accounts.ensureDefaultClaude({ force: true })); return; }
-        if (path === '/api/preferences' && request.method === 'PUT') { json(response, 200, await accounts.setUsagePreferences(await readJson(request))); return; }
+        if (path === '/api/preferences' && request.method === 'PUT') { json(response, 200, await accounts.setUsagePreferences(await readBody())); return; }
         if (path === '/api/history' && request.method === 'DELETE') {
           recording.clear();
           await Promise.all(histories.map((history) => history.clear()));
@@ -780,7 +784,7 @@ if (flag('--help') || flag('-h')) {
         }
         const resetMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/reset$/);
         if (resetMatch && request.method === 'POST') {
-          const body = await readJson(request);
+          const body = await readBody();
           if (typeof body?.idempotencyKey !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.idempotencyKey)) throw new Error('Invalid reset request.');
           const profile = (await accounts.profiles()).find((item) => item.id === resetMatch[1] && adapterFor(item.provider)?.reset);
           if (!profile) throw new Error('Account was not found.');
@@ -796,10 +800,10 @@ if (flag('--help') || flag('-h')) {
         if (collectorMatch && request.method === 'DELETE') { json(response, 200, await accounts.uninstallCollector(collectorMatch[1])); return; }
         const profileMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})$/);
         if (profileMatch && request.method === 'PATCH') {
-          json(response, 200, await accounts.patchProfile(profileMatch[1], await readJson(request))); return;
+          json(response, 200, await accounts.patchProfile(profileMatch[1], await readBody())); return;
         }
         if (profileMatch && request.method === 'DELETE') {
-          const body = await readJson(request);
+          const body = await readBody();
           if (body?.confirmation !== profileMatch[1]) throw new Error('Invalid account ID.');
           let keyLeft;
           const removed = await accounts.removeProfile(profileMatch[1]).catch((error) => {
@@ -816,7 +820,7 @@ if (flag('--help') || flag('-h')) {
           json(response, 200, removed); return;
         }
         if (path === '/api/connections' && request.method === 'POST') {
-          const body = await readJson(request);
+          const body = await readBody();
           json(response, 201, await accounts.startLogin(body?.label)); return;
         }
         if (path === '/api/connections/active' && request.method === 'GET') { json(response, 200, { connection: accounts.activeConnection() }); return; }
@@ -828,6 +832,7 @@ if (flag('--help') || flag('-h')) {
       }
       if (request.method !== 'GET') { response.writeHead(405).end(); return; }
     } catch (error) {
+      if (onlyWhile.get(response)?.() === false) { json(response, 401); return; }
       const known = publicErrors.has(error?.message);
       // A known message without an underlying error is about the request; anything else failed here.
       const fault = !known || !!error?.cause;

@@ -86,7 +86,7 @@
   const resets = $derived(dialogAccount(store.resetsId));
   const trend = $derived(dialogAccount(store.trendId));
   /** The columns of the cards. They are counted from the window's width without the space around the page, taken as it is in Comfortable, so that the density never changes them. */
-  const wide = $derived((stage || 1280) - (agent ? 0 : 64)); const narrow = $derived(full > 0 && full <= 640); const colsOf = (kind: Category | null, brief: boolean) => narrow && !agent ? 1 : columns(wide, store.lookOf(kind).tileSize, brief);
+  const wide = $derived((stage || 1280) - (agent ? 0 : 64)); const narrow = $derived(full > 0 && full <= 640); const colsOf = (kind: Category | null, brief: boolean) => narrow ? 1 : columns(wide, store.lookOf(kind).tileSize, brief);
   const spanOf = (item: Group, cols: number) => narrow ? 1 : columnsOf(item.accounts.length, cols);
   /** The filtered cards have the size of their kind. Pinned accounts of several kinds share one grid, so they have the size for all kinds. */ const oneKind = $derived(shownKinds.length === 1 ? shownKinds[0].id : null);
 </script>

@@ -134,6 +134,8 @@ test('the tile size is Medium until chosen, for all kinds or for one alone', (t)
     localStorage.setItem('subset.usage.look', JSON.stringify({ tileSize }));
     assert.equal(make().tileSize, 'medium');
   }
+  localStorage.setItem('subset.usage.look', JSON.stringify({ tileSize: 'large', kinds: { coding: { tileSize: 'huge' } } }));
+  assert.deepEqual([make().lookOf('coding').tileSize, make().lookOf('ai').tileSize], ['medium', 'large']);
 });
 
 test('malformed choices and storage denial use defaults and keep the view usable', (t) => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { get } from 'node:http';
+import { get, request as send } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -97,7 +97,7 @@ test('a browser that is removed while its request is answered gets nothing', { t
       return { body: { data: { total_credits: 10, total_usage: 4 } } };
     };` });
   await server.signIn();
-  await json('/api/profiles', 'POST', { provider: 'openrouter', label: 'Work', credentials: { key: 'WORK_OPENROUTER_KEY' } });
+  const { id: account } = (await json('/api/profiles', 'POST', { provider: 'openrouter', label: 'Work', credentials: { key: 'WORK_OPENROUTER_KEY' } })).body;
   const asked = (await json('/api/browser-request', 'POST', {}, server.base, own)).body;
   await writeFile(join(at, 'confirm'), 'yes');
   let given;
@@ -105,12 +105,53 @@ test('a browser that is removed while its request is answered gets nothing', { t
   const session = { ...own, Cookie: cookieOf(given.response), 'X-Subset-Session': given.body.session };
   const reading = json('/api/status', 'GET', undefined, server.base, session);
   while (!await access(join(at, 'reading')).then(() => true, () => false)) await wait(20);
+  // A new key that the provider is still asked about.
+  const saving = json(`/api/profiles/${account}/keys`, 'PUT', { keys: { key } }, server.base, session);
+  await wait(300);
   assert.equal((await json('/api/browsers', 'DELETE', { confirmation: 'others' })).body.removed.length, 1);
   await writeFile(join(at, 'go'), '');
   const answer = await reading;
   assert.equal(answer.status, 401);
   assert.deepEqual(Object.keys(answer.body).sort(), ['command', 'error']);
+  assert.equal((await saving).status, 401);
+  assert.deepEqual((await json('/api/profiles')).body.profiles[0].credentials, { key: 'WORK_OPENROUTER_KEY' });
   assert.equal((await json('/api/status')).body.accounts.length, 1);
+});
+
+test('a browser that is removed while its request still arrives changes nothing and does not come back', { timeout: 30_000 }, async (t) => {
+  const { at, server, json } = await start(t);
+  await server.signIn();
+  const { id: account } = (await json('/api/profiles', 'POST', { provider: 'openrouter', label: 'Work', credentials: { key: 'WORK_OPENROUTER_KEY' } })).body;
+  const asked = (await json('/api/browser-request', 'POST', {}, server.base, own)).body;
+  await writeFile(join(at, 'confirm'), 'yes');
+  let given;
+  do { await wait(20); given = await json(`/api/browser-request/${asked.id}`, 'GET', undefined, server.base, { ...own, 'X-Subset-Browser-Request': asked.secret }); } while (given.body.state === 'waiting');
+  const session = { ...own, Cookie: cookieOf(given.response), 'X-Subset-Session': given.body.session };
+  const { id } = (await json('/api/browsers', 'GET', undefined, server.base, session)).body.browsers.find((item) => item.current);
+  // The headers arrive while the browser is still allowed, the rest only after it was removed.
+  const held = ([method, path, body]) => {
+    const text = JSON.stringify(body);
+    const request = send(server.base + path, { method, headers: { ...session, Origin: server.base, 'Content-Type': 'application/json', 'Content-Length': text.length } });
+    const answer = once(request, 'response').then(([response]) => { response.resume(); return response.statusCode; });
+    request.write(text.slice(0, 1));
+    return { finish: () => request.end(text.slice(1)), answer };
+  };
+  const calls = [
+    ['POST', '/api/browsers/restore', { ids: [id] }],
+    ['DELETE', '/api/browsers', { confirmation: 'others' }],
+    ['PATCH', `/api/profiles/${account}`, { label: 'Changed' }],
+    ['PUT', `/api/profiles/${account}/keys`, { keys: { key }, unchecked: true }],
+    ['DELETE', `/api/profiles/${account}`, { confirmation: account }],
+  ].map(held);
+  await wait(300);
+  assert.deepEqual((await json(`/api/browsers/${id}`, 'DELETE')).body, { removed: [id] });
+  for (const call of calls) call.finish();
+  assert.deepEqual(await Promise.all(calls.map(({ answer }) => answer)), calls.map(() => 401));
+  assert.equal((await json('/api/status', 'GET', undefined, server.base, session)).status, 401);
+  const { body: { browsers } } = await json('/api/browsers');
+  assert.deepEqual(browsers.map((item) => item.current), [true]);
+  const [profile] = (await json('/api/profiles')).body.profiles;
+  assert.deepEqual([profile.id, profile.label, profile.credentials], [account, 'Work', { key: 'WORK_OPENROUTER_KEY' }]);
 });
 
 test('a service worker of an earlier program is cleared, and nothing else is', { timeout: 30_000 }, async (t) => {

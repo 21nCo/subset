@@ -214,6 +214,24 @@ test('two profiles files in one folder never delete the keys of each other', { t
   assert.deepEqual((await json('usage-key-changes-profiles.json')).names, names);
 });
 
+test('a key that could not be deleted is deleted at the next start with another profiles file of the folder', { timeout: 20_000 }, async (t) => {
+  let refuse = false;
+  const { root, memory, accounts, json } = await fixture(t, { fail: (operation) => refuse && operation === 'remove' ? 'locked' : undefined });
+  const { id } = await accounts.addProvider(kinds.openrouter.input('test-key-gone'));
+  await accounts.addProvider(kinds.cursor.input('test-key-kept'));
+  refuse = true;
+  await assert.rejects(accounts.removeProfile(id), { code: 'key_left' });
+  refuse = false;
+  const { names } = await json('usage-key-changes-profiles.json');
+  const second = createAccounts({ profilesFile: join(root, 'work.json'), snapshotRoot: join(root, 'snapshots'), readClaudeAuth: async () => null, keyStore: memory });
+  await second.sweepKeys();
+  assert.deepEqual([...memory.entries.values()], ['test-key-kept']);
+  // The list stays with the program it belongs to, which can still wait for a late key.
+  assert.deepEqual((await json('usage-key-changes-profiles.json')).names, names);
+  await accounts.sweepKeys();
+  assert.deepEqual((await json('usage-key-changes-profiles.json')).names, []);
+});
+
 test('a locked, refusing or missing store saves nothing and says why', { timeout: 20_000 }, async (t) => {
   for (const [reason, message] of [['locked', 'The key store is locked, so the key is not saved.'],
     ['unavailable', 'This computer has no safe place where Subset can keep a key.']]) {

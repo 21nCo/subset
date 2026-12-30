@@ -14,7 +14,7 @@ export function lookOr(value: unknown): Partial<CardLook> {
   if (BAR_STYLES.some((style) => style.id === kept.bars)) out.bars = kept.bars as BarStyle;
   if (kept.percent === 'used' || kept.percent === 'left') out.percent = kept.percent;
   if (typeof kept.trends === 'boolean') out.trends = kept.trends;
-  const size = TILE_SIZES.find(({ value }) => value === kept.tileSize); if (size) out.tileSize = size.value;
+  if (kept.tileSize !== undefined) out.tileSize = TILE_SIZES.find(({ value }) => value === kept.tileSize)?.value ?? 'medium';
   return out;
 }
 interface Bars { readonly style: BarStyle }

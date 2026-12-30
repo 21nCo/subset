@@ -143,8 +143,10 @@ export function createAccounts({
 
   const directory = dirname(profilesFile);
   // One list for each profiles file: a folder can have several, and each knows only its own accounts.
-  const keyChanges = createKeyChanges({ file: join(directory, `usage-key-changes-${basename(profilesFile)}`), keyStore,
-    accountFiles: [[profilesFile, Array.isArray], [accountsFile(directory), validAccounts]] });
+  const listName = 'usage-key-changes-';
+  const changesOf = (name) => createKeyChanges({ file: join(directory, listName + name), keyStore,
+    accountFiles: [...new Set([join(directory, name), profilesFile])].map((file) => [file, Array.isArray]).concat([[accountsFile(directory), validAccounts]]) });
+  const keyChanges = changesOf(basename(profilesFile));
   async function profiles() {
     const present = await presentProfiles();
     for (const profile of present) if (profile.provider === 'codex-chatgpt') {
@@ -544,6 +546,12 @@ export function createAccounts({
   /** Deletes the keys a stopped server left without an account. The store is not loaded when there are none. */
   const sweepKeys = () => enqueue(async () => {
     if (await keyChanges.waiting()) await withAccountLock(directory, () => keyChanges.sweep());
+    // The accounts with keys are shared by all profiles files of the folder, so a key that another one left is deleted too.
+    const others = (await readdir(directory).catch(() => [])).filter((name) => name.startsWith(listName) && name !== listName + basename(profilesFile));
+    for (const name of others) {
+      const changes = changesOf(name.slice(listName.length));
+      if (await changes.waiting()) await withAccountLock(directory, () => changes.sweep({ keepList: true }));
+    }
   });
 
   async function preferences() {

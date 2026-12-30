@@ -95,10 +95,10 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
   }
 
   /**
-   * Deletes the listed keys that no account names. It never throws.
+   * Deletes the listed keys that no account names. It never throws. `keepList` leaves the list to the program it belongs to.
    * @returns {Promise<string[] | null>} the names whose key may still be there, or null when that is not known
    */
-  async function sweep() {
+  async function sweep({ keepList = false } = {}) {
     const names = await listed();
     if (!names?.length) return names;
     const text = await accountsText();
@@ -116,7 +116,7 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
     }
     const keep = names.filter((name) => left.includes(name) || late.has(name));
     // Names that stay by mistake are looked at again next time.
-    if (keep.length !== names.length) await write(keep).catch(() => {});
+    if (!keepList && keep.length !== names.length) await write(keep).catch(() => {});
     return left;
   }
 
