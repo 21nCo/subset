@@ -3,20 +3,20 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { browserName, cookieName, createBrowsers, createRequests, outlivesUsage } from '../src/browsers.mjs';
+import { browserName, cookieName, createBrowsers, createRequests, outlivesProgram } from '../src/browsers.mjs';
 
 const web = { https: false, port: 4174 };
 const named = { https: true, port: 4174 };
-const header = (cookie, where = web) => `other=1; ${cookieName(where.https, where.port)}=${cookie}`;
+const header = (cookie, where = web) => `other=1; ${cookieName('test_page', where.https, where.port)}=${cookie}`;
 const soon = () => new Promise((resolve) => { setImmediate(resolve); });
 const exists = (file) => stat(file).then(() => true, () => false);
 
 async function fixture(t) {
-  const folder = await mkdtemp(join(tmpdir(), 'usage-browsers-'));
+  const folder = await mkdtemp(join(tmpdir(), 'local-access-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const clock = { at: Date.parse('2026-01-01T00:00:00Z') };
-  const file = join(folder, 'usage-browsers.json');
-  return { file, clock, make: () => createBrowsers({ file, now: () => clock.at }) };
+  const file = join(folder, 'browsers.json');
+  return { file, clock, make: () => createBrowsers({ file, cookie: 'test_page', now: () => clock.at }) };
 }
 
 test('a browser needs its own cookie and its own page key together, on the address it was allowed for', async (t) => {
@@ -26,9 +26,9 @@ test('a browser needs its own cookie and its own page key together, on the addre
   const two = await browsers.add({ name: 'Chrome', https: false, lasting: false });
   clock.at += 60_000;
   assert.equal(browsers.accepts(header(one.cookie), one.key, web), one.id);
-  assert.equal(browsers.accepts(`${cookieName(false, 4174)}=old; ${header(one.cookie)}`, one.key, web), one.id);
+  assert.equal(browsers.accepts(`${cookieName('test_page', false, 4174)}=old; ${header(one.cookie)}`, one.key, web), one.id);
   for (const [cookie, key, where] of [[header(one.cookie), two.key, web], [header(two.cookie), one.key, web], [undefined, one.key, web], [header(one.cookie), undefined, web],
-    [`subset_usage_4175=${one.cookie}`, one.key, web], [header(one.key), one.cookie, web], ['', '', web],
+    [`test_page_4175=${one.cookie}`, one.key, web], [header(one.key), one.cookie, web], ['', '', web],
     [header(one.cookie, named), one.key, named], [header(one.cookie), one.key, named]]) assert.equal(browsers.accepts(cookie, key, where), null);
   const list = browsers.list();
   assert.deepEqual(list[0], { id: one.id, name: 'Safari', addedAt: '2026-01-01T00:00:00.000Z', lastUsedAt: '2026-01-01T00:01:00.000Z' });
@@ -36,9 +36,9 @@ test('a browser needs its own cookie and its own page key together, on the addre
   assert.equal(await exists(file), false);
 });
 
-test('only the https name with closed Devroll settings outlives Usage', () => {
-  assert.equal(outlivesUsage({ https: true, settingsAccess: 'owner' }), true);
-  for (const given of [{ https: false, settingsAccess: 'owner' }, { https: true, settingsAccess: 'open' }, { https: true }, { settingsAccess: 'owner' }]) assert.equal(outlivesUsage(given), false);
+test('only the https name with closed Devroll settings outlives the program', () => {
+  assert.equal(outlivesProgram({ https: true, settingsAccess: 'owner' }), true);
+  for (const given of [{ https: false, settingsAccess: 'owner' }, { https: true, settingsAccess: 'open' }, { https: true }, { settingsAccess: 'owner' }]) assert.equal(outlivesProgram(given), false);
 });
 
 test('a lasting browser is there after a restart, and only digests are on disk', async (t) => {

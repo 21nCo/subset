@@ -2,7 +2,7 @@
 // variable that is never set, so an older version reads such an account as "variable not set".
 import { randomBytes } from 'node:crypto';
 import { reasonOf } from './key-store.mjs';
-import { isRecord, readStateFile, valueToReplace, writeStateFile } from './state-files.mjs';
+import { isRecord, readStateFile, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
 
 export const pasteKey = 'Paste the key without spaces or line breaks.';
 export const keyTooLong = 'Windows keeps keys of at most 1,280 characters, and this one is longer. Put it in a variable instead.';

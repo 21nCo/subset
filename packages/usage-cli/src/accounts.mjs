@@ -13,7 +13,7 @@ import { withConsent } from '@subset.dev/usage-core/local-auth';
 import { sanitizeSnapshot, normalizeSnapshot } from '@subset.dev/usage-core/snapshots';
 import { accountsFile, busy, edited, full, keyAccounts, marksOf, maxAccounts, validAccounts, withAccountLock } from './key-accounts.mjs';
 import { createKeyStore, reasonOf } from './key-store.mjs';
-import { valueToReplace, writeStateFile } from './state-files.mjs';
+import { valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
 import { accountKeyLeft, cleanKey, copiedOf, createKeyChanges, credentialsOf, isKey, keyKind, namesIn, oldKeyLeft, oneKeyEach,
   referencesOf, removedName, storedName, storedNamesIn, storedSince } from './stored-keys.mjs';
 

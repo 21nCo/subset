@@ -1,0 +1,16 @@
+{
+  "name": "@subset.dev/local-access",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./browsers": "./src/browsers.mjs",
+    "./confirm": "./src/confirm-dialog.mjs",
+    "./links": "./src/links.mjs",
+    "./plain-name": "./src/plain-name.mjs",
+    "./state-files": "./src/state-files.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

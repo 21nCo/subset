@@ -1,4 +1,5 @@
-// SET-337: `serve` opens on https://subset-usage.localhost through Devroll. A fake @devroll/dev/proxy/attach stands in for
+// SET-337, SET-366: `serve` opens on https://usage.localhost through Devroll, or on https://subset-usage.localhost while
+// another program holds that name. A fake @devroll/dev/proxy/attach stands in for
 // Devroll, so no test starts its proxy, asks for anything or changes this computer.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -12,13 +13,22 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const hostDirectory = fileURLToPath(new URL('..', import.meta.url));
-const NAME = 'subset-usage.localhost';
+const NAME = 'usage.localhost';
+const SECOND = 'subset-usage.localhost';
 
 // The fake answers as FAKE_DEVFN says and appends each call to FAKE_DEVFN_LOG.
 const FAKE = `
 import { appendFileSync } from 'node:fs';
+import { request } from 'node:http';
 const mode = process.env.FAKE_DEVFN;
 const log = (call, options) => appendFileSync(process.env.FAKE_DEVFN_LOG, JSON.stringify({ call, ...options }) + '\\n');
+// As Devroll before it answers: it asks for the page on the bare name through its proxy, and gives up without an answer.
+const probe = (host, port) => new Promise((resolve, reject) => {
+  const asked = request({ host: '127.0.0.1', port, path: '/', headers: { Host: host }, timeout: 3000 }, (response) => { response.resume(); log('probe', { host, status: response.statusCode }); resolve(); });
+  asked.on('timeout', () => asked.destroy(new Error('the page did not answer the health check')));
+  asked.on('error', reject);
+  asked.end();
+});
 export async function ensurePlainNames({ signal, ...options }) {
   log('ensurePlainNames', options);
   if (mode === 'slow-setup') await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -43,14 +53,19 @@ export async function attach({ signal, ...options }) {
     log('cancelled');
     throw new Error('cancelled');
   }
-  const own = 'http://${NAME}:' + options.port;
+  const name = options.name + '.localhost';
+  const own = 'http://' + name + ':' + options.port;
   if (!options.plainNames.ready) return { url: own, urls: [own], fallback: true, reason: options.plainNames.reason, release };
-  if (mode === 'held') return { url: own, urls: [own], fallback: true, reason: '${NAME} is not available: ${NAME} is held by attach process pid 4242.', release };
-  const direct = 'https://${NAME}:8443';
+  const heldNames = { held: ['usage'], 'held-old': ['usage'], 'held-both': ['usage', 'subset-usage'] }[mode] ?? [];
+  // Before Devroll 0.2.0 the answer had no code.
+  const code = mode === 'held-old' ? {} : { code: 'DEVFN_LOCAL_NAME_HELD' };
+  if (heldNames.includes(options.name)) return { url: own, urls: [own], fallback: true, reason: name + ' is not available: ' + name + ' is held by attach process pid 4242.', ...code, release };
+  await probe(name, options.port);
+  const direct = 'https://' + name + ':8443';
   if (mode === 'no-443') return { url: direct, urls: [direct], reason: "Port 443 does not reach Devroll's proxy.", release };
   // A Devroll that says how others reach its settings; the published one says nothing yet.
   const settingsAccess = process.env.FAKE_ACCESS ? { settingsAccess: process.env.FAKE_ACCESS } : {};
-  return { url: 'https://${NAME}', urls: ['https://${NAME}', direct], release, ...settingsAccess };
+  return { url: 'https://' + name, urls: ['https://' + name, direct], release, ...settingsAccess };
 }
 `;
 const hooks = (fake) => `export async function resolve(specifier, context, next) {
@@ -136,7 +151,7 @@ test('serve prints the address without a port, passes Devroll its port and relea
   for (const signal of ['SIGTERM', 'SIGINT']) {
     const run = await serve(t, 'plain');
     assert.equal(run.output.stdout, `Subset usage listening on https://${NAME}\nPress Ctrl-C to stop.\nOpen ${run.link()}\n`);
-    const started = [{ call: 'ensurePlainNames', app: 'subset-usage', interactive: false }, { call: 'attach', name: 'subset-usage', port: run.port, plainNames: { ready: true } }];
+    const started = [{ call: 'ensurePlainNames', app: 'usage', interactive: false }, { call: 'attach', name: 'usage', port: run.port, plainNames: { ready: true } }, { call: 'probe', host: NAME, status: 403 }];
     assert.deepEqual(await run.calls(), started);
     assert.equal(await run.stop(signal), 0);
     assert.deepEqual(await run.calls(), [...started, { call: 'release' }]);
@@ -151,7 +166,9 @@ test('serve lets Devroll ask only when stdout is a terminal', async (t) => {
 test('serve prints the address Devroll falls back to with its reason', async (t) => {
   const cases = {
     declined: (port) => `http://${NAME}:${port}\nPlain names are turned off.`,
-    held: (port) => `http://${NAME}:${port}\n${NAME} is not available: ${NAME} is held by attach process pid 4242.`,
+    held: () => `https://${SECOND}\nhttps://${NAME} is held by another program.`,
+    'held-old': () => `https://${SECOND}\nhttps://${NAME} is held by another program.`,
+    'held-both': (port) => `http://127.0.0.1:${port}\nhttps://${NAME} is held by another program. https://${SECOND} is held by another program.`,
     'no-443': () => `https://${NAME}:8443\nPort 443 does not reach Devroll's proxy.`,
   };
   for (const [mode, expected] of Object.entries(cases)) {
@@ -161,6 +178,8 @@ test('serve prints the address Devroll falls back to with its reason', async (t)
     const { host, origin } = new URL(expected(run.port).split('\n')[0]);
     assert.equal(await run.status('/', { host }), 200);
     assert.equal(await run.status('/api/preferences', { host, origin }), 200);
+    // Only the name that this run got is the dashboard's.
+    for (const other of [NAME, SECOND]) if (other !== new URL(origin).hostname) for (const at of [other, `${other}:8443`, `${other}:${run.port}`]) assert.equal(await run.status('/', { host: at }), 403, `${mode} ${at}`);
     assert.equal(await run.stop(), 0);
   }
 });
@@ -189,7 +208,6 @@ test('each accepted host goes with its own origin, and every other host is refus
     [`localhost:${port}`, `http://localhost:${port}`],
     [NAME, `https://${NAME}`],
     [`${NAME}:8443`, `https://${NAME}:8443`],
-    [`${NAME}:${port}`, `http://${NAME}:${port}`],
   ];
   const rename = (host, origin, headers = secure) => run.status('/api/preferences', { host, origin, headers, method: 'PUT', body: '{"localCredentials":false}' });
   const foreign = ['http://evil.example', `https://evil.localhost`, `http://${NAME}`, `https://${NAME}:${port}`, `http://${NAME}:8443`, `http://${NAME}:${other}`, 'null'];
@@ -205,7 +223,7 @@ test('each accepted host goes with its own origin, and every other host is refus
       assert.equal(await rename(host, origin), 403, `change on ${host} from ${origin}`);
     }
   }
-  for (const host of ['evil.localhost', `evil.localhost:${port}`, 'localhost', '127.0.0.1', `localhost:${other}`, `${NAME}:${other}`, `a.${NAME}`, `${NAME}.evil.example`]) {
+  for (const host of ['evil.localhost', `evil.localhost:${port}`, 'localhost', '127.0.0.1', `localhost:${other}`, `${NAME}:${port}`, `${NAME}:${other}`, SECOND, `${SECOND}:8443`, `a.${NAME}`, `${NAME}.evil.example`]) {
     assert.equal(await run.status('/', { host }), 403, host);
     assert.equal(await run.status('/', { host, origin: `http://${host}` }), 403, host);
     assert.equal(await run.status('/', { host, origin: `https://${host}` }), 403, host);
@@ -248,7 +266,7 @@ test('the limit covers the setup checks of Devroll, but not its question in a te
 test('serve says so and exits with 1 when the name cannot be released', async (t) => {
   const run = await serve(t, 'release-fails');
   assert.equal(await run.stop(), 1);
-  assert.match(run.output.stderr, /^Could not release https:\/\/subset-usage\.localhost;/);
+  assert.match(run.output.stderr, /^Could not release the name of the dashboard;/);
 });
 
 test('status and collect attach no name', async (t) => {
@@ -270,7 +288,7 @@ test('the published Devroll package asks nothing and changes nothing without a t
 });
 
 test('the opening link has the https name, and 127.0.0.1 instead of the name over http', async (t) => {
-  for (const [mode, base] of [['plain', () => `https://${NAME}`], ['no-443', () => `https://${NAME}:8443`], ['held', (port) => `http://127.0.0.1:${port}`], ['throws', (port) => `http://127.0.0.1:${port}`]]) {
+  for (const [mode, base] of [['plain', () => `https://${NAME}`], ['no-443', () => `https://${NAME}:8443`], ['held', () => `https://${SECOND}`], ['held-both', (port) => `http://127.0.0.1:${port}`], ['throws', (port) => `http://127.0.0.1:${port}`]]) {
     const run = await serve(t, mode);
     assert.match(run.link(), /\/#session=[\w-]{43}$/);
     assert.equal(run.link().split('/#')[0], base(run.port));
@@ -367,7 +385,7 @@ test('an allowed browser stays signed in after a new start only on the https nam
   for (const secret of [headers.Cookie.split('=')[1], headers['X-Subset-Session']]) assert.ok(!kept.includes(secret));
   assert.equal(await again({ FAKE_ACCESS: 'owner' }), 200);
   // Without the https name the list is kept but not used.
-  assert.equal(await again({ FAKE_DEVFN: 'held' }), 401);
+  assert.equal(await again({ FAKE_DEVFN: 'held-both' }), 403);
   assert.equal(await again({ FAKE_ACCESS: 'owner' }), 200);
   assert.equal(await again({ FAKE_ACCESS: 'open' }), 401);
   assert.ok(!(await readdir(run.env.SUBSET_USAGE_DATA_DIR)).includes(file));

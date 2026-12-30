@@ -1,4 +1,4 @@
-// Bundles the CLI with the private @subset.dev/usage-core package inlined, copies the built
+// Bundles the CLI with the private packages @subset.dev/usage-core and @subset.dev/local-access inlined, copies the built
 // dashboard from apps/usage/dist into web/, and the single-file MCP App view (SET-105) from
 // apps/usage/dist/mcp-app/dashboard.html into mcp-app/. The MCP server and @mcpfn/core, which only `subset-usage mcp`
 // loads, go to dist/mcp-server.mjs, and code both use to dist/common.mjs. @secfn/keychain, loaded for the first pasted

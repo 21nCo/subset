@@ -6,7 +6,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
-import { isRecord } from './state-files.mjs';
+import { isRecord } from '@subset.dev/local-access/state-files';
 
 export const LOCK_NAME = 'usage-serve.lock';
 // The system limit on a socket path is 104 bytes on macOS and 108 on Linux.

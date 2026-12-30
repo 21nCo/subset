@@ -7,8 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { credentialEnvAllowed } from '@subset.dev/usage-core';
 import { cleanLabel, measuresOf } from '@subset.dev/usage-core/measures';
 import { catalog } from '@subset.dev/usage-core/providers/catalog';
-import { cookieName, createBrowsers, createRequests } from '../../../packages/usage-cli/src/browsers.mjs';
-import { createLinks } from '../../../packages/usage-cli/src/session.mjs';
+import { cookieName, createBrowsers, createRequests } from '@subset.dev/local-access/browsers';
+import { createLinks } from '@subset.dev/local-access/links';
 import { dashboardAccounts } from '../../../packages/usage/test/fixtures/dashboard-accounts.mjs';
 import { signedOffAccounts } from '../../../packages/usage/test/fixtures/signed-off-accounts.mjs';
 
@@ -158,14 +158,14 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
   const links = createLinks();
   const here = computer();
   // None of these lasts, so no file is ever written.
-  const browsers = createBrowsers({ file: '', now: () => now });
+  const browsers = createBrowsers({ file: '', cookie: 'subset_usage', now: () => now });
   let others = [], removedOthers = [];
   let answerWindow = null, windows = 0;
   const asking = createRequests({ now: () => now, confirm: () => new Promise((done) => { windows++; answerWindow = done; }) });
   const signedIn = (request) => browsers.accepts(request.headers.cookie, request.headers['x-subset-session'], { https: false, port: server.address().port });
   async function letIn(response) {
     const { cookie, key } = await browsers.add({ name: here.browser, https: false, lasting: false });
-    response.setHeader('Set-Cookie', `${cookieName(false, server.address().port)}=${cookie}; HttpOnly; SameSite=Strict; Path=/`);
+    response.setHeader('Set-Cookie', `${cookieName('subset_usage', false, server.address().port)}=${cookie}; HttpOnly; SameSite=Strict; Path=/`);
     return key;
   }
   const pastedKeys = new WeakMap();

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { cleanLabel } from '@subset.dev/usage-core/measures';
 import { adapterFor } from '@subset.dev/usage-core/providers/registry';
-import { isRecord, readStateFile, valueToReplace, writeStateFile } from './state-files.mjs';
+import { isRecord, readStateFile, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
 import { copiedOf, storedNamesIn } from './stored-keys.mjs';
 
 export const maxAccounts = 50;

@@ -17,15 +17,16 @@ import { emptyMeasureHistory, isMeasureHistory, recordMeasureHistory, removeMeas
 import { measuresOf } from '@subset.dev/usage-core/measures';
 import { busy, full, marksOf, maxAccounts } from './key-accounts.mjs';
 import { collectorOffAfterFailedRemoval, createAccounts, independentUsage, localSignInsOff } from './accounts.mjs';
-import { browserName, cookieName, createBrowsers, createRequests, outlivesUsage } from './browsers.mjs';
-import { confirmBrowser } from './confirm-dialog.mjs';
+import { browserName, cookieName, createBrowsers, createRequests, outlivesProgram } from '@subset.dev/local-access/browsers';
+import { confirmBrowser } from '@subset.dev/local-access/confirm';
 import { claimServe } from './instance.mjs';
 import { createLoginStart, needsInstall, notOurs } from './login-start.mjs';
 import { createReader, publicAccounts, withFallback } from './reads.mjs';
 import { removeOpeningPages, writeOpeningPage } from './opening-page.mjs';
 import { ownFolder, ownSignIns, removeForeignCollectors, safeAbove } from './own-folder.mjs';
-import { createLinks } from './session.mjs';
-import { readStateFile, setAsidePrefix, valueToReplace, writeStateFile } from './state-files.mjs';
+import { createLinks } from '@subset.dev/local-access/links';
+import { attachFirstName, createHosts, isOwnLink } from '@subset.dev/local-access/plain-name';
+import { readStateFile, setAsidePrefix, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
 import { accountKeyLeft, credentialsOf, keyMessages, referencesOf } from './stored-keys.mjs';
 import { vercelTeams } from './vercel-teams.mjs';
 
@@ -444,31 +445,10 @@ function json(response, code, value) {
   response.writeHead(code).end(JSON.stringify(value));
 }
 
-/**
- * Asks Devroll (formerly DevFn) for https://subset-usage.localhost in front of the dashboard's port. Devroll returns the address to use and,
- * when it has a port, why. Without Devroll (this file copied out of its package) or when it fails, the address is the
- * dashboard's own. Devroll asks its one-time setup question only in a terminal, and that answer may take its time;
- * everything else may not, because Devroll waits minutes for a lock another of its commands holds.
- */
-async function attachPlainName(port, signal) {
-  const own = (reason) => ({ url: `http://127.0.0.1:${port}`, reason: `https://subset-usage.localhost is not available: ${reason}` });
-  try {
-    // Browsers leave port 80 out of Host, so the name with it would look like the name without a port.
-    if (port === 80) throw new Error('it cannot be used together with port 80');
-    const { attach, ensurePlainNames } = await import('@devroll/dev/proxy/attach');
-    const interactive = process.stdout.isTTY === true;
-    const setup = ensurePlainNames({ app: 'subset-usage', interactive, signal });
-    if (interactive) await setup;
-    const limit = AbortSignal.timeout(20_000);
-    const attaching = setup.then((plainNames) => attach({ name: 'subset-usage', port, plainNames, signal: AbortSignal.any([signal, limit]) }));
-    const late = new Promise((resolveLate) => limit.addEventListener('abort', () => resolveLate({
-      ...own('Devroll did not answer within 20 seconds'), release: () => attaching.then((name) => name.release(), () => {}),
-    })));
-    return await Promise.race([attaching, late]);
-  } catch (error) {
-    return own(String(error?.message ?? error).split('\n')[0]);
-  }
-}
+// The dashboard's names without a port, the best first; the next one is used only while another program holds those before.
+const plainNames = ['usage', 'subset-usage'];
+/** What the way into the dashboard says and calls itself. */
+const access = { product: 'Subset Usage', cookie: 'subset_usage', sentence: 'It can then see your accounts and change them.' };
 
 const notItself = 'This browser cannot remove itself.';
 const publicErrors = new Set([
@@ -601,8 +581,8 @@ if (flag('--help') || flag('-h')) {
     }
   };
   const links = createLinks();
-  const browsers = createBrowsers({ file: resolve(dataRoot, 'usage-browsers.json') });
-  const requests = createRequests({ confirm: confirmBrowser });
+  const browsers = createBrowsers({ file: resolve(dataRoot, 'usage-browsers.json'), cookie: access.cookie });
+  const requests = createRequests({ confirm: (asked) => confirmBrowser({ ...access, ...asked }) });
   const systems = { darwin: 'mac', win32: 'windows' };
   const system = systems[process.platform] ?? 'linux';
   const loginStart = createLoginStart({ programs: dirname(collectorShim), script: fileURLToPath(import.meta.url), settings: {
@@ -615,14 +595,13 @@ if (flag('--help') || flag('-h')) {
   };
   /** What Devroll says about its settings, once the name works: 'owner', or 'open' for other programs too. */
   let settingsAccess;
-  let settled;
-  const mayLast = (https) => outlivesUsage({ https, settingsAccess });
+  const mayLast = (https) => outlivesProgram({ https, settingsAccess });
   /** Lets a browser in: its cookie goes to the browser, and its page key is returned for the page. */
   async function letIn(request, response, https) {
     const name = browserName(request.headers['user-agent']);
     const { cookie, key, lasting } = await browsers.add({ name, https, lasting: mayLast(https) });
     // 400 days is the longest that browsers keep a cookie.
-    response.setHeader('Set-Cookie', `${cookieName(https, port)}=${cookie}; HttpOnly; ${https ? 'Secure; ' : ''}SameSite=Strict; Path=/${lasting ? '; Max-Age=34560000' : ''}`);
+    response.setHeader('Set-Cookie', `${cookieName(access.cookie, https, port)}=${cookie}; HttpOnly; ${https ? 'Secure; ' : ''}SameSite=Strict; Path=/${lasting ? '; Max-Age=34560000' : ''}`);
     return key;
   }
   // The link never has the plain name over http: browsers may look for a `.localhost` name on [::1] first, where
@@ -642,7 +621,7 @@ if (flag('--help') || flag('-h')) {
   if (claim.running) {
     const { running } = claim;
     // Only a dashboard's own link is ever opened, whatever answered on the socket.
-    const same = /^(?:http:\/\/127\.0\.0\.1:\d{1,5}|https:\/\/subset-usage\.localhost(?::\d{1,5})?)\/#session=[\w-]+$/.test(running.openUrl ?? '') && Object.keys(details).every((key) => running.details?.[key] === details[key]) && (requested === undefined || running.port === port);
+    const same = isOwnLink(running.openUrl, plainNames) && Object.keys(details).every((key) => running.details?.[key] === details[key]) && (requested === undefined || running.port === port);
     const name = `Subset usage is already running${running.url ? ` at ${running.url}` : ''}${running.pid ? ` (PID ${running.pid})` : ''}`;
     if (same) {
       process.stdout.write(`${name}.\n`);
@@ -662,11 +641,11 @@ if (flag('--help') || flag('-h')) {
   await loginStart.repair().catch((error) => logFailure('updating the start at login', error));
   await writeCollectorShim().catch(() => process.stderr.write('Could not write the collector shim; installed status lines may not collect.\n'));
   const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
-  // Every accepted Host with the one Origin that belongs to it; filled once the port is known.
-  const origins = new Map();
+  // Which hosts are the dashboard's; there from the moment that the port is known.
+  let hosts;
   const server = createServer(async (request, response) => {
     const host = request.headers.host;
-    const ownOrigin = origins.get(host);
+    const ownOrigin = hosts?.originOf(host);
     if (!ownOrigin) { response.writeHead(403).end(); return; }
     const origin = request.headers.origin;
     if (origin && origin !== ownOrigin) { response.writeHead(403).end(); return; }
@@ -676,9 +655,7 @@ if (flag('--help') || flag('-h')) {
     if (path.startsWith('/api/') && (request.headers['x-subset-request'] !== '1' || ['cross-site', 'same-site'].includes(request.headers['sec-fetch-site']))) {
       response.writeHead(403).end(); return;
     }
-    // The https name works a moment before Devroll's answer about it is here.
     const https = ownOrigin.startsWith('https:');
-    if (https) await settled;
     const signedIn = () => browsers.accepts(request.headers.cookie, request.headers['x-subset-session'], { https, port });
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -884,16 +861,12 @@ if (flag('--help') || flag('-h')) {
     }
     port++;
   }
-  for (const name of ['127.0.0.1', 'localhost', 'subset-usage.localhost']) {
-    const { host, origin } = new URL(`http://${name}:${port}`);
-    origins.set(host, origin);
-  }
-  origins.set('subset-usage.localhost', 'https://subset-usage.localhost');
+  hosts = createHosts(port);
   address = `http://127.0.0.1:${port}`;
   // Devroll may ask its one-time question or wait for its proxy, so stopping has to work from here on.
   const stop = new AbortController();
-  const named = attachPlainName(port, stop.signal);
-  settled = named.then(async (name) => {
+  const named = attachFirstName({ names: plainNames, port, signal: stop.signal, interactive: process.stdout.isTTY === true, load: () => import('@devroll/dev/proxy/attach') });
+  const settled = named.then(async (name) => {
     // Without the https name nothing is known, and nobody who was allowed on it can come in.
     if (name.url.startsWith('https:')) settingsAccess = name.settingsAccess === 'owner' ? 'owner' : 'open';
     await browsers.settle(settingsAccess && mayLast(true));
@@ -907,17 +880,18 @@ if (flag('--help') || flag('-h')) {
     server.closeAllConnections();
     // Devroll may first have to finish starting its proxy (10 s) before it can release the name.
     setTimeout(() => process.exit(1), 20_000).unref();
-    void Promise.allSettled([accounts.close(), named.then((name) => name.release?.()), browsers.close()]).then(([, released]) => {
-      if (released.status === 'rejected') process.stderr.write('Could not release https://subset-usage.localhost; Devroll frees it when it is next used.\n');
+    void Promise.allSettled([accounts.close(), named.then((name) => name.release()), browsers.close()]).then(([, released]) => {
+      if (released.status === 'rejected') process.stderr.write('Could not release the name of the dashboard; Devroll frees it when it is next used.\n');
       process.exit(released.status === 'rejected' ? 1 : 0);
     });
   });
   // A second `serve` gets an answer already while Devroll is asked.
   await claim.ready(address, port).catch((error) => logFailure('recording the dashboard address', error));
-  const { url, urls = [], reason } = await named;
+  const { url, urls, reason } = await named;
   await settled;
-  // The name on Devroll's own port, which a browser sends as part of Host and Origin.
-  for (const { host, origin } of urls.map((item) => new URL(item))) origins.set(host, origin);
+  // Only the name that this run got, and only now: Devroll asks the dashboard on it before it answers, and any answer,
+  // also this server's refusal, tells it that the way works. On Devroll's own port a browser sends the port as well.
+  for (const item of urls) hosts.add(item);
   if (url.startsWith('https:')) address = url;
   if (!stop.signal.aborted) {
     await claim.ready(url, port).catch((error) => logFailure('recording the dashboard address', error));

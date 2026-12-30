@@ -204,26 +204,27 @@ While the dashboard is open, it records quota percentages in `usage-history.json
 
 ## Address
 
-`subset usage serve` uses Devroll for `https://subset-usage.localhost`. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
+`subset usage serve` uses Devroll for `https://usage.localhost`. Up to version 0.4 the address was `https://subset-usage.localhost`; change a bookmark on it. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
 
 Use the address the dashboard prints.
 
 | Address | When |
 | --- | --- |
-| `https://subset-usage.localhost` | Devroll is set up. |
-| `https://subset-usage.localhost:8443` | Devroll uses its own port because port 443 does not reach its proxy. |
-| `http://subset-usage.localhost:4174` | The plain name is unavailable and Devroll reports the dashboard's port. |
+| `https://usage.localhost` | Devroll is set up. |
+| `https://subset-usage.localhost` | Another program holds `usage.localhost`. The start says so. |
+| `https://usage.localhost:8443` | Devroll uses its own port because port 443 does not reach its proxy. |
+| `http://usage.localhost:4174` | The plain name is unavailable and Devroll reports the dashboard's port. |
 | `http://127.0.0.1:4174` | The dashboard uses its loopback address when Devroll cannot supply a name. |
 
 The one-time link that opens the dashboard shows the `https` address when there is one, and otherwise `http://127.0.0.1` with the dashboard's port.
 
-The server accepts only these hosts, each with its own origin. Browsers keep the view settings (such as appearance and sorting) per address, so they start from their defaults at a new one. `status`, `mcp` and `collect` do not use Devroll.
+The server accepts only the name that this start got, `127.0.0.1` and `localhost`, each with its own origin. Browsers keep the view settings (such as appearance and sorting) per address, so they start from their defaults at a new one. `status`, `mcp` and `collect` do not use Devroll.
 
 ## Browsers
 
 The browser that Usage opens itself is signed in. Any other browser that opens the address shows **Use this browser**. Your computer then asks once in a window of its own, with the same four-digit code as the page. **Settings, Browsers** lists the allowed browsers and removes them; a removed one is out at once.
 
-An allowed browser has to ask again after Usage stops. On `https://subset-usage.localhost` it stays allowed when the installed Devroll supports it; Settings says which of the two you have. Only digests are kept, in `usage-browsers.json` in the data folder.
+An allowed browser has to ask again after Usage stops. On the `https` address it stays allowed when the installed Devroll supports it; Settings says which of the two you have. Only digests are kept, in `usage-browsers.json` in the data folder.
 
 Where no window can be shown, such as on Windows, over SSH or on Linux without `zenity` or `kdialog`, use the link that the command prints.
 

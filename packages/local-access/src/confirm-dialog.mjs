@@ -3,9 +3,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
-const TITLE = 'Subset Usage';
-const question = (name) => `Allow ${name} to open Subset Usage?`;
-const text = (name, number) => `${name === 'A browser' ? 'It' : name} shows the code ${number}. Allow it only if you asked for this and see the same code there. It can then see your accounts and change them.`;
+const question = (name, product) => `Allow ${name} to open ${product}?`;
+const text = (name, number, sentence) => `${name === 'A browser' ? 'It' : name} shows the code ${number}. Allow it only if you asked for this and see the same code there. ${sentence}`;
 // Return and Escape both mean no. `activate` brings the window to the front; without it, it can open behind the browser.
 const SCRIPT = `on run argv
   try
@@ -37,15 +36,16 @@ const clean = (name) => String(name).replace(/[\p{C}\p{Z}]+/gu, ' ').replace(/[<
 /**
  * Asks the person at this computer. Everything but a clear "Allow" is 'no', or 'late' after two minutes;
  * 'unavailable' means that no window can be shown here.
+ * `product` is the program's name, and `sentence` says what the browser can do then.
  * @returns {Promise<'yes' | 'no' | 'late' | 'unavailable'>}
  */
-export async function confirmBrowser({ name, number, signal, run = runProgram, platform = process.platform, env = process.env, exists = existsSync }) {
+export async function confirmBrowser({ product, sentence, name, number, signal, run = runProgram, platform = process.platform, env = process.env, exists = existsSync }) {
   if (signal?.aborted || !/^\d{4}$/.test(number)) return 'no';
   const shown = clean(name);
-  const message = text(shown, number);
+  const message = text(shown, number, sentence);
   const allowed = (result) => !signal?.aborted && result.code === 0;
   if (platform === 'darwin') {
-    const result = await run('/usr/bin/osascript', ['-e', SCRIPT, question(shown), message], { signal });
+    const result = await run('/usr/bin/osascript', ['-e', SCRIPT, question(shown, product), message], { signal });
     if (result.missing || (result.code && NO_DESKTOP.test(result.stderr))) return 'unavailable';
     const said = allowed(result) ? result.stdout.trim() : '';
     return said === 'allow' ? 'yes' : said === 'late' ? 'late' : 'no';
@@ -53,10 +53,10 @@ export async function confirmBrowser({ name, number, signal, run = runProgram, p
   if (platform !== 'linux' || !(env.DISPLAY || env.WAYLAND_DISPLAY)) return 'unavailable';
   let result;
   if (exists('/usr/bin/zenity')) {
-    result = await run('/usr/bin/zenity', ['--question', '--no-markup', '--default-cancel', '--timeout=120', `--title=${TITLE}`, `--text=${question(shown)}\n\n${message}`, '--ok-label=Allow', '--cancel-label=Don’t Allow'], { signal });
+    result = await run('/usr/bin/zenity', ['--question', '--no-markup', '--default-cancel', '--timeout=120', `--title=${product}`, `--text=${question(shown, product)}\n\n${message}`, '--ok-label=Allow', '--cancel-label=Don’t Allow'], { signal });
     if (result.code === 5) return 'late';
   } else if (exists('/usr/bin/kdialog')) {
-    result = await run('/usr/bin/kdialog', ['--title', TITLE, '--yes-label', 'Allow', '--no-label', 'Don’t Allow', '--warningyesno', `${question(shown)}\n\n${message}`], { signal });
+    result = await run('/usr/bin/kdialog', ['--title', product, '--yes-label', 'Allow', '--no-label', 'Don’t Allow', '--warningyesno', `${question(shown, product)}\n\n${message}`], { signal });
   } else return 'unavailable';
   if (result.missing) return 'unavailable';
   return allowed(result) ? 'yes' : 'no';

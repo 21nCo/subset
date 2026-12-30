@@ -1,6 +1,6 @@
 // "Use this browser": a page that was opened by its plain address asks to be let in, the person allows it once in a
 // window of the system, and that browser has a cookie and a page key of its own. The link that the program itself opens
-// (session.mjs) lets a browser in without the question.
+// (links.mjs) lets a browser in without the question.
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { isRecord, readStateFile, writeStateFile } from './state-files.mjs';
@@ -13,13 +13,13 @@ const digest = (value) => createHash('sha256').update(value).digest();
 const matches = (value, expected) => typeof value === 'string' && timingSafeEqual(digest(value), expected);
 
 /**
- * Whether a browser stays allowed after Usage stops, and so may be written to disk. This is the only place that says so.
+ * Whether a browser stays allowed after the program stops, and so may be written to disk. This is the only place that says so.
  * Only on the https name, and only when Devroll says that its settings go through a socket file (`settingsAccess: 'owner'`).
  */
-export const outlivesUsage = ({ https, settingsAccess }) => https === true && settingsAccess === 'owner';
+export const outlivesProgram = ({ https, settingsAccess }) => https === true && settingsAccess === 'owner';
 
 // Browsers share cookies between the ports of 127.0.0.1, so that name carries the port. The https name has one owner.
-export const cookieName = (https, port) => (https ? '__Host-subset_usage' : `subset_usage_${port}`);
+export const cookieName = (cookie, https, port) => (https ? `__Host-${cookie}` : `${cookie}_${port}`);
 
 // Edge, Opera and Firefox on phones and Chrome all name Safari or Chrome too, so the order counts.
 const NAMES = [[/\bEdg(?:e|A|iOS)?\//, 'Edge'], [/\bOPR\//, 'Opera'], [/\b(?:Firefox|FxiOS)\//, 'Firefox'],
@@ -34,10 +34,10 @@ const validRow = (row) => isRecord(row) && typeof row.id === 'string' && /^[\da-
 const validFile = (value) => isRecord(value) && value.schemaVersion === 1 && Array.isArray(value.browsers) && value.browsers.length <= MAX_BROWSERS && value.browsers.every(validRow);
 
 /**
- * The browsers that are let in. Digests only are kept, and only those of lasting ones are written to `file`.
+ * The browsers that are let in; `cookie` is the program's cookie name. Digests only are kept, and only those of lasting ones are written to `file`.
  * Only one server uses a data folder at a time, so what is in memory is right.
  */
-export function createBrowsers({ file, now = Date.now, restoreMs = 15_000 }) {
+export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs = 15_000 }) {
   const records = new Map();
   const removed = new Map();
   let writing = Promise.resolve();
@@ -77,14 +77,14 @@ export function createBrowsers({ file, now = Date.now, restoreMs = 15_000 }) {
       const key = secret();
       const record = { id, name, https, lasting, addedAt: now(), lastUsedAt: now(), cookieDigest: digest(cookie), keyDigest: digest(key) };
       records.set(id, record);
-      // One that cannot be written is let in all the same, until Usage stops.
+      // One that cannot be written is let in all the same, until the program stops.
       if (lasting) await save().catch(() => { record.lasting = false; });
       return { id, cookie, key, lasting: record.lasting };
     },
     /** The id of the browser whose cookie AND page key a request carries, or null. */
     accepts(header, sentKey, { https, port }) {
       if (typeof header !== 'string' || typeof sentKey !== 'string') return null;
-      const prefix = `${cookieName(https, port)}=`;
+      const prefix = `${cookieName(base, https, port)}=`;
       const cookies = header.split(';').map((part) => part.trim()).filter((part) => part.startsWith(prefix)).map((part) => part.slice(prefix.length));
       for (const record of records.values()) {
         if (record.https !== https || !matches(sentKey, record.keyDigest) || !cookies.some((cookie) => matches(cookie, record.cookieDigest))) continue;
@@ -218,7 +218,7 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
       return { state: request.state };
     },
     cancel(id, sent) { const request = find(id, sent); if (request) forget(request); return !!request; },
-    /** Usage stops: every window goes away and nothing is let in any more. */
+    /** The program stops: every window goes away and nothing is let in any more. */
     close() { closed = true; line = []; for (const request of [...requests.values()]) forget(request); },
   };
 }

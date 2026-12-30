@@ -29,7 +29,7 @@ export async function openKeyStore() {
   };
 }`;
 const source = (code) => `data:text/javascript,${encodeURIComponent(code)}`;
-register(source(`const replaced = { './confirm-dialog.mjs': ${JSON.stringify(source(confirm))}, '@secfn/keychain': ${JSON.stringify(source(keychain))} };
+register(source(`const replaced = { '@subset.dev/local-access/confirm': ${JSON.stringify(source(confirm))}, '@secfn/keychain': ${JSON.stringify(source(keychain))} };
 export async function resolve(specifier, context, next) {
   return Object.hasOwn(replaced, specifier) ? { url: replaced[specifier], shortCircuit: true } : next(specifier, context);
 }`));

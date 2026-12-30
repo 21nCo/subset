@@ -33,7 +33,7 @@ export async function valueToReplace(file, isValid) {
   if (read.state === 'unreadable') {
     const aside = `${setAsidePrefix(file)}${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
     await rename(file, aside);
-    process.stderr.write(`subset-usage: ${file} could not be read and was kept as ${aside}\n`);
+    process.stderr.write(`${file} could not be read and was kept as ${aside}\n`);
   }
   return undefined;
 }
