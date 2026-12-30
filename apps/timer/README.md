@@ -7,3 +7,7 @@ A second entry, `mcp-app.html` with `src/mcp-app.ts`, is the MCP App view (SET-8
 `npm run check` runs `svelte-check` with warnings as errors. Nothing here is checked in a real browser yet (SET-85).
 
 The page ends with the footer the Usage dashboard has: Built at 21n.co, timer.subset.dev (plain text until that site is deployed, `TIMER_SITE_LIVE` in `src/App.svelte`) and Star on GitHub. The MCP App view has no footer.
+
+## Browser tests
+
+`test/browser` runs the board in a real browser against `subset timer serve` from the built CLI, each test with its own daemon, port and made-up data folder: Back and B in the full page, Reset and Remove asking for a second press, expanding and collapsing, and the page without a session. Run `npm run build:timer`, then `npm exec --workspace apps/timer -- playwright test --project chromium` (or `firefox`, `webkit`; install them once with `npx playwright install`). It uses `@playwright/test` 1.59.1, a development dependency only.

@@ -1,0 +1,81 @@
+import type { Locator } from '@playwright/test';
+import { expect, test } from './served.js';
+
+const WORKOUT = ['start', 'interval', '--work', '10m', '--rest', '5m', '--rounds', '4', '--name', 'Rowing'];
+
+/** Presses a menu item that asks twice, and checks that the menu stays open for the second press. */
+async function pressTwice(scope: Locator, control: 'Reset' | 'Remove') {
+  await scope.getByRole('button', { name: 'More actions for Rowing' }).click();
+  const menu = scope.getByRole('group', { name: 'More actions for Rowing' });
+  await menu.getByRole('button', { name: control, exact: true }).click();
+  const second = menu.getByRole('button', { name: `Press again to ${control.toLowerCase()}` });
+  await expect(second).toBeVisible();
+  await second.click();
+}
+
+test('the board shows its timers, and a card starts, pauses and expands', async ({ page, board }) => {
+  board.run('start', '25m', '--name', 'Tea');
+  board.run(...WORKOUT);
+  await page.goto(board.url);
+  await expect(page.getByRole('article')).toHaveCount(2);
+  const card = page.getByRole('article', { name: 'Tea' });
+  await card.getByRole('button', { name: 'Pause' }).click();
+  await expect(card.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await page.getByRole('article', { name: 'Rowing' }).focus();
+  await page.keyboard.press('f');
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('article', { name: 'Rowing' })).toBeFocused();
+});
+
+for (const control of ['Reset', 'Remove'] as const) {
+  test(`${control} in a card's menu stays open for its second press`, async ({ page, board }) => {
+    board.run(...WORKOUT);
+    await page.goto(board.url);
+    const card = page.getByRole('article', { name: 'Rowing' });
+    await pressTwice(card, control);
+    if (control === 'Remove') await expect(card).toHaveCount(0);
+    else await expect(card.getByRole('button', { name: 'Start' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'More actions for Rowing' })).toBeHidden();
+  });
+}
+
+test('in the full page, Remove in the menu and the Reset button stay for their second press', async ({ page, board }) => {
+  board.run(...WORKOUT);
+  await page.goto(board.url);
+  const card = page.getByRole('article', { name: 'Rowing' });
+  await card.getByRole('button', { name: 'More actions for Rowing' }).click();
+  await card.getByRole('button', { name: 'Expand' }).click();
+  const controls = page.getByRole('group', { name: 'Rowing controls' }).filter({ visible: true });
+  await controls.getByRole('button', { name: 'Reset', exact: true }).click();
+  await controls.getByRole('button', { name: 'Press again to reset' }).click();
+  await expect(controls.getByRole('button', { name: 'Start' })).toBeVisible();
+  await pressTwice(controls, 'Remove');
+  await expect(page.getByText('No timers yet.')).toBeVisible();
+});
+
+test('the Back button and B in the full page return to the start of the step, then to the step before', async ({ page, board }) => {
+  const { id } = board.run(...WORKOUT).timer.definition;
+  board.run('skip', id);
+  board.run('pause', id);
+  await page.goto(board.url);
+  await page.getByRole('article', { name: 'Rowing' }).focus();
+  await page.keyboard.press('Enter');
+  const step = () => board.run('status', id).timer.projection;
+  expect(step().step.phase).toBe('rest');
+  // The step began at most 2 seconds of timer time ago, so Back goes to the step before it, and stays paused.
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect.poll(() => step().step.phase).toBe('work');
+  expect(step().status).toBe('paused');
+  board.run('skip', id);
+  await expect.poll(() => step().step.phase).toBe('rest');
+  await page.keyboard.press('b');
+  await expect.poll(() => step().step.phase).toBe('work');
+});
+
+test('a page opened without its link says how to open the board', async ({ page, board }) => {
+  board.run(...WORKOUT);
+  await page.goto(board.url.split('#')[0]);
+  await expect(page.getByRole('status')).toContainText('subset timer serve');
+  await expect(page.getByRole('article')).toHaveCount(0);
+});
