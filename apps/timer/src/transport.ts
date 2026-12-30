@@ -94,27 +94,29 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
     let staleHandle: ReturnType<typeof setTimeout> | undefined;
     let firstStateHandle: ReturnType<typeof setTimeout> | undefined;
     let waitingForState = false;
-    const firstStateDeadline = () => setTimeout(() => current.abort(), FIRST_STATE_MS);
     const touch = () => {
       clearTimeout(staleHandle);
       staleHandle = setTimeout(() => current.abort(), STALE_MS);
     };
     try {
-      touch();
-      if (retriedStart) firstStateHandle = firstStateDeadline();
       await browser.startSession();
       if (stopped) return;
-      if (current.signal.aborted) throw current.signal.reason;
+      firstStateHandle = setTimeout(() => {
+        waitingForState = true;
+        current.abort();
+      }, FIRST_STATE_MS);
       const response = await fetch('/api/events', { headers: apiHeaders(), cache: 'no-store', signal: current.signal });
       if (response.status === 401) failure = 'no-session';
-      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok || !response.body) {
+        waitingForState = false;
+        throw new Error(`HTTP ${response.status}`);
+      }
       waitingForState = true;
-      firstStateHandle ??= firstStateDeadline();
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = '';
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done || current.signal.aborted) break;
         touch();
         buffer += value;
         let end;
@@ -137,16 +139,16 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
       clearTimeout(firstStateHandle);
     }
     if (stopped) return;
-    if (failure === 'no-session') retriedStart = false;
-    if (retriedStart) {
-      onConnection('stalled');
-      return;
-    }
     if (waitingForState) {
+      if (retriedStart) {
+        onConnection('stalled');
+        return;
+      }
       retriedStart = true;
       retryHandle = setTimeout(open, RETRY_MIN_MS);
       return;
     }
+    retriedStart = false;
     onConnection(failure);
     retryHandle = setTimeout(open, delay);
     delay = Math.min(delay * 2, RETRY_MAX_MS);

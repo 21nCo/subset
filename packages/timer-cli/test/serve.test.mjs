@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer as createHttpServer, request } from 'node:http';
 import { createServer, Server, Socket } from 'node:net';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { build } from 'rolldown';
+import { freePort } from '../../../scripts/fixtures/serve-on-free-port.mjs';
 import { createClient } from '../src/daemon/index.mjs';
 import { removeOpeningPages, writeOpeningPage } from '@subset.dev/local-access/opening-page';
 import { startWebServer, PAGE_PREFIX, PortInUseError } from '../src/serve.mjs';
@@ -26,14 +27,6 @@ async function busyPort(t) {
   await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => blocker.close(resolve)));
   return blocker.address().port;
-}
-
-async function freePort() {
-  const probe = createServer();
-  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const { port } = probe.address();
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
 }
 
 /** One request to the web host with exact headers (a Host or Origin fetch would rewrite). */
@@ -138,6 +131,43 @@ test('the server binds 127.0.0.1, a busy default port moves to the next free one
   assert.ok(host.port > busy, `expected a port after ${busy}, got ${host.port}`);
   assert.equal(BOARD_URL.exec(host.openingUrl())?.[1], String(host.port), 'the URL names the port and carries a token');
   await assert.rejects(startWebServer({ client, webDir: WEB_DIR, port: busy, strictPort: true }), PortInUseError);
+});
+
+test('the first state carries the headers when the daemon accepts the stream before sending a frame', async (t) => {
+  const dataDir = tempDataDir(t);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const accepting = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const upstream = createHttpServer(async (incoming, response) => {
+    if (incoming.url !== '/v1/events') {
+      response.writeHead(200).end('{}');
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.flushHeaders();
+    accepting.resolve();
+    await release.promise;
+    response.end('event: state\ndata: {"structuredContent":{"timers":[]}}\n\n');
+  });
+  await new Promise((resolve) => upstream.listen(join(dataDir, 'daemon.sock'), resolve));
+  const client = createClient({ dataDir, spawn: refuseSpawn });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(async () => {
+    release.resolve();
+    await host.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  });
+  const stream = openEvents(host.port, await signIn(host.port, host.openingUrl()));
+  await within(accepting.promise, 5_000, 'the daemon to accept the stream');
+  const beforeState = await Promise.race([
+    stream.connected.then(() => 'headers'),
+    new Promise((resolve) => setTimeout(resolve, 50, 'waiting'))
+  ]);
+  assert.equal(beforeState, 'waiting');
+  release.resolve();
+  await stream.waitFor((events) => events.some(({ event }) => event === 'state'), 'the delayed state');
+  assert.equal((await stream.connected).statusCode, 200);
+  await eventually(() => stream.ended);
 });
 
 test('/api/* needs the page header, its own host and origin even with a session, and sends no CORS headers', async (t) => {
@@ -729,6 +759,37 @@ test('the page asking an older running daemon to go back gets the message that s
   const reply = await op(host.port, await signIn(host.port, host.openingUrl()), 'back', { id });
   assert.equal(reply.status, 409);
   assert.deepEqual(reply.json, { error: { code: 'invalid_state', message: OLDER_DAEMON_MESSAGE } });
+});
+
+test('a change waiting for the daemon is refused if its browser was removed before dispatch', async (t) => {
+  const dataDir = tempDataDir(t);
+  const starting = Promise.withResolvers();
+  const client = createClient({
+    dataDir,
+    spawn() {
+      starting.resolve();
+      return { on() {}, unref() {} };
+    }
+  });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(() => host.close());
+  const owner = await signIn(host.port, host.openingUrl());
+  const guest = await signIn(host.port, host.openingUrl());
+  const { id } = (await send(host.port, { path: '/api/browsers', headers: guest })).json.browsers.find(({ current }) => current);
+  const pending = op(host.port, guest, 'start', { timer: { kind: 'stopwatch', name: 'Waiting timer' } });
+  void pending.catch(() => {}); // Closing the host also settles this if an earlier assertion fails.
+  await within(starting.promise, 5_000, 'the daemon startup attempt');
+  const removed = await send(host.port, {
+    method: 'DELETE', path: `/api/browsers/${id}`, headers: { ...owner, origin: host.address }
+  });
+  assert.equal(removed.status, 200);
+  assert.deepEqual(removed.json.removed, [id]);
+
+  const daemon = await startTestDaemon(t, { dataDir });
+  const refused = await within(pending, 5_000, 'the queued timer request');
+  assert.equal(refused.status, 401);
+  const list = await daemon.call('GET', '/v1/timers');
+  assert.deepEqual(list.body.structuredContent.timers, []);
 });
 
 test('the desktop grants one browser, revocation closes its stream, and a restart asks again', async (t) => {
