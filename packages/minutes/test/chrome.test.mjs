@@ -1,0 +1,90 @@
+// The Chrome meeting page and the session together, on a fake Playwright page: no browser and no meeting.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { ChromeMeetingPage } from '../dist/chrome.js';
+import { isMinutesEvent, parseMeetingLink, runMeetingSession } from '../dist/index.js';
+
+const RECORDER = '1000.5-recorder';
+const never = () => new Promise(() => {});
+
+/** A page whose bindings the test calls as the page's own scripts would. No end screen ever shows. */
+function fakePage() {
+  const bindings = new Map();
+  const mainFrame = {};
+  return {
+    call: (name, ...args) => bindings.get(name)(...args),
+    exposeFunction: async (name, fn) => { bindings.set(name, fn); },
+    exposeBinding: async (name, fn) => { bindings.set(name, (...args) => fn({ frame: mainFrame }, ...args)); },
+    mainFrame: () => mainFrame,
+    addInitScript: async () => {},
+    evaluate: async (expression) => (expression.includes('.start()') ? RECORDER : expression.includes('.stop()')),
+    isClosed: () => false,
+    waitForSelector: (_selector, { timeout }) => (timeout ? new Promise((_resolve, reject) => setTimeout(() => reject(new Error('Timeout')), timeout)) : never()),
+    waitForEvent: never,
+  };
+}
+
+/** Runs a session; `inMeeting(page)` runs once the bot is in the meeting and has recorded "audio". */
+async function run(t, inMeeting, captureOptions) {
+  const root = await mkdtemp(path.join(tmpdir(), 'minutes-chrome-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const page = fakePage();
+  const adapter = { endSelectors: ['.ended'], leaveSelectors: [], join: async () => {} };
+  const context = { grantPermissions: async () => {}, close: async () => {} };
+  const events = [];
+  const result = await runMeetingSession({
+    link: parseMeetingLink('https://zoom.us/j/1234567890').link,
+    displayName: 'Test', outputDirectory: path.join(root, 'out'), profileDirectory: path.join(root, 'profile'),
+    driver: { open: async ({ log }) => new ChromeMeetingPage(adapter, page, context, undefined, log, async () => {}, captureOptions) },
+    // Long enough for the 5 s a new document has to show an end screen; a session that misses the failure ends as `time_limit`.
+    maxDurationMs: 15_000,
+    emit: (event) => {
+      events.push(event);
+      if (event.type !== 'state' || event.state !== 'in_meeting') return;
+      page.call('__minutesAudioTrack__');
+      page.call('__minutesAudioChunk__', Buffer.from('audio').toString('base64'));
+      setTimeout(() => inMeeting(page), 20);
+    },
+  });
+  for (const event of events) assert.equal(isMinutesEvent(event), true, JSON.stringify(event));
+  return { events, result };
+}
+
+/** The session failed with one error, and the file still holds what was recorded before. */
+async function assertFailedWithPartialFile({ events, result }, message) {
+  assert.deepEqual([result.state, result.reason, result.error?.code], ['failed', 'failed', 'capture_failed']);
+  assert.match(result.error.message, message);
+  assert.equal(events.filter((event) => event.type === 'error').length, 1);
+  assert.deepEqual([events.at(-1).type, events.at(-1).reason, events.at(-1).bytes], ['ended', 'failed', 5]);
+  assert.equal(await readFile(result.path, 'utf8'), 'audio');
+}
+
+test('a meeting page that reloads after the join ends the session as failed and keeps the partial file', async (t) => {
+  const outcome = await run(t, (page) => page.call('__minutesAudioDocument__', '2000-reloaded'));
+  await assertFailedWithPartialFile(outcome, /page reloaded after the bot joined/);
+});
+
+test('a full disk ends the session as failed at the first failed write and keeps the partial file', async (t) => {
+  // A real file whose second write fails as on a full disk.
+  let writes = 0;
+  const openStream = (file) => fs.createWriteStream(file, {
+    fs: {
+      open: fs.open,
+      close: fs.close,
+      write: (...args) => {
+        writes += 1;
+        if (writes > 1) args.at(-1)(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }));
+        else fs.write(...args);
+      },
+    },
+  });
+  const started = Date.now();
+  const outcome = await run(t, (page) => page.call('__minutesAudioChunk__', Buffer.from('more').toString('base64')), { openStream });
+  await assertFailedWithPartialFile(outcome, /^The disk is full/);
+  assert.equal(writes, 2);
+  assert.ok(Date.now() - started < 5_000, 'the session ends at the failed write, not at its time limit');
+});

@@ -64,6 +64,7 @@ function fakeDriver(script = {}) {
         async waitForEnd(signal) {
           calls.push('waitForEnd');
           script.onWait?.();
+          if (script.endError) throw script.endError;
           if (script.end) return script.end;
           if (signal.aborted) return 'aborted';
           return new Promise((resolve) => signal.addEventListener('abort', () => resolve('aborted'), { once: true }));
@@ -195,6 +196,20 @@ test('a recording that cannot be finalized fails the session and reports the byt
   const ended = events.at(-1);
   assert.deepEqual([ended.type, ended.reason, ended.bytes], ['ended', 'failed', 4]);
   assert.equal(ended.path, result.path);
+  for (const event of events) assert.equal(isMinutesEvent(event), true, JSON.stringify(event));
+});
+
+test('a recording that breaks during the meeting fails the session at once with one capture_failed error', async (t) => {
+  const broken = new MinutesError('capture_failed', 'The meeting page loaded a new document after the bot joined.');
+  const { events, result, driver } = await run(t, { endError: broken, stopError: broken });
+  assert.deepEqual(states(events), ['launching', 'joining', 'in_meeting', 'failed']);
+  const errors = events.filter((event) => event.type === 'error');
+  assert.deepEqual(errors.map((event) => [event.code, event.message]), [['capture_failed', broken.message]]);
+  assert.deepEqual([result.state, result.reason, result.error.code], ['failed', 'failed', 'capture_failed']);
+  // The partial recording is still finalized and kept.
+  assert.deepEqual(driver.calls.slice(-2), ['stopCapture', 'close']);
+  assert.equal(result.bytes, 4);
+  assert.match(result.path, /minutes-zoom-.*\.webm$/);
   for (const event of events) assert.equal(isMinutesEvent(event), true, JSON.stringify(event));
 });
 

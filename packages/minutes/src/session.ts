@@ -230,10 +230,11 @@ export async function runMeetingSession(options: RunSessionOptions): Promise<Ses
       bytes = await page.stopCapture();
       if (bytes > 0) status(`Saved ${bytes} bytes of audio.`);
     } catch (error) {
-      // A recording that could not be flushed is not a success; report what is on disk.
+      // A recording that could not be flushed is not a success; report what is on disk. A session that already
+      // failed (for example because the recording broke during the meeting) has reported its cause once.
       bytes = await fileSize(record.outputPath);
       const details = errorDetails(error);
-      reportFailure({ code: 'capture_failed', message: `The recording may be incomplete (${bytes} bytes saved): ${details.message}` });
+      if (!failure) reportFailure({ code: 'capture_failed', message: `The recording may be incomplete (${bytes} bytes saved): ${details.message}` });
     }
   }
   if (page) {

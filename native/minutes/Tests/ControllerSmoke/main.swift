@@ -3,7 +3,7 @@ import Foundation
 // Controller smoke test: drives the app's real MinutesController against the real CLI, without the UI
 // and without joining a meeting. It checks readiness through `doctor --json`, then starts a join whose
 // link passes the app's host check but fails the CLI's strict validation, and expects the structured
-// `invalid_link` error to reach the controller. See native/minutes/README.md for the command.
+// `invalid_link` error to reach the controller. Then a stand-in CLI plays a recording that breaks. See native/minutes/README.md for the command.
 @MainActor
 func runHarness() async {
     let controller = MinutesController()
@@ -27,7 +27,29 @@ func runHarness() async {
     print("phase:", controller.phase)
     print("lastErrorCode:", controller.lastErrorCode ?? "nil")
     for entry in controller.logs { print("log:", entry.isError ? "[err]" : "", entry.text) }
-    exit(controller.lastErrorCode == "invalid_link" ? 0 : 1)
+    guard controller.lastErrorCode == "invalid_link" else { exit(1) }
+    exit(await showsBrokenRecording() ? 0 : 1)
+}
+
+/// A recording that breaks in the meeting must reach the status card (`phase`), not only the log, and the kept
+/// file must stay on show. A stand-in CLI (`broken-recording-cli.mjs`) plays that session.
+@MainActor
+func showsBrokenRecording() async -> Bool {
+    let standIn = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("broken-recording-cli.mjs").path
+    setenv("MINUTES_CLI_PATH", standIn, 1)
+    let controller = MinutesController()
+    controller.refreshReadiness(outputDirectory: NSTemporaryDirectory())
+    while controller.isCheckingReadiness {
+        try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    guard let link = MeetingLink("https://meet.google.com/abc-defg-hij") else { return false }
+    controller.start(link: link, displayName: "Harness", recordingDirectory: NSTemporaryDirectory())
+    for _ in 0..<100 where controller.isRunning {
+        try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    print("broken recording:", controller.phase, "file:", controller.recordingPath ?? "nil")
+    return controller.phase == .failed("The disk is full, so the recording stopped there. What was recorded until then is kept in the file below.")
+        && controller.recordingPath == "/tmp/out/kept.webm"
 }
 
 Task { await runHarness() }

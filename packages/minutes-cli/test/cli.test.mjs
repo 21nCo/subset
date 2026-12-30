@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { isMinutesDoctor, isMinutesEvent, isMinutesStatus } from '@subset.dev/minutes-core';
+import { MinutesError, isMinutesDoctor, isMinutesEvent, isMinutesStatus } from '@subset.dev/minutes-core';
 import { main } from '../src/main.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -182,4 +182,35 @@ test('a Stop that arrived before join starts ends without joining', async (t) =>
   assert.equal(code, 0);
   assert.equal(drivers, 0);
   assert.equal(events.at(-1).reason, 'stopped');
+});
+
+test('a recording that breaks in the meeting is shown to the person as a failure, with the kept file', async (t) => {
+  const { directory, env } = await sandbox(t);
+  const message = 'The meeting page reloaded after the bot joined, so the recording stopped there.';
+  const broken = new MinutesError('capture_failed', message);
+  const driver = {
+    open: async () => ({
+      startCapture: (file) => writeFile(file, 'audio'),
+      join: async () => {},
+      waitForEnd: async () => { throw broken; },
+      stopCapture: async () => { throw broken; },
+      leave: async () => {},
+      close: async () => {},
+    }),
+  };
+  let stdout = '';
+  let stderr = '';
+  const io = { env, home: directory, stdout: (text) => { stdout += text; }, stderr: (text) => { stderr += text; }, createDriver: async () => driver };
+  assert.equal(await main({ ...io, argv: ['join', 'https://zoom.us/j/1234567890', '--out', path.join(directory, 'out')] }), 1);
+  assert.ok(stderr.includes(`Error (capture_failed): ${message}\n`), stderr);
+  const kept = /The session failed\. What was recorded until then is kept: 5 bytes in (.+\.webm)\n$/.exec(stderr);
+  assert.ok(kept, stderr);
+  assert.equal(await readFile(kept[1], 'utf8'), 'audio');
+  assert.doesNotMatch(stdout, /Done/);
+
+  // `status` tells it afterwards too.
+  stdout = '';
+  assert.equal(await main({ ...io, argv: ['status'] }), 0);
+  assert.match(stdout, /failed\n/);
+  assert.ok(stdout.includes(`error: ${message}\n`), stdout);
 });

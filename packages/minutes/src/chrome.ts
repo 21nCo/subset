@@ -6,7 +6,7 @@ import type { Platform } from './contract.js';
 import { findChrome, systemProbe } from './doctor.js';
 import { MinutesError, type EndSignal, type MeetingDriver, type MeetingPage, type OpenOptions } from './driver.js';
 import type { MeetingLink } from './link.js';
-import { installAudioCapture, type AudioCapture } from './audio/capture.js';
+import { installAudioCapture, watchRecorderDocument, type AudioCapture, type CaptureOptions } from './audio/capture.js';
 import type { PlatformAdapter } from './platforms/adapter.js';
 import { googleMeet } from './platforms/google-meet.js';
 import { zoom } from './platforms/zoom.js';
@@ -115,8 +115,10 @@ export function createChromeDriver(options: ChromeDriverOptions = {}): MeetingDr
   };
 }
 
-class ChromeMeetingPage implements MeetingPage {
+/** The meeting page behind `createChromeDriver`. Exported so tests can run it on a fake Playwright page. */
+export class ChromeMeetingPage implements MeetingPage {
   private capture: AudioCapture | null = null;
+  private stopWatching: () => void = () => {};
 
   constructor(
     private readonly adapter: PlatformAdapter,
@@ -125,10 +127,11 @@ class ChromeMeetingPage implements MeetingPage {
     private readonly browser: Browser | undefined,
     private readonly log: (message: string) => void,
     private readonly cleanup: () => Promise<void>,
+    private readonly captureOptions: CaptureOptions = {},
   ) {}
 
   async startCapture(outputPath: string): Promise<void> {
-    this.capture = await installAudioCapture(this.page, outputPath);
+    this.capture = await installAudioCapture(this.page, outputPath, this.captureOptions);
   }
 
   async join(link: MeetingLink, displayName: string, signal: AbortSignal): Promise<void> {
@@ -138,15 +141,8 @@ class ChromeMeetingPage implements MeetingPage {
     if (!this.capture) return;
     await this.capture.begin();
     this.log('Recording started.');
-    // The recorder lives in this document. A later reload of the meeting page cannot append a second
-    // WebM stream to the same file, so audio after it is not recorded; say so instead of failing silently.
-    const meetingDocument = this.page.mainFrame();
-    let warned = false;
-    this.page.on('framenavigated', (frame) => {
-      if (frame !== meetingDocument || warned) return;
-      warned = true;
-      this.log('The meeting page reloaded; audio after this point is not in the recording.');
-    });
+    // A new main-frame document after the join breaks the recording (see watchRecorderDocument).
+    this.stopWatching = watchRecorderDocument(this.page, this.capture, this.adapter.endSelectors);
   }
 
   async waitForEnd(signal: AbortSignal): Promise<EndSignal> {
@@ -154,6 +150,7 @@ class ChromeMeetingPage implements MeetingPage {
     // The close listener below would miss a page that is already gone.
     if (this.page.isClosed()) return 'page_closed';
     const controller = new AbortController();
+    const failed = this.capture?.failed;
     const watchers: Array<Promise<EndSignal | null>> = [
       ...this.adapter.endSelectors.map((selector) =>
         this.page.waitForSelector(selector, { timeout: 0 }).then(() => 'meeting_ended' as const, () => null)),
@@ -163,7 +160,9 @@ class ChromeMeetingPage implements MeetingPage {
       }),
     ];
     // A watcher that fails (for example on navigation) yields null; keep waiting for a real signal.
-    const result = await new Promise<EndSignal>((resolve) => {
+    // A broken recording (a failed write, or a new document after the join) ends the wait as a failure.
+    const result = await new Promise<EndSignal>((resolve, reject) => {
+      if (failed) void failed.then(reject);
       let pending = watchers.length;
       for (const watcher of watchers) {
         void watcher.then((value) => {
@@ -171,12 +170,13 @@ class ChromeMeetingPage implements MeetingPage {
           else if (--pending === 0) resolve('page_closed');
         });
       }
-    });
-    controller.abort();
+    }).finally(() => controller.abort());
     return result;
   }
 
   async stopCapture(): Promise<number> {
+    // Leaving or closing the meeting after the recording stopped is not a broken recording.
+    this.stopWatching();
     return this.capture ? this.capture.stop() : 0;
   }
 
