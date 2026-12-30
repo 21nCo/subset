@@ -10,7 +10,7 @@
   import IconButton from '@subset.dev/ui/components/IconButton.svelte';
   import Detail from './Detail.svelte';
   import { focusPageHeading } from './focus.js';
-  import { nameOf, provider, removalDetail, type Account } from './model.js';
+  import { keepsKey, nameOf, provider, removalDetail, type Account } from './model.js';
   import type { UsageStore } from './store.svelte.js';
 
   let { account, store, agent, phone }: { account: Account; store: UsageStore; agent: boolean; phone: boolean } = $props();
@@ -98,7 +98,7 @@
   <div class="in">
     {#if asking && editable && account.profile}
       <div class="ask" role="group" aria-label="Remove this account" bind:this={confirmation}>
-        <p><strong>Remove {provider(account.provider).name} · {nameOf(account)}?</strong> Subset forgets this account and its history. {removalDetail(account.profile)}</p>
+        <p><strong>Remove {provider(account.provider).name} · {nameOf(account)}?</strong> Subset forgets this account{keepsKey(account.profile) ? ', its history and its key' : ' and its history'}. {removalDetail(account.profile)}</p>
         <span><Button size="sm" onclick={keep}>Keep</Button><Button size="sm" variant="danger" aria-disabled={store.actionBusy} onclick={remove}>Remove account</Button></span>
       </div>
     {/if}

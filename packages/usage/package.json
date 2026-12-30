@@ -91,6 +91,7 @@
     },
     "./brand-mark": "./src/BrandMark.svelte",
     "./dashboard/home": "./src/dashboard/Home.svelte",
+    "./dashboard/gate": "./src/dashboard/Gate.svelte",
     "./dashboard/toast": "./src/dashboard/Toast.svelte",
     "./dashboard/tokens.css": "./src/dashboard/tokens.css",
     "./dashboard/store": "./src/dashboard/store.svelte.ts",

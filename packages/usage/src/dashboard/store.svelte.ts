@@ -2,10 +2,14 @@ import { DEFAULT_APPEARANCE, type Appearance } from '@subset.dev/ui';
 import { emptyUsageHistory } from '../history.js';
 import { emptyMeasureHistory } from '../measure-history.js';
 import { cleanLabel } from '../measures.js';
+import { Access, watched } from './access.svelte.js';
+import { AccountKeys } from './account-keys.svelte.js';
 import { DashboardError, type UsageClient, type Connection, type ConnectedProfile, type Preferences, type Snapshot, type StoredLogins, type Variables } from './client.js';
 import { liveAccount, liveAccounts } from './live.js';
+import { LoginStartState } from './login-start.svelte.js';
 import { CATEGORIES, clock, nameOf, provider, without, type Account, type Category, type Group } from './model.js';
 import { oldPins, read, recall, refreshMinutes, remember, saveDensity, write, type Density } from './look.js';
+import { here } from './place.js';
 import type { BarStyle, CardLook } from './bars.js';
 import type { Order } from './order.js';
 export { SetupForm, type Draft, type Check } from './setup.svelte.js';
@@ -21,6 +25,7 @@ function applyMark<T extends { id: string; hidden?: true; pinned?: true }>(accou
 }
 
 const message = (cause: unknown, fallback: string) => cause instanceof DashboardError ? cause.message : fallback;
+const hasStopped = (cause: unknown) => (cause as { code?: unknown } | null)?.code === 'stopped';
 const outcomes: Record<string, string> = {
   reset: 'Reset used. The ChatGPT usage windows were cleared.',
   nothingToReset: 'Nothing to reset right now. No reset was used.',
@@ -91,6 +96,8 @@ export class UsageStore {
 
   first = $state(true);
   error = $state('');
+  /** Nothing answers any more, and the last values are still shown. */
+  stopped = $state(false);
   asking = $state(false);
   savingLocal = $state(false);
   actionBusy = $state(false);
@@ -106,9 +113,12 @@ export class UsageStore {
   loadingOptions = $state(false);
   storedLogins = $state.raw<StoredLogins>({});
   detail = $derived(this.find(this.detailId));
+  readonly access = new Access(this);
+  keys = $state.raw(new AccountKeys(this));
+  login = $state.raw(new LoginStartState(this));
 
   constructor(client: UsageClient) {
-    this.client = client;
+    this.client = client.local ? watched(client, () => this.access.close()) : client;
     this.readonly = !client.local;
     Object.assign(this, recall(this.readonly));
     this.interval = this.readonly ? '0' : refreshMinutes(read('autoRefresh'));
@@ -168,6 +178,7 @@ export class UsageStore {
   }
 
   say(text: string, error = false) {
+    if (this.access.gate) return;
     this.toast = text;
     this.toastError = error;
     clearTimeout(this.toastTimer);
@@ -180,7 +191,7 @@ export class UsageStore {
     clearInterval(this.refreshTimer);
     if (this.mounted && !this.readonly && this.interval !== '0') {
       this.refreshTimer = setInterval(() => {
-        if (!document.hidden && !this.busy && !this.actionBusy) void this.refresh();
+        if (!document.hidden && !this.busy && !this.actionBusy) void this.refresh({ quiet: true });
       }, Number(this.interval) * 60_000);
     }
   }
@@ -195,7 +206,9 @@ export class UsageStore {
     const open = async (initial: boolean) => {
       if (!local) return;
       const changed = await local.startSession();
-      if (this.mounted && (initial || changed)) await this.load();
+      if (!this.mounted) return;
+      if (changed) this.access.open();
+      if (initial || changed) await this.load();
     };
     const hash = () => { void open(false); };
     if (local) {
@@ -206,6 +219,7 @@ export class UsageStore {
     this.armTimer();
     return () => {
       this.mounted = false;
+      this.access.stop();
       this.orderRead++; this.loginRead++; this.optionsRead++; this.preferencesRead++;
       clearInterval(timer); clearInterval(poll); clearInterval(this.refreshTimer); clearTimeout(this.toastTimer); this.clearUndo();
       if (local) window.removeEventListener('hashchange', hash);
@@ -214,7 +228,20 @@ export class UsageStore {
 
   async load() {
     if (!this.client.local) return;
-    await Promise.all([this.refresh(), this.loadPreferences(), this.recoverConnection()]);
+    // The offer to start at login waits for the question about local sign-ins.
+    await Promise.all([this.refresh(), this.loadPreferences().then(() => this.login.load()), this.keys.load(), this.access.describe(), this.recoverConnection()]);
+  }
+
+  /** This browser may not read any more. Nothing about accounts stays, and an answer still under way is dropped. */
+  forget() {
+    this.orderRead++; this.optionsRead++; this.preferencesRead++; this.loginRead++; this.profileRevision++;
+    this.snapshot = null; this.profiles = []; this.variables = {}; this.variablesError = ''; this.storedLogins = {}; this.signIn = null;
+    this.detailId = this.resetsId = this.trendId = this.flash = this.addProvider = this.addKind = null;
+    this.resetsFor = ''; this.tabs = {}; this.page = 'usage'; this.resetKeys.clear();
+    this.localEnabled = this.asking = this.recovering = this.busy = this.loadingOptions = this.stopped = false;
+    this.first = true; this.error = '';
+    clearTimeout(this.toastTimer); this.toast = ''; this.clearUndo();
+    here.refused.clear(); this.keys = new AccountKeys(this); this.login = new LoginStartState(this);
   }
 
   /** A validated host result. A failed read never replaces the last valid snapshot. */
@@ -225,9 +252,12 @@ export class UsageStore {
     this.snapshot = { ...this.snapshot, ...next };
     this.first = false;
     this.error = '';
+    this.stopped = false;
   }
 
-  async refresh() {
+  /** `quiet`: a refresh nobody asked for. */
+  async refresh(options?: { quiet?: boolean }) {
+    if (this.access.gate) return;
     const order = ++this.orderRead;
     const historyChange = this.historyChange;
     const profileRevision = this.profileRevision;
@@ -236,10 +266,11 @@ export class UsageStore {
     this.busy = true;
     const local = this.client.local;
     const profiles = local?.profiles().catch((cause) => {
-      if (order === this.orderRead) this.say(message(cause, 'Could not load connected accounts.'), true);
+      // When nothing answers, the read of the status says so for both.
+      if (order === this.orderRead && !hasStopped(cause)) this.say(message(cause, 'Could not load connected accounts.'), true);
     });
     try {
-      const next = await this.client.status();
+      const next = await this.client.status(options);
       if (!next || order !== this.orderRead || (this.syncedAt !== null && Date.parse(next.status.generatedAt) < this.syncedAt)) return;
       const status = marks.length
         ? { ...next.status, accounts: next.status.accounts.map((account) => marks.reduce(applyMark, account)) }
@@ -260,7 +291,10 @@ export class UsageStore {
         await this.movingPins;
       }
     } catch (cause) {
-      if (order === this.orderRead) this.error = message(cause, 'Status service is unavailable.');
+      if (order === this.orderRead) {
+        this.stopped = hasStopped(cause) && !!this.snapshot;
+        this.error = this.stopped ? '' : message(cause, 'Status service is unavailable.');
+      }
     } finally {
       if (this.marksDuringRead === marks) this.marksDuringRead = undefined;
       if (order === this.orderRead) { this.busy = false; this.first = false; this.tick(); }
@@ -295,7 +329,7 @@ export class UsageStore {
     if (!this.find(id)) return;
     await this.refresh();
     const item = this.find(id);
-    if (!this.error && item?.state === 'signed-out') this.say(`${provider(item.provider).name} is still signed out.`);
+    if (!this.error && !this.stopped && item?.state === 'signed-out') this.say(`${provider(item.provider).name} is still signed out.`);
   }
 
   private async run(action: () => Promise<void>, fallback: string, onError: (text: string) => void | Promise<void> = (text) => this.say(text, true)) {

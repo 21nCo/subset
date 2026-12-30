@@ -299,12 +299,13 @@ test('the visible tab alone refreshes on its interval, with rearming and teardow
   assert.equal(timers.size, 0);
 });
 
-test('setup refuses pasted keys, validates IDs and checks the exact two-slot body before adding', async (t) => {
+test('the form for a variable refuses pasted keys, validates IDs and checks the exact two-slot body before adding', async (t) => {
   storage(t);
   const calls = [];
   const store = make({ check: async (body) => { calls.push(['check', body]); return { state: 'ok', errors: [], gives: ['credit'] }; },
     add: async (body) => { calls.push(['add', body]); return { id: 'example' }; } });
   const form = new SetupForm(store, 'vercel-ai-gateway');
+  form.method('env');
   await store.loadOptions();
   assert.deepEqual(form.fields.map(({ slot, required }) => [slot, required]), [['gateway', true], ['team', false]]);
   assert.ok(form.fields.every((field) => field.alsoAllows));
@@ -339,6 +340,7 @@ test('refusal and editing while checking never add an unchecked account', async 
   const store = make({ check: async () => ({ state: 'unauthorized', errors: [{ kind: 'key_rejected' }], gives: [] }),
     add: async () => { added++; return { id: 'example' }; } });
   const form = new SetupForm(store, 'openrouter');
+  form.method('env');
   await store.loadOptions();
   form.pick('key', 'OPENROUTER_BILLING_KEY');
   assert.equal(await form.submit(), false);
@@ -395,6 +397,7 @@ test('setup blocks a refused optional second key and survives a failed variable 
   const store = make({ check: async () => ({ state: 'partial', errors: [{ kind: 'key_rejected' }], gives: ['credit'] }),
     add: async () => { adds++; return { id: 'example' }; } });
   const form = new SetupForm(store, 'vercel-ai-gateway');
+  form.method('env');
   await store.loadOptions();
   form.pick('gateway', 'AI_GATEWAY_STUDIO_KEY');
   form.pick('team', 'VERCEL_TEAM_TOKEN');

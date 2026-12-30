@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { namedControls } from './accessibility.mjs';
+import { button, fits, heading, launchBrowser, open, scenario, sizes } from './browser.mjs';
+
+let browser;
+before(async () => { browser = await launchBrowser(); });
+after(async () => { await browser?.close(); });
+/** Without a session every call is refused, and a browser says so in its console. */
+const allowFailure = (url, status) => url.includes('/api/') && (status === undefined || [401, 404, 409, 429].includes(status));
+const text = (page, words) => page.getByText(words, { exact: true });
+const code = (page) => page.locator('.code > [aria-hidden]');
+
+for (const [viewport, mode] of [[sizes[0], 'light'], [sizes[1], 'dark']]) {
+  test(`${viewport.width}px ${mode}: a browser asks once and goes on at its address`, { timeout: 25000 }, async () => {
+    await scenario(browser, { viewport, mode, allowFailure }, async ({ page, server }) => {
+      await page.goto(`${server.origin}/#/coding`);
+      await heading(page, 'Chrome isn’t allowed yet').waitFor();
+      await text(page, 'Your Mac asks you once. Choose Allow there, and Chrome can show and change your accounts.').waitFor();
+      await page.getByText('Or run subset-usage again: it opens this page signed in.').waitFor();
+      await text(page, 'You can remove this browser at any time in Settings.').waitFor();
+      assert.doesNotMatch(await page.locator('body').innerText(), /account[s]? \d|\d accounts|OpenRouter|Claude/);
+      await fits(page, 'the question');
+      await namedControls(page.locator('body'));
+      await button(page, 'Use this browser').click();
+      await heading(page, 'Choose Allow on your Mac').waitFor();
+      assert.match(await code(page).innerText(), /^\d{4}$/);
+      await fits(page, 'the waiting page');
+      const number = await code(page).innerText();
+      await Promise.all([page.waitForResponse((response) => response.url().endsWith('/show')), button(page, 'Show the window again').click()]);
+      assert.equal(server.windows(), 2);
+      assert.equal(await code(page).innerText(), number);
+      server.answerWindow('yes');
+      await heading(page, 'AI coding passes').waitFor();
+      await text(page, 'Chrome can open Subset Usage from now on.').waitFor();
+      assert.match(page.url(), /#\/coding$/);
+      await page.reload();
+      await heading(page, 'AI coding passes').waitFor();
+    });
+  });
+}
+
+test('refused, late, no window, a pause after three times, and Cancel', { timeout: 30000 }, async () => {
+  await scenario(browser, { viewport: sizes[1], allowFailure }, async ({ page, server }) => {
+    await page.goto(server.origin);
+    const ask = async (name, answer) => {
+      await button(page, name).click();
+      await code(page).waitFor();
+      server.answerWindow(answer);
+    };
+    await button(page, 'Use this browser').click();
+    await button(page, 'Cancel').click();
+    await heading(page, 'Chrome isn’t allowed yet').waitFor();
+    await ask('Use this browser', 'no');
+    await heading(page, 'This browser wasn’t allowed').waitFor();
+    await text(page, 'Don’t Allow was chosen on your Mac. To use this browser after all, ask again.').waitFor();
+    await ask('Ask again', 'late');
+    await heading(page, 'Nobody answered on your Mac').waitFor();
+    await ask('Ask again', 'no');
+    await heading(page, 'This browser wasn’t allowed').waitFor();
+    await button(page, 'Ask again').click();
+    await heading(page, 'This browser wasn’t allowed three times').waitFor();
+    await text(page, 'You can ask again in ten minutes.').waitFor();
+    assert.equal(await page.getByRole('button').count(), 0);
+    await fits(page, 'the pause');
+  });
+  await scenario(browser, { allowFailure }, async ({ page, server }) => {
+    server.change({ platform: 'linux', browser: 'A browser', lasting: false });
+    await page.goto(server.origin);
+    await heading(page, 'This browser isn’t allowed yet').waitFor();
+    await button(page, 'Use this browser').click();
+    await heading(page, 'Choose Allow on your computer').waitFor();
+    server.answerWindow('unavailable');
+    await heading(page, 'Your computer can’t show a window now').waitFor();
+    await page.getByText('Run subset-usage again instead: it opens this page signed in.').waitFor();
+    await open(page, server);
+  });
+});
+
+test('a second browser waits in line, and too many are sent away', { timeout: 20000 }, async () => {
+  await scenario(browser, { allowFailure }, async ({ page, server }) => {
+    server.askElsewhere();
+    await page.goto(server.origin);
+    await button(page, 'Use this browser').click();
+    await heading(page, 'Another browser is waiting for an answer').waitFor();
+    await text(page, 'Answer the window on your Mac first. Yours opens after that.').waitFor();
+    server.answerWindow('no');
+    await heading(page, 'Choose Allow on your Mac').waitFor();
+    await button(page, 'Cancel').click();
+    for (let count = 0; count < 4; count++) server.askElsewhere();
+    await button(page, 'Use this browser').click();
+    await heading(page, 'Too many browsers are waiting').waitFor();
+  });
+});
+
+test('a browser that was removed loses the accounts of an open page', { timeout: 20000 }, async () => {
+  await scenario(browser, { allowFailure }, async ({ page, server }) => {
+    await open(page, server);
+    await server.removeBrowsers();
+    await button(page, 'Refresh').click();
+    await heading(page, 'Chrome isn’t allowed yet').waitFor();
+    const left = await page.locator('body').innerText();
+    for (const name of ['OpenRouter', 'Claude', 'Studio', 'Spend']) assert.ok(!left.includes(name), name);
+    await open(page, server);
+  });
+});

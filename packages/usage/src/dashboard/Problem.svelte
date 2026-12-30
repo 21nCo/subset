@@ -2,8 +2,8 @@
 <script lang="ts">
   import ClockCounterClockwiseIcon from 'phosphor-svelte/lib/ClockCounterClockwiseIcon'; import ProhibitIcon from 'phosphor-svelte/lib/ProhibitIcon'; import WarningIcon from 'phosphor-svelte/lib/WarningIcon';
   import Button from '@subset.dev/ui/components/Button.svelte'; import Icon from '@subset.dev/ui/components/Icon.svelte';
-  import Text from './Text.svelte'; import { stamp, readAt, aged, nextTry, nameOf, STATE, type Account } from './model.js';
-  let { account, retry, named = false }: { account: Account; retry?: (id: string) => void; named?: boolean } = $props();
+  import Text from './Text.svelte'; import { stamp, readAt, aged, needsKey, nextTry, nameOf, STATE, type Account } from './model.js';
+  let { account, retry, paste, named = false }: { account: Account; retry?: (id: string) => void; /** Opens the field for a new key. */ paste?: () => void; named?: boolean } = $props();
   const tone = $derived(STATE[account.state].tone);
   const icon = $derived(account.state === 'blocked' ? ProhibitIcon : ['older', 'waiting', 'down'].includes(account.state) ? ClockCounterClockwiseIcon : WarningIcon);
   const times = $derived([aged(account) ? `Values from ${stamp(readAt(account))}.` : '', account.nextReadAt ? `${nextTry(account)}.` : ''].filter(Boolean).join(' '));
@@ -14,7 +14,8 @@
   <div class={`problem ${tone}`}>
     <span class="icon"><Icon {icon} size={16} weight="bold" /></span>
     <p><b>{named ? `${nameOf(account)}: ${STATE[account.state].label.toLowerCase()}` : STATE[account.state].label}</b><Text text={account.problem} />{#if times}<small>{times}</small>{/if}</p>
-    {#if retry && account.state === 'signed-out'}<Button size="sm" onclick={() => retry(account.id)}>Check again</Button>{/if}
+    {#if retry && ['signed-out', 'key-locked', 'key-unread'].includes(account.state)}<Button size="sm" onclick={() => retry(account.id)}>{account.state === 'signed-out' ? 'Check again' : 'Try again'}</Button>{/if}
+    {#if paste && (needsKey(account) || account.gaps?.spend === 'no_permission')}<Button size="sm" variant={needsKey(account) ? 'primary' : 'secondary'} onclick={paste}>{account.state === 'key-missing' ? 'Paste the key' : 'Paste a new key'}</Button>{/if}
   </div>
 {/if}
 

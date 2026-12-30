@@ -6,7 +6,7 @@
   import Button from '@subset.dev/ui/components/Button.svelte';
   import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon';
   import Chip from '@subset.dev/ui/components/Chip.svelte'; import Icon from '@subset.dev/ui/components/Icon.svelte'; import ListButton from '@subset.dev/ui/components/ListButton.svelte'; import TextField from '@subset.dev/ui/components/TextField.svelte';
-  import Mark from './Mark.svelte'; import Text from './Text.svelte'; import { ago, stale, bySeverity, nameOf, nextTry, provider, sourceText, STATE, type Account } from './model.js'; import type { UsageStore } from './store.svelte.js';
+  import Mark from './Mark.svelte'; import Text from './Text.svelte'; import { ago, stale, bySeverity, nameOf, needsLook, nextTry, provider, sourceText, STATE, type Account } from './model.js'; import type { UsageStore } from './store.svelte.js';
   let { store, look = $bindable(false) }: { store: UsageStore; /** Only the accounts that need a look, worst first. */ look?: boolean } = $props();
   let query = $state('');
   let filteringHidden = $state(false);
@@ -14,7 +14,7 @@
   $effect(() => { if (!store.hiddenOnes.length) filteringHidden = false; });
   const onlyHidden = $derived(filteringHidden && store.hiddenOnes.length > 0);
   const active = $derived(store.managedAccounts.filter((account) => !account.hidden));
-  const attention = $derived(active.filter((account) => !['ok', 'loading'].includes(account.state)).sort(bySeverity));
+  const attention = $derived(active.filter(needsLook).sort(bySeverity));
   const shown = $derived((look ? attention : onlyHidden ? store.hiddenOnes : [...active, ...store.hiddenOnes])
     .filter((account) => `${provider(account.provider).name} ${nameOf(account)} ${sourceText(account)}`.toLowerCase().includes(query.trim().toLowerCase())));
   const label = (account: Account) => account.state === 'newer' ? nameOf(account) : `${provider(account.provider).name} ${nameOf(account)}`;
@@ -24,7 +24,7 @@
     const row = table?.querySelector<HTMLElement>(`[data-account="${CSS.escape(account.id)}"] .ui-list-button`);
     (row ?? table?.querySelector<HTMLElement>('input'))?.focus();
   }
-  const read = (account: Account) => account.credentials ? `\`${account.source.value}\`` : sourceText(account);
+  const read = (account: Account) => account.source.method === 'env' && account.credentials ? `Variable \`${account.source.value}\`` : sourceText(account);
 </script>
 
 <section class="table" aria-label="Accounts" bind:this={table}>

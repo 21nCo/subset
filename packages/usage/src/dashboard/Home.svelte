@@ -57,7 +57,7 @@
   };
   const to = (id: string) => { menu = false; if (id === 'settings') { settings = true; return; } leaveAccounts(id); open = null; look = false; only = null; place = id as Place; store.page = 'usage'; scrollTo({ top: 0 }); };
   const address = $derived(agent ? null : addressOf({ place, open, add: store.page === 'add', addKind: store.addKind, addProvider: store.addProvider })); let written = false;
-  $effect(() => { if (address !== null && !location.hash.startsWith('#session=') && address !== location.hash) history[written ? 'pushState' : 'replaceState'](history.state, '', location.pathname + location.search + address); written = true; });
+  $effect(() => { if (address !== null && !store.access.gate && !location.hash.startsWith('#session=') && address !== location.hash) history[written ? 'pushState' : 'replaceState'](history.state, '', location.pathname + location.search + address); written = true; });
   /** The browser's Back and Forward, and an address typed by hand. */
   const follow = () => { if (agent || location.hash.startsWith('#session=')) return; const spot = spotAt(location.hash); leaveAccounts(spot.place); menu = settings = sheet = look = false; only = null; place = spot.place; open = spot.open; if (spot.add && !store.readonly) { store.addKind = spot.addKind; store.addProvider = spot.addProvider; store.page = 'add'; } else store.page = 'usage'; };
   const openLook = () => { settings = false; sheet = true; };
@@ -125,7 +125,7 @@
     {:else if kind}{@const count = kind.groups.reduce((total, entry) => total + entry.accounts.length, 0)}<header><div><h1>{kind.name}</h1><p class="lead">{kind.spend ? `${usd(kind.spend)} spent this period. ` : ''}{kind.groups.length} {kind.groups.length === 1 ? 'provider' : 'providers'}, {count} {count === 1 ? 'account' : 'accounts'}.</p>{@render left(hiddenHere.length)}</div>{@render fresh()}{#if !agent && !store.readonly}<Button variant="primary" icon={PlusIcon} onclick={() => { store.add(null, kind.id); scrollTo({ top: 0 }); }}>Add account</Button>{/if}</header>
       <Filters groups={kind.groups} {store} kind={kind.id} bind:only />
       <div class="grid" bind:clientWidth={room} style={`--cols:${cols}`}>{#each pack(shown, cols, span) as entry (entry.provider.id)}<div class="cell" style={`grid-column:span ${span(entry)}`}><ProviderCard group={entry} {store} {agent} go={toProvider} /></div>{/each}</div>
-    {:else if place === 'accounts'}<header><div><h1>Accounts</h1><p class="lead">Subset reads each account through a sign-in, a variable’s name or a cloud CLI profile. It never saves keys.</p></div>{#if !agent && !store.readonly}<Button variant="primary" icon={PlusIcon} onclick={() => store.add()}>Add account</Button>{/if}</header>
+    {:else if place === 'accounts'}<header><div><h1>Accounts</h1><p class="lead">{store.keys.available ? `Subset reads each account through a sign-in, a key or a cloud CLI profile. Keys stay in ${store.keys.words.store}.` : 'Subset reads each account through a sign-in, a variable’s name or a cloud CLI profile. It never saves keys.'}</p></div>{#if !agent && !store.readonly}<Button variant="primary" icon={PlusIcon} onclick={() => store.add()}>Add account</Button>{/if}</header>
       <AccountsPage {store} bind:look />
     {:else}<header><h1>{agent ? 'Usage' : 'Home'}</h1>{@render fresh()}{#if !agent && !store.readonly}<Button variant="primary" icon={PlusIcon} onclick={() => store.add()}>Add account</Button>{/if}</header>
       <Filters {groups} {store} bind:only />

@@ -83,7 +83,7 @@ test('a page without a session names the command of this installation', { timeou
   try {
     await scenario(browser, { viewport: sizes[1], allowFailure: (url, status) => url.includes('/api/') && (status === undefined || status === 401) }, async ({ page, server }) => {
       await page.goto(server.origin);
-      await page.getByText('This page has no dashboard session. Run "subset-usage" again to reopen the dashboard.').first().waitFor();
+      await page.getByText('Or run subset-usage again: it opens this page signed in.').waitFor();
     });
   } finally { await browser.close(); }
 });
