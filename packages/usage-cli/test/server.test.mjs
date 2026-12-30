@@ -31,7 +31,7 @@ if [ -n "$CLAUDE_CONFIG_DIR" ]; then printf '%s\\n' '{"loggedIn":true,"authMetho
   let server;
   // Cleanup covers startup too, so a failed start never leaves a server or temp directory behind.
   try {
-    server = await startServe({ ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: relative(hostDirectory, profilesFile), SUBSET_USAGE_DATA_DIR: root, SUBSET_USAGE_WEB_DIR: web, XDG_DATA_HOME: root, XDG_STATE_HOME: root });
+    server = await startServe({ ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: relative(hostDirectory, profilesFile), SUBSET_USAGE_DATA_DIR: root, SUBSET_USAGE_WEB_DIR: web, XDG_DATA_HOME: root, XDG_STATE_HOME: root });
     const { env, request } = server;
     const cookie = await server.signIn();
     // Reads need the dashboard's header, and requests a browser marks as cross-site are refused.

@@ -33,6 +33,7 @@ export async function startServe(env) {
   for (let attempt = 0; ; attempt++) {
     const port = await freePort();
     const childEnv = { ...env, SUBSET_USAGE_PORT: String(port) };
+    for (const key of Object.keys(childEnv)) if (key.startsWith('DEVFN_')) delete childEnv[key];
     const child = spawn(process.execPath, ['src/server.mjs', 'serve', '--no-open'], { cwd: hostDirectory, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
     const exited = once(child, 'exit');
     let stdout = '';

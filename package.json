@@ -14,8 +14,9 @@
     "build:usage": "npm run build --workspace=@subset.dev/ui && npm run build --workspace=@subset.dev/usage-core && npm run build --workspace=@subset.dev/usage-web && npm run build --workspace=@subset.dev/usage",
     "build:timer": "npm run build --workspace=@subset.dev/ui && npm run build --workspace=@subset.dev/timer-core && npm run build --workspace=@subset.dev/timer-web && npm run build --workspace=@subset.dev/timer",
     "build:minutes": "npm run build --workspace=@subset.dev/minutes-core && npm run build --workspace=@subset.dev/minutes",
+    "test:usage": "npm test --workspace=@subset.dev/local-access && npm test --workspace=@subset.dev/usage-core --if-present && npm run build:usage && npm test --workspace=@subset.dev/usage",
     "test:packed": "node --test scripts/packed-packages.test.mjs",
-    "test": "npm test --workspace=subset.dev && npm test --workspace=@subset.dev/local-access && npm test --workspace=@subset.dev/usage-core --if-present && npm run build:usage && npm test --workspace=@subset.dev/usage && npm test --workspace=@subset.dev/minutes-core && npm run build --workspace=@subset.dev/minutes && npm test --workspace=@subset.dev/minutes && npm run build --workspace=@subset.dev/timer-core && npm run build --workspace=@subset.dev/timer-web && npm test --workspace=@subset.dev/timer"
+    "test": "npm test --workspace=subset.dev && npm run test:usage && npm test --workspace=@subset.dev/minutes-core && npm run build --workspace=@subset.dev/minutes && npm test --workspace=@subset.dev/minutes && npm run build --workspace=@subset.dev/timer-core && npm run build --workspace=@subset.dev/timer-web && npm test --workspace=@subset.dev/timer"
   },
   "devDependencies": { "ajv": "^8.20.0" }
 }

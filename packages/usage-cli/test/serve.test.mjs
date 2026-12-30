@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { removeForeignCollectors } from '../src/own-folder.mjs';
-import { removeOpeningPages } from '../src/opening-page.mjs';
+import { removeOpeningPages } from '@subset.dev/local-access/opening-page';
 import { cookieOf, exchange, hostDirectory, linkIn, noDevFn, startServe } from './serve-fixture.mjs';
 
 /** A data and a config directory, a dashboard page, and no real sign-in of the developer's. */
@@ -451,11 +451,11 @@ test('the clean-up of opening pages removes only their own file, and a folder on
   for (const directory of [folder('0'), folder('1'), outside]) await mkdir(directory);
   for (const file of [join(folder('0'), 'open.html'), join(folder('0'), 'notes'), join(folder('1'), 'open.html'), join(outside, 'open.html')]) await writeFile(file, 'x');
   await symlink(outside, folder('2'));
-  removeOpeningPages(data);
+  removeOpeningPages(data, 'usage-open-');
   // The page of one code, whose folder was replaced by a link.
   const replaced = join(data, `usage-open-${createHash('sha256').update('code').digest('hex').slice(0, 32)}`);
   await symlink(outside, replaced);
-  removeOpeningPages(data, 'code');
+  removeOpeningPages(data, 'usage-open-', 'code');
   for (const link of [folder('2'), replaced]) assert.equal((await lstat(link)).isSymbolicLink(), true);
   assert.deepEqual(await readdir(folder('0')), ['notes']);
   await assert.rejects(stat(folder('1')), { code: 'ENOENT' });

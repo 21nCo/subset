@@ -4,13 +4,15 @@ Private, for the published Subset programs that serve a page on this computer (`
 
 | Import | What it does |
 | --- | --- |
+| `./session` | Checks the caller and serves the link and browser-request routes. |
+| `./opening-page` | Hands a one-time link to the browser through a private file and cleans it up. |
 | `./links` | One-time codes for the links that the program itself opens or prints. |
 | `./browsers` | "Use this browser": the browsers that are let in, and the requests of pages without a session. |
 | `./confirm` | The window of the system in which the person allows a browser. |
 | `./plain-name` | The first free https name of a list through Devroll, the hosts that are the page's, links of a running server, and the answer that clears a service worker of an earlier program. |
 | `./state-files` | JSON files that are replaced in one step, readable only by their owner. |
 
-A program brings its own values: its product name and the sentence that says what an allowed browser can do (`confirmBrowser`), its cookie name (`createBrowsers`, `cookieName`), its list of names (`attachFirstName`) and the import of `@devroll/dev/proxy/attach`, which stays a dependency of the published package. The HTTP routes and the page are the program's.
+A program brings its own values: its product name and the sentence that says what an allowed browser can do (`confirmBrowser`), its cookie name (`createBrowsers`, `cookieName`), its list of names (`attachFirstName`) and the import of `@devroll/dev/proxy/attach`, which stays a dependency of the published package. Each program controls the HTTP routes for its own data and actions.
 
 ## Rules
 

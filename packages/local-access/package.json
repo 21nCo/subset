@@ -7,6 +7,8 @@
     "./browsers": "./src/browsers.mjs",
     "./confirm": "./src/confirm-dialog.mjs",
     "./links": "./src/links.mjs",
+    "./opening-page": "./src/opening-page.mjs",
+    "./session": "./src/session.mjs",
     "./plain-name": "./src/plain-name.mjs",
     "./state-files": "./src/state-files.mjs"
   },
