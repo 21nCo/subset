@@ -23,6 +23,7 @@
   import Menu from '@subset.dev/ui/components/Menu.svelte';
   import MenuItem from '@subset.dev/ui/components/MenuItem.svelte';
   import IconButton from '@subset.dev/ui/components/IconButton.svelte';
+  import { confirmMenuAction } from './confirm-menu-action.js';
   import type { TimerSnapshot } from '../agent.js';
   import {
     cardModel, controlStates, focusDisplaced, focusView, formatRemaining, isArmed, keyControl, primaryControl,
@@ -94,17 +95,19 @@
     if (view?.isConnected && focusDisplaced(origin, document.activeElement, document.body)) view.focus();
   }
 
-  async function act(control: ControlName) {
-    if (busy || table[control] !== 'enabled') return;
+  async function act(control: ControlName): Promise<boolean> {
+    if (busy || table[control] !== 'enabled') return false;
     const origin = view?.contains(document.activeElement) ? document.activeElement : null;
     await oncontrol(control);
     // A control disabled while the host answers, or gone once the timer finishes, would drop focus to the page
     // and with it the view's keys; focus goes back to that control if it is usable again, else to the collapse
     // button. Focus the person moved elsewhere meanwhile stays.
     await tick();
-    if (!view?.isConnected || !focusDisplaced(origin, document.activeElement, document.body)) return;
-    const back = origin instanceof HTMLButtonElement && origin.isConnected && !origin.disabled ? origin : view;
-    back?.focus();
+    if (view?.isConnected && focusDisplaced(origin, document.activeElement, document.body)) {
+      const back = origin instanceof HTMLButtonElement && origin.isConnected && !origin.disabled ? origin : view;
+      back.focus();
+    }
+    return true;
   }
 
   /**
@@ -181,15 +184,16 @@
     {/if}
     {#if table.remove !== 'hidden'}
       <Menu icon={DotsThreeIcon} label="More actions for {definition.name}" placement="above" bind:open={menuOpen}>
-        <!-- Remove needs a second press in the same place, so the shared Menu, which closes on any chosen item, does not see the click. -->
         <MenuItem
           icon={TrashIcon}
           tone="danger"
           disabled={busy}
-          onclick={(event) => {
-            event.stopPropagation();
-            void act('remove');
-          }}
+          onclick={(event) => confirmMenuAction(event, {
+            run: () => act('remove'),
+            isArmed: () => isArmed(armed, definition.id, 'remove', clock),
+            close: () => (menuOpen = false),
+            view
+          })}
         >
           {destructiveLabel('remove')}
         </MenuItem>

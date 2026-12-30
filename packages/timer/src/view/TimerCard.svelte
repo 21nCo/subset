@@ -18,6 +18,7 @@
   import Menu from '@subset.dev/ui/components/Menu.svelte';
   import MenuItem from '@subset.dev/ui/components/MenuItem.svelte';
   import Pill from '@subset.dev/ui/components/Pill.svelte';
+  import { confirmMenuAction } from './confirm-menu-action.js';
   import type { TimerSnapshot } from '../agent.js';
   import {
     cardModel, controlStates, focusDisplaced, focusView, isArmed, keyControl, primaryControl,
@@ -102,18 +103,13 @@
     return true;
   }
 
-  async function destructive(event: MouseEvent, control: 'reset' | 'remove') {
-    // The shared Menu closes on any chosen item. These need a second press in the same place, so the menu does not
-    // see the click and is closed below instead.
-    event.stopPropagation();
-    const ran = await act(control);
-    // An ignored press (the card is busy) and a first press, which only arms it, keep the menu open. Otherwise the
-    // menu closes, and focus that was on its item moves to the card rather than to the page.
-    if (!ran || isArmed(armed, definition.id, control, clock)) return;
-    const inMenu = card?.contains(document.activeElement) ?? false;
-    menuOpen = false;
-    await tick();
-    if (inMenu && card?.isConnected && focusDisplaced(card, document.activeElement, document.body)) card.focus();
+  function destructive(event: MouseEvent, control: 'reset' | 'remove') {
+    return confirmMenuAction(event, {
+      run: () => act(control),
+      isArmed: () => isArmed(armed, definition.id, control, clock),
+      close: () => (menuOpen = false),
+      view: card
+    });
   }
 
   function onkeydown(event: KeyboardEvent) {

@@ -54,6 +54,26 @@ test('in the full page, Remove in the menu and the Reset button stay for their s
   await expect(page.getByText('No timers yet.')).toBeVisible();
 });
 
+for (const location of ['card', 'full page']) {
+  test(`a refused Remove closes the menu and shows the error on the ${location}`, async ({ page, board }) => {
+    board.run(...WORKOUT);
+    const message = 'The timer could not be removed.';
+    let requests = 0;
+    await page.route('**/api/ops/remove', (route) => {
+      requests += 1;
+      return route.fulfill({ status: 409, json: { error: { code: 'invalid_state', message } } });
+    });
+    await page.goto(board.url);
+    const card = page.getByRole('article', { name: 'Rowing' });
+    if (location === 'full page') await card.locator('header').click();
+    const timer = location === 'card' ? card : page.getByRole('region', { name: 'Rowing', exact: true });
+    await pressTwice(timer, 'Remove');
+    await expect(timer.getByText(`Remove failed: ${message}`)).toBeVisible();
+    await expect(timer.getByRole('group', { name: 'More actions for Rowing' })).toBeHidden();
+    expect(requests).toBe(1);
+  });
+}
+
 test('the Back button and B in the full page return to the start of the step, then to the step before', async ({ page, board }) => {
   const { id } = board.run(...WORKOUT).timer.definition;
   board.run('skip', id);
