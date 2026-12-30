@@ -63,6 +63,11 @@ test('a start that may not keep browsers deletes the ones an earlier start kept'
   const first = make();
   await first.settle(true);
   const { cookie, key } = await first.add({ name: 'Safari', https: true, lasting: true });
+  const unanswered = make();
+  await unanswered.settle(undefined);
+  assert.equal(unanswered.accepts(header(cookie, named), key, named), null);
+  await unanswered.remove([(await unanswered.add({ name: 'Chrome', https: false, lasting: false })).id]);
+  assert.equal(await exists(file), true);
   const second = make();
   await second.settle(false);
   assert.equal(await exists(file), false);

@@ -14,7 +14,7 @@ const matches = (value, expected) => typeof value === 'string' && timingSafeEqua
 
 /**
  * Whether a browser stays allowed after Usage stops, and so may be written to disk. This is the only place that says so.
- * Only on the https name, and only while DevFn keeps its settings from other programs of this computer.
+ * Only on the https name, and only when DevFn says that its settings go through a socket file (`settingsAccess: 'owner'`).
  */
 export const outlivesUsage = ({ https, settingsAccess }) => https === true && settingsAccess === 'owner';
 
@@ -55,8 +55,12 @@ export function createBrowsers({ file, now = Date.now, restoreMs = 15_000 }) {
   /** A removed browser must not come back with the next start. Without its new list the whole file goes. */
   const saveRemoval = () => save().catch(() => rm(file, { force: true }));
   return {
-    /** Once at the start, when it is known whether browsers stay allowed. Otherwise what an earlier start kept is deleted. */
+    /**
+     * Once at the start: true when browsers stay allowed, false when they may not any more, and what an earlier start kept
+     * is deleted. Undefined when DevFn gave no answer this time: the kept ones are not used, but stay for the next start.
+     */
     async settle(lasting) {
+      if (lasting === undefined) return;
       if (!lasting) { await rm(file, { force: true }); return; }
       const read = await readStateFile(file, validFile);
       if (read.state === 'unreadable') await rm(file, { force: true });
@@ -96,7 +100,7 @@ export function createBrowsers({ file, now = Date.now, restoreMs = 15_000 }) {
     async remove(ids) {
       const out = ids.filter((id) => records.has(id));
       for (const id of out) { removed.set(id, { record: records.get(id), at: now() }); records.delete(id); }
-      if (out.length) await saveRemoval();
+      if (out.some((id) => removed.get(id).record.lasting)) await saveRemoval();
       return out;
     },
     /** Undo: puts back what was removed a moment ago. */
@@ -104,7 +108,7 @@ export function createBrowsers({ file, now = Date.now, restoreMs = 15_000 }) {
       for (const [id, { at }] of removed) if (now() - at > restoreMs) removed.delete(id);
       const back = ids.filter((id) => removed.has(id) && records.size < MAX_BROWSERS);
       for (const id of back) { records.set(id, removed.get(id).record); removed.delete(id); }
-      if (back.length) await save().catch(() => { for (const id of back) records.get(id).lasting = false; });
+      if (back.some((id) => records.get(id).lasting)) await save().catch(() => { for (const id of back) records.get(id).lasting = false; });
       return back;
     },
     close: () => writing.catch(() => {}),
