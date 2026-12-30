@@ -1,3 +1,6 @@
+# Pin the gem CI installs: newer releases write a different preferredProjectObjectVersion, so a plain require would
+# make the committed project depend on whichever xcodeproj the host happens to have.
+gem "xcodeproj", "= 1.27.0"
 require "xcodeproj"
 require "fileutils"
 
@@ -139,6 +142,11 @@ end
 emoji_kit_build_file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
 emoji_kit_build_file.product_ref = emoji_kit_product
 frameworks.files << emoji_kit_build_file
+
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 
 # Remove the old project only after generation has succeeded, so a failure leaves it intact.
 FileUtils.rm_rf(project_path) if File.exist?(project_path)

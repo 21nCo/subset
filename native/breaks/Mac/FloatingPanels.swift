@@ -30,8 +30,8 @@ private final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { allowsKey }
 }
 
-/// Accepts the first click, so a button in an inactive panel responds immediately.
-private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+/// Accepts the first click, so a button in an inactive panel or window responds immediately.
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 

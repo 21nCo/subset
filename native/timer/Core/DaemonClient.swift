@@ -1,9 +1,13 @@
 import Foundation
 import Network
+import os
 
 /// The files the per-user daemon owns (packages/timer-cli/src/daemon/paths.mjs).
 public struct DaemonPaths: Equatable, Sendable {
     public var dataDir: String
+    var state: String { Self.join(dataDir, "state.json") }
+    var scheduler: String { Self.join(dataDir, "scheduler.json") }
+    var plays: String { Self.join(dataDir, "plays.json") }
     public var socket: String { Self.join(dataDir, "daemon.sock") }
     public var log: String { Self.join(dataDir, "daemon.log") }
     public var lock: String { Self.join(dataDir, "daemon.lock") }
@@ -47,6 +51,11 @@ public enum DaemonError: Error, Equatable, LocalizedError {
     /// The daemon refused the request, for example an operation on a timer in the wrong state.
     case rejected(status: Int, TimerError)
     case unsupportedSchema(Int)
+    /// No daemon starts: a newer Timer wrote `state.json`, with this schema version (store.mjs `StoreTooNewError`).
+    case storeTooNew(Int)
+
+    /// What `storeTooNew` says, a sentence for each line of the menu. The versions go to the log.
+    public static let storeTooNewLines = ["This data was saved by a newer version of Timer.", "Update Timer to use it."]
 
     public var errorDescription: String? {
         switch self {
@@ -57,6 +66,7 @@ public enum DaemonError: Error, Equatable, LocalizedError {
         case .shuttingDown: "The Timer daemon is shutting down."
         case .rejected(_, let error): error.message
         case .unsupportedSchema(let version): "The Timer daemon uses schema version \(version); this app reads version \(supportedSchemaVersion). Update the app and the CLI together."
+        case .storeTooNew: Self.storeTooNewLines.joined(separator: " ")
         }
     }
 }
@@ -77,7 +87,7 @@ public struct DaemonClient: Sendable {
         defer { connection.cancel() }
         connection.setDeadline(timeout)
         try await connection.open()
-        try await connection.send(Self.request(method, path, body: body))
+        await connection.send(Self.request(method, path, body: body))
         var parser = HTTPResponseParser()
         var status: Int?
         var data = Data()
@@ -143,9 +153,11 @@ public struct DaemonClient: Sendable {
         return try Self.decode(PresetList.self, status: reply.status, body: reply.body).presets
     }
 
-    /// Runs an operation, such as `start` or `pause`, and decodes its result as `T`.
+    /// Runs an operation, such as `start` or `pause`, and decodes its result as `T`. An older daemon that is idle is
+    /// stopped first, so this throws `.notListening` and `ensureRunning` starts this version's.
     @discardableResult
     public func perform<T: Decodable>(_ operation: String, _ input: OperationInput, as type: T.Type = TimerResult.self) async throws -> T {
+        await retireOlderDaemon()
         let reply = try await send("POST", "/v1/ops/\(operation)", body: try JSONEncoder().encode(input))
         return try Self.decode(T.self, status: reply.status, body: reply.body)
     }
@@ -159,7 +171,7 @@ public struct DaemonClient: Sendable {
         do {
             connection.setDeadline(10)
             try await connection.open()
-            try await connection.send(Self.request("GET", "/v1/events", body: nil))
+            await connection.send(Self.request("GET", "/v1/events", body: nil))
             let reader = EventReader(connection: connection, idleTimeout: streamIdleTimeout)
             var head: HTTPResponseHead?
             while head == nil {
@@ -186,11 +198,76 @@ public struct DaemonClient: Sendable {
     /// down, calls `launch`, again once it has exited while no live process holds the lock, and waits for its socket.
     /// While a live process still holds the lock, such as a daemon finishing its sink's plays, it waits up to
     /// `lockedExtra` longer (client.mjs `LOCKED_START_EXTRA_MS`), and a daemon launched once it lets go gets the whole
-    /// `timeout`.
+    /// `timeout`. A daemon older than `bundledDaemonVersion` is replaced if it is idle.
     public func ensureRunning(timeout: TimeInterval = 3, lockedExtra: TimeInterval = 6, maxLaunches: Int = 3,
                               launch: @Sendable () throws -> LaunchedDaemon) async throws {
-        try await ensureRunning(timeout: timeout, lockedExtra: lockedExtra, maxLaunches: maxLaunches, probe: { _ = try await info(timeout: $0) },
-                                lockHeld: { DaemonLock.held(at: paths.lock) }, launch: launch)
+        await retireOlderDaemon()
+        do {
+            try await ensureRunning(timeout: timeout, lockedExtra: lockedExtra, maxLaunches: maxLaunches, probe: { _ = try await info(timeout: $0) },
+                                    lockHeld: { DaemonLock.held(at: paths.lock) }, launch: launch)
+        } catch {
+            if let version = newerStoreVersion() { throw DaemonError.storeTooNew(version) }
+            throw error
+        }
+    }
+
+    /// The schema version of `state.json` when it is above the one this app and its daemon know.
+    private func newerStoreVersion() -> Int? {
+        struct Store: Decodable { var schemaVersion: Int }
+        guard let data = FileManager.default.contents(atPath: paths.state),
+              let version = (try? JSONDecoder().decode(Store.self, from: data))?.schemaVersion else { return nil }
+        return version > supportedSchemaVersion ? version : nil
+    }
+
+    /// The data folders whose older daemon this process has stopped. Each is stopped at most once, so an app whose
+    /// CLI reports an older version than `bundledDaemonVersion` cannot keep stopping the daemon it started.
+    private static let retired = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    /// Stops a listening daemon older than `current`, such as one an update left in memory, once it is idle, and waits
+    /// for it to go (client.mjs `retireOlder`). It is stopped by a signal to the process that both answered and holds
+    /// `daemon.lock`, as a shutdown request could reach the daemon another client has just started in its place.
+    /// Anything that cannot be told leaves the daemon running.
+    func retireOlderDaemon(than current: String = bundledDaemonVersion, timeout: TimeInterval = 3) async {
+        guard !Self.retired.withLock({ $0.contains(paths.dataDir) }),
+              let info = try? await self.info(timeout: 2), DaemonVersion.isOlder(info.version, than: current), await isIdle(),
+              let pid = pid_t(exactly: info.pid), pid != getpid(), DaemonLock.holder(at: paths.lock) == pid,
+              Self.retired.withLock({ $0.insert(paths.dataDir).inserted }), kill(pid, SIGTERM) == 0 else { return }
+        let deadline = ContinuousClock.now + .seconds(timeout)
+        while ContinuousClock.now < deadline, DaemonLock.holder(at: paths.lock) == pid {
+            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }
+        }
+    }
+
+    /// Whether the daemon runs no timer and plays no alert. A timer whose time is up counts as running until the daemon
+    /// has recorded its alert, so the timers are read before the files. Only the statuses are decoded, so a daemon with
+    /// an older schema can be told idle too.
+    private func isIdle() async -> Bool {
+        struct Board: Decodable {
+            struct Content: Decodable { var timers: [Item] }
+            struct Item: Decodable { var runtime: State }
+            struct State: Decodable { var status: String }
+            var structuredContent: Content
+        }
+        guard let reply = try? await send("GET", "/v1/timers", timeout: 2), reply.status == 200,
+              let board = try? JSONDecoder().decode(Board.self, from: reply.body) else { return false }
+        return board.structuredContent.timers.allSatisfy { $0.runtime.status != "running" } && Self.noAlertPlaying(paths)
+    }
+
+    /// Whether the daemon's files show no alert waiting for, held by or playing in its handler or its sink; false when
+    /// one cannot be read.
+    static func noAlertPlaying(_ paths: DaemonPaths) -> Bool {
+        func read(_ path: String) -> [String: Any]? {
+            guard let data = FileManager.default.contents(atPath: path) else {
+                return FileManager.default.fileExists(atPath: path) ? nil : [:]
+            }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+        func none(_ list: Any?) -> Bool { list == nil || (list as? [Any])?.isEmpty == true }
+        func finished(_ list: Any?) -> Bool {
+            list == nil || (list as? [[String: Any]])?.allSatisfy { $0["finished"] as? Bool == true } == true
+        }
+        guard let scheduler = read(paths.scheduler), let journal = read(paths.plays) else { return false }
+        return none(scheduler["handoffs"]) && none(scheduler["acknowledged"]) && finished(scheduler["plays"]) && finished(journal["plays"])
     }
 
     func ensureRunning(timeout: TimeInterval, lockedExtra: TimeInterval = 6, maxLaunches: Int, probe: (TimeInterval) async throws -> Void,
@@ -221,6 +298,34 @@ public struct DaemonClient: Sendable {
             }
         }
         throw lastError is DaemonError ? lastError : DaemonError.connectionFailed(String(describing: lastError))
+    }
+}
+
+/// Semver order of daemon versions, as version.mjs has it.
+enum DaemonVersion {
+    /// A daemon from before versions were reported (nil) is older; a version that cannot be read is not.
+    static func isOlder(_ version: String?, than current: String) -> Bool {
+        guard let version else { return true }
+        guard let left = parse(version), let right = parse(current) else { return false }
+        if left.core != right.core { return left.core.lexicographicallyPrecedes(right.core) }
+        // A prerelease comes before its release.
+        if left.prerelease.isEmpty || right.prerelease.isEmpty { return !left.prerelease.isEmpty && right.prerelease.isEmpty }
+        for (one, other) in zip(left.prerelease, right.prerelease) where one != other {
+            switch (Int(one), Int(other)) {
+            case let (number?, otherNumber?): return number < otherNumber
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return one < other
+            }
+        }
+        return left.prerelease.count < right.prerelease.count
+    }
+
+    private static func parse(_ version: String) -> (core: [Int], prerelease: [String])? {
+        guard let match = version.wholeMatch(of: /([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?/) else { return nil }
+        let core = [match.1, match.2, match.3].compactMap { Int($0) }
+        guard core.count == 3 else { return nil }
+        return (core, match.4?.split(separator: ".").map(String.init) ?? [])
     }
 }
 
@@ -316,9 +421,13 @@ final class SocketConnection: @unchecked Sendable {
                     switch state {
                     case .ready: once.run { continuation.resume() }
                     // A missing socket leaves the connection waiting to retry; this client fails at once instead.
+                    // Once open, it also fails when the daemon closes its end, which it does right after a reply;
+                    // cancelling it then would throw away a reply that has not been read yet.
                     case .waiting(let error), .failed(let error):
-                        connection.cancel()
-                        once.run { continuation.resume(throwing: mapped(error)) }
+                        once.run {
+                            connection.cancel()
+                            continuation.resume(throwing: mapped(error))
+                        }
                     case .cancelled: once.run { continuation.resume(throwing: mapped(CancellationError())) }
                     default: break
                     }
@@ -330,11 +439,10 @@ final class SocketConnection: @unchecked Sendable {
         }
     }
 
-    func send(_ data: Data) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            connection.send(content: data, completion: .contentProcessed { [self] error in
-                if let error { continuation.resume(throwing: mapped(error)) } else { continuation.resume() }
-            })
+    /// Sends `data`. An error is left to the next `receive()`: the daemon may already have replied and closed its end.
+    func send(_ data: Data) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            connection.send(content: data, completion: .contentProcessed { _ in continuation.resume() })
         }
     }
 

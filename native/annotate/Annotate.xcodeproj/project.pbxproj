@@ -7,44 +7,57 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		4ADF57EE61CA800760D5C44D /* AnnotateApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C74A64549B006483C4580BB /* AnnotateApp.swift */; };
-		643D554354A768D3C7138401 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E2A6874FF418E2A6356CCBBD /* Assets.xcassets */; };
-		6F03874A49C7C837FF6001FB /* AnnotateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BAB1F5424EB2BA8F3FFDFBF /* AnnotateTests.swift */; };
-		7EF5936BBE42CD9582AE7C76 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 415221B2B5F96E1B60CF81CF /* ContentView.swift */; };
-		D9610F1682A3B485E9CBDCE8 /* PDFAnnotatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1279EFC47B686284F7B25C5 /* PDFAnnotatorView.swift */; };
-		F9D93EEFEC837C2DC3121D99 /* PDFDocumentStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EC45A64B266F31E320B9E57 /* PDFDocumentStore.swift */; };
+		44EE5F2468DFB4FD60A01292F6FD3321 /* ReleaseSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0693ECA56500EAE27E101FA7CE137F0A /* ReleaseSafetyTests.swift */; };
+		49DC1D41B65FE9FF0E060393E1992782 /* AnnotateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BD99BE1439FA4B6977BF89F3CAD1B5 /* AnnotateTests.swift */; };
+		4BDE02CE6A01421A17E427AF58C51BD7 /* DocumentPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28BC111B669B26C3B82DDBDC44B03425 /* DocumentPrompts.swift */; };
+		55F46A5E42A77412C3187C0CC3BDB413 /* PDFAnnotatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2594919857811CCCD9C5240823D84006 /* PDFAnnotatorView.swift */; };
+		6D01C2D7C29BCC8FB6641BA44C34D13D /* PDFDocumentStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AEE8005E3FA51F4720C04935B1CEA1E /* PDFDocumentStore.swift */; };
+		71067915FFDE753D6A718C50829F6860 /* PDFRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6059E3000466685A12DC34727282EDC9 /* PDFRecovery.swift */; };
+		7BB3E0365AFA9C230BD2C20968A40620 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7636606577329AFE4DD882F539C43312 /* Assets.xcassets */; };
+		7C46A5784F05F7EBB25512B17C1C90CC /* PDFExportRisks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D45C4FC4A7138B9ED91437FAB5EFE71 /* PDFExportRisks.swift */; };
+		AE273E244E2138E29B7D362252E79FBF /* QuitCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 006B214EC1E6D0CA3F09C60D5706F55E /* QuitCoordinator.swift */; };
+		BC59CD6CA6ADC70440C42BB476A203E8 /* OpenAnotherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 632B0D822AECBB6258205D9A8F5F2CB4 /* OpenAnotherTests.swift */; };
+		D34F60952D8304E271723176219FF74C /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AC2A2C3BF28C187851AAB0ABAE53150 /* ContentView.swift */; };
+		F4626A1D477D8DE578A73F420E57A49A /* AnnotateApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDE329C5ACB76B994D747ACF3A0F2B22 /* AnnotateApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		6E9FDBB588CF31A5B02B4C43 /* PBXContainerItemProxy */ = {
+		4A6F34945029580DEC66C65CDDFC28F3 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
-			containerPortal = 325951E981F2C456015201FE /* Project object */;
+			containerPortal = C5DA6BC1534E75A728CFEACAD2F02DAC /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = 8252F8E12CAFF168430D3CE9;
+			remoteGlobalIDString = 2A53C70FAC08D29DF0A8BFAFBEEA31AC;
 			remoteInfo = Annotate;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		0C74A64549B006483C4580BB /* AnnotateApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AnnotateApp.swift; sourceTree = "<group>"; };
-		3CCB0AF678830CBE14D0428B /* Annotate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Annotate.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		415221B2B5F96E1B60CF81CF /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		6BAB1F5424EB2BA8F3FFDFBF /* AnnotateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AnnotateTests.swift; sourceTree = "<group>"; };
-		7EC45A64B266F31E320B9E57 /* PDFDocumentStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PDFDocumentStore.swift; sourceTree = "<group>"; };
-		C12AC97D1EE08D0052604C0F /* AnnotateTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AnnotateTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		D1279EFC47B686284F7B25C5 /* PDFAnnotatorView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PDFAnnotatorView.swift; sourceTree = "<group>"; };
-		E2A6874FF418E2A6356CCBBD /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		006B214EC1E6D0CA3F09C60D5706F55E /* QuitCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuitCoordinator.swift; sourceTree = "<group>"; };
+		0693ECA56500EAE27E101FA7CE137F0A /* ReleaseSafetyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReleaseSafetyTests.swift; sourceTree = "<group>"; };
+		2594919857811CCCD9C5240823D84006 /* PDFAnnotatorView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PDFAnnotatorView.swift; sourceTree = "<group>"; };
+		28BC111B669B26C3B82DDBDC44B03425 /* DocumentPrompts.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DocumentPrompts.swift; sourceTree = "<group>"; };
+		578FB778B06E9582212582668BA4000B /* Annotate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Annotate.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6059E3000466685A12DC34727282EDC9 /* PDFRecovery.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PDFRecovery.swift; sourceTree = "<group>"; };
+		632B0D822AECBB6258205D9A8F5F2CB4 /* OpenAnotherTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OpenAnotherTests.swift; sourceTree = "<group>"; };
+		748068722AD123DA1141EF10330BE044 /* Annotate.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Annotate.entitlements; sourceTree = "<group>"; };
+		7636606577329AFE4DD882F539C43312 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7AC2A2C3BF28C187851AAB0ABAE53150 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		8D45C4FC4A7138B9ED91437FAB5EFE71 /* PDFExportRisks.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PDFExportRisks.swift; sourceTree = "<group>"; };
+		9AEE8005E3FA51F4720C04935B1CEA1E /* PDFDocumentStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PDFDocumentStore.swift; sourceTree = "<group>"; };
+		B2BD99BE1439FA4B6977BF89F3CAD1B5 /* AnnotateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AnnotateTests.swift; sourceTree = "<group>"; };
+		CDE329C5ACB76B994D747ACF3A0F2B22 /* AnnotateApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AnnotateApp.swift; sourceTree = "<group>"; };
+		DF096C4BE4EC598F973853596C524FAC /* AnnotateTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AnnotateTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		47BD7D8E7024AE2D7A606C6E /* Frameworks */ = {
+		0556C8E6429F682460A7471FAB507929 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		76C590865625D7BBF58AB98A /* Frameworks */ = {
+		41BB2A466F04DEA04E56C58FA1EB825A /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -54,100 +67,89 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		161B677AEFC2455E1A829C95 /* Products */ = {
+		34D006526549C44FFA90DC402A88EC17 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				3CCB0AF678830CBE14D0428B /* Annotate.app */,
-				C12AC97D1EE08D0052604C0F /* AnnotateTests.xctest */,
+				578FB778B06E9582212582668BA4000B /* Annotate.app */,
+				DF096C4BE4EC598F973853596C524FAC /* AnnotateTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		1D6FB017E9BE4B111714305B /* Features */ = {
+		5AF6F02689EF47623A1DA8CD2F6B7A2E /* PDFAnnotation */ = {
 			isa = PBXGroup;
 			children = (
-				5F1DCD4A4781C6DE5E4A8F6A /* PDFAnnotation */,
+				2594919857811CCCD9C5240823D84006 /* PDFAnnotatorView.swift */,
+				9AEE8005E3FA51F4720C04935B1CEA1E /* PDFDocumentStore.swift */,
+				8D45C4FC4A7138B9ED91437FAB5EFE71 /* PDFExportRisks.swift */,
+				6059E3000466685A12DC34727282EDC9 /* PDFRecovery.swift */,
+			);
+			name = PDFAnnotation;
+			path = PDFAnnotation;
+			sourceTree = "<group>";
+		};
+		7718D8051DABDA740FDB7DAD8952ADCF /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				5AF6F02689EF47623A1DA8CD2F6B7A2E /* PDFAnnotation */,
 			);
 			name = Features;
 			path = Features;
 			sourceTree = "<group>";
 		};
-		2C5A91E5239E660A7CCB73FD /* Annotate */ = {
+		93F544223A3E7620972DDF9A807E23DF = {
 			isa = PBXGroup;
 			children = (
-				1D6FB017E9BE4B111714305B /* Features */,
-				0C74A64549B006483C4580BB /* AnnotateApp.swift */,
-				415221B2B5F96E1B60CF81CF /* ContentView.swift */,
-				E2A6874FF418E2A6356CCBBD /* Assets.xcassets */,
+				34D006526549C44FFA90DC402A88EC17 /* Products */,
+				D2677C2C29BA1D6173CB82B27EED79C6 /* Frameworks */,
+				A2D28B9B0343C0A267FE56FD4AEC10BF /* Annotate */,
+				D6C31CC49048C8062E947C8529B467B8 /* Tests */,
+			);
+			sourceTree = "<group>";
+		};
+		A2D28B9B0343C0A267FE56FD4AEC10BF /* Annotate */ = {
+			isa = PBXGroup;
+			children = (
+				7718D8051DABDA740FDB7DAD8952ADCF /* Features */,
+				CDE329C5ACB76B994D747ACF3A0F2B22 /* AnnotateApp.swift */,
+				7AC2A2C3BF28C187851AAB0ABAE53150 /* ContentView.swift */,
+				28BC111B669B26C3B82DDBDC44B03425 /* DocumentPrompts.swift */,
+				006B214EC1E6D0CA3F09C60D5706F55E /* QuitCoordinator.swift */,
+				7636606577329AFE4DD882F539C43312 /* Assets.xcassets */,
+				748068722AD123DA1141EF10330BE044 /* Annotate.entitlements */,
 			);
 			name = Annotate;
 			path = Annotate;
 			sourceTree = "<group>";
 		};
-		4B9FE001C763A0FBA5A838C4 /* Frameworks */ = {
+		D2677C2C29BA1D6173CB82B27EED79C6 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		5F1DCD4A4781C6DE5E4A8F6A /* PDFAnnotation */ = {
+		D6C31CC49048C8062E947C8529B467B8 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
-				D1279EFC47B686284F7B25C5 /* PDFAnnotatorView.swift */,
-				7EC45A64B266F31E320B9E57 /* PDFDocumentStore.swift */,
-			);
-			name = PDFAnnotation;
-			path = PDFAnnotation;
-			sourceTree = "<group>";
-		};
-		698897CC8B94F0FCE155F397 /* Tests */ = {
-			isa = PBXGroup;
-			children = (
-				6BAB1F5424EB2BA8F3FFDFBF /* AnnotateTests.swift */,
+				B2BD99BE1439FA4B6977BF89F3CAD1B5 /* AnnotateTests.swift */,
+				632B0D822AECBB6258205D9A8F5F2CB4 /* OpenAnotherTests.swift */,
+				0693ECA56500EAE27E101FA7CE137F0A /* ReleaseSafetyTests.swift */,
 			);
 			name = Tests;
 			path = Tests;
 			sourceTree = "<group>";
 		};
-		E204E6CC287E0FAD12052F74 = {
-			isa = PBXGroup;
-			children = (
-				161B677AEFC2455E1A829C95 /* Products */,
-				4B9FE001C763A0FBA5A838C4 /* Frameworks */,
-				2C5A91E5239E660A7CCB73FD /* Annotate */,
-				698897CC8B94F0FCE155F397 /* Tests */,
-			);
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		6B541994F5E9444A4603DFFC /* AnnotateTests */ = {
+		2A53C70FAC08D29DF0A8BFAFBEEA31AC /* Annotate */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 502BA4BC5F4041D84185886B /* Build configuration list for PBXNativeTarget "AnnotateTests" */;
+			buildConfigurationList = DA87283126CE3427E6AB725D56671410 /* Build configuration list for PBXNativeTarget "Annotate" */;
 			buildPhases = (
-				5FE49D8A626F3F4897BA7E67 /* Sources */,
-				76C590865625D7BBF58AB98A /* Frameworks */,
-				05936F9A60F90BEA93CF95CD /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				2617367B3387D8B0C5269E48 /* PBXTargetDependency */,
-			);
-			name = AnnotateTests;
-			productName = AnnotateTests;
-			productReference = C12AC97D1EE08D0052604C0F /* AnnotateTests.xctest */;
-			productType = "com.apple.product-type.bundle.unit-test";
-		};
-		8252F8E12CAFF168430D3CE9 /* Annotate */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 49E5A9296BE990EBB676DA1C /* Build configuration list for PBXNativeTarget "Annotate" */;
-			buildPhases = (
-				067F3119621484D6A294FF55 /* Sources */,
-				47BD7D8E7024AE2D7A606C6E /* Frameworks */,
-				3ABADEB7DE2A556E6194639E /* Resources */,
+				CF9ADA9D2B67DA9FAF49A33F1AE673B8 /* Sources */,
+				41BB2A466F04DEA04E56C58FA1EB825A /* Frameworks */,
+				E3A9A6B563DCD3B2B68090922EDB7A96 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -155,28 +157,46 @@
 			);
 			name = Annotate;
 			productName = Annotate;
-			productReference = 3CCB0AF678830CBE14D0428B /* Annotate.app */;
+			productReference = 578FB778B06E9582212582668BA4000B /* Annotate.app */;
 			productType = "com.apple.product-type.application";
+		};
+		745678A81079E4A7D0150372BC845F6F /* AnnotateTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D3A6FC533B3695DBE34AFE4B80FB1D71 /* Build configuration list for PBXNativeTarget "AnnotateTests" */;
+			buildPhases = (
+				DDFC94C32CDF4C92F652C82118D6C29E /* Sources */,
+				0556C8E6429F682460A7471FAB507929 /* Frameworks */,
+				88168B3896A0E4830E72180BB4F89655 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				33A9404EE9FFF199AFDFD65CA95F2D60 /* PBXTargetDependency */,
+			);
+			name = AnnotateTests;
+			productName = AnnotateTests;
+			productReference = DF096C4BE4EC598F973853596C524FAC /* AnnotateTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		325951E981F2C456015201FE /* Project object */ = {
+		C5DA6BC1534E75A728CFEACAD2F02DAC /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				LastSwiftUpdateCheck = 2640;
 				LastUpgradeCheck = 2640;
 				TargetAttributes = {
-					6B541994F5E9444A4603DFFC = {
+					2A53C70FAC08D29DF0A8BFAFBEEA31AC = {
 						CreatedOnToolsVersion = 26.4;
-						TestTargetID = 8252F8E12CAFF168430D3CE9;
 					};
-					8252F8E12CAFF168430D3CE9 = {
+					745678A81079E4A7D0150372BC845F6F = {
 						CreatedOnToolsVersion = 26.4;
+						TestTargetID = 2A53C70FAC08D29DF0A8BFAFBEEA31AC;
 					};
 				};
 			};
-			buildConfigurationList = 52B07142A36F9EB05BC46128 /* Build configuration list for PBXProject "Annotate" */;
+			buildConfigurationList = 7300F7CF5FC249184CEC236FC80A0F1C /* Build configuration list for PBXProject "Annotate" */;
 			compatibilityVersion = "Xcode 3.2";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -184,135 +204,76 @@
 				en,
 				Base,
 			);
-			mainGroup = E204E6CC287E0FAD12052F74;
+			mainGroup = 93F544223A3E7620972DDF9A807E23DF;
 			minimizedProjectReferenceProxies = 0;
 			preferredProjectObjectVersion = 77;
-			productRefGroup = 161B677AEFC2455E1A829C95 /* Products */;
+			productRefGroup = 34D006526549C44FFA90DC402A88EC17 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				8252F8E12CAFF168430D3CE9 /* Annotate */,
-				6B541994F5E9444A4603DFFC /* AnnotateTests */,
+				2A53C70FAC08D29DF0A8BFAFBEEA31AC /* Annotate */,
+				745678A81079E4A7D0150372BC845F6F /* AnnotateTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		05936F9A60F90BEA93CF95CD /* Resources */ = {
+		88168B3896A0E4830E72180BB4F89655 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		3ABADEB7DE2A556E6194639E /* Resources */ = {
+		E3A9A6B563DCD3B2B68090922EDB7A96 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				643D554354A768D3C7138401 /* Assets.xcassets in Resources */,
+				7BB3E0365AFA9C230BD2C20968A40620 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		067F3119621484D6A294FF55 /* Sources */ = {
+		CF9ADA9D2B67DA9FAF49A33F1AE673B8 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				4ADF57EE61CA800760D5C44D /* AnnotateApp.swift in Sources */,
-				7EF5936BBE42CD9582AE7C76 /* ContentView.swift in Sources */,
-				D9610F1682A3B485E9CBDCE8 /* PDFAnnotatorView.swift in Sources */,
-				F9D93EEFEC837C2DC3121D99 /* PDFDocumentStore.swift in Sources */,
+				F4626A1D477D8DE578A73F420E57A49A /* AnnotateApp.swift in Sources */,
+				D34F60952D8304E271723176219FF74C /* ContentView.swift in Sources */,
+				4BDE02CE6A01421A17E427AF58C51BD7 /* DocumentPrompts.swift in Sources */,
+				AE273E244E2138E29B7D362252E79FBF /* QuitCoordinator.swift in Sources */,
+				55F46A5E42A77412C3187C0CC3BDB413 /* PDFAnnotatorView.swift in Sources */,
+				6D01C2D7C29BCC8FB6641BA44C34D13D /* PDFDocumentStore.swift in Sources */,
+				7C46A5784F05F7EBB25512B17C1C90CC /* PDFExportRisks.swift in Sources */,
+				71067915FFDE753D6A718C50829F6860 /* PDFRecovery.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		5FE49D8A626F3F4897BA7E67 /* Sources */ = {
+		DDFC94C32CDF4C92F652C82118D6C29E /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6F03874A49C7C837FF6001FB /* AnnotateTests.swift in Sources */,
+				49DC1D41B65FE9FF0E060393E1992782 /* AnnotateTests.swift in Sources */,
+				BC59CD6CA6ADC70440C42BB476A203E8 /* OpenAnotherTests.swift in Sources */,
+				44EE5F2468DFB4FD60A01292F6FD3321 /* ReleaseSafetyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		2617367B3387D8B0C5269E48 /* PBXTargetDependency */ = {
+		33A9404EE9FFF199AFDFD65CA95F2D60 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = Annotate;
-			target = 8252F8E12CAFF168430D3CE9 /* Annotate */;
-			targetProxy = 6E9FDBB588CF31A5B02B4C43 /* PBXContainerItemProxy */;
+			target = 2A53C70FAC08D29DF0A8BFAFBEEA31AC /* Annotate */;
+			targetProxy = 4A6F34945029580DEC66C65CDDFC28F3 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		60C154C4BF8BE05CA10DDD09 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Annotate;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.annotate;
-				PRODUCT_NAME = Annotate;
-				SDKROOT = iphoneos;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = YES;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
-		6DD7D02C30CAF9A185659665 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Annotate;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.annotate;
-				PRODUCT_NAME = Annotate;
-				SDKROOT = iphoneos;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = YES;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
-		904CB333AF5B556ED45F1F06 /* Release */ = {
+		25D248E7C8B86339BABA497B17C2B0DE /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -366,7 +327,7 @@
 			};
 			name = Release;
 		};
-		980A04D744A4C8F8754BC6C7 /* Debug */ = {
+		805601BDBB659695765580FF153E6267 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
@@ -388,7 +349,7 @@
 			};
 			name = Debug;
 		};
-		BC20D7B6369B4612AC3F71C6 /* Debug */ = {
+		9532360AF31197BF49B5C3C9872E6644 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -449,7 +410,43 @@
 			};
 			name = Debug;
 		};
-		F270349595A19DAF47920E7C /* Release */ = {
+		E1A90DDFBD0BF98781E3C13F5366AE9A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Annotate/Annotate.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Annotate;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.annotate;
+				PRODUCT_NAME = Annotate;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E64A1A041319635CDCF34A89989AFFE9 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
@@ -472,37 +469,72 @@
 			};
 			name = Release;
 		};
+		E7C9A3B46718A21ED159EDBA07DE639E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Annotate/Annotate.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Annotate;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.annotate;
+				PRODUCT_NAME = Annotate;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		49E5A9296BE990EBB676DA1C /* Build configuration list for PBXNativeTarget "Annotate" */ = {
+		7300F7CF5FC249184CEC236FC80A0F1C /* Build configuration list for PBXProject "Annotate" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				6DD7D02C30CAF9A185659665 /* Release */,
-				60C154C4BF8BE05CA10DDD09 /* Debug */,
+				9532360AF31197BF49B5C3C9872E6644 /* Debug */,
+				25D248E7C8B86339BABA497B17C2B0DE /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		502BA4BC5F4041D84185886B /* Build configuration list for PBXNativeTarget "AnnotateTests" */ = {
+		D3A6FC533B3695DBE34AFE4B80FB1D71 /* Build configuration list for PBXNativeTarget "AnnotateTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				F270349595A19DAF47920E7C /* Release */,
-				980A04D744A4C8F8754BC6C7 /* Debug */,
+				E64A1A041319635CDCF34A89989AFFE9 /* Release */,
+				805601BDBB659695765580FF153E6267 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		52B07142A36F9EB05BC46128 /* Build configuration list for PBXProject "Annotate" */ = {
+		DA87283126CE3427E6AB725D56671410 /* Build configuration list for PBXNativeTarget "Annotate" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				BC20D7B6369B4612AC3F71C6 /* Debug */,
-				904CB333AF5B556ED45F1F06 /* Release */,
+				E1A90DDFBD0BF98781E3C13F5366AE9A /* Release */,
+				E7C9A3B46718A21ED159EDBA07DE639E /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};
-	rootObject = 325951E981F2C456015201FE /* Project object */;
+	rootObject = C5DA6BC1534E75A728CFEACAD2F02DAC /* Project object */;
 }

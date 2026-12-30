@@ -177,7 +177,18 @@
     {/if}
     {#if table.remove !== 'hidden'}
       <Menu icon={DotsThreeIcon} label="More actions for {definition.name}" placement="above" bind:open={menuOpen}>
-        <MenuItem icon={TrashIcon} tone="danger" disabled={busy} onclick={() => act('remove')}>{destructiveLabel('remove')}</MenuItem>
+        <!-- Remove needs a second press in the same place, so the shared Menu, which closes on any chosen item, does not see the click. -->
+        <MenuItem
+          icon={TrashIcon}
+          tone="danger"
+          disabled={busy}
+          onclick={(event) => {
+            event.stopPropagation();
+            void act('remove');
+          }}
+        >
+          {destructiveLabel('remove')}
+        </MenuItem>
       </Menu>
     {/if}
   </div>

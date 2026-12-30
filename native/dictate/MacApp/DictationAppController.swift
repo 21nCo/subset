@@ -16,6 +16,8 @@ final class DictationAppController: ObservableObject {
         self.manager = manager
         startHotkeyMonitoring()
         observeRecordingState()
+        observeAccessibility()
+        watchPermissions()
     }
 
     deinit {
@@ -53,6 +55,25 @@ final class DictationAppController: ObservableObject {
                 manager.cancelDictation()
             }
         )
+    }
+
+    /// Makes fn work as soon as Accessibility is granted, without a relaunch.
+    private func observeAccessibility() {
+        manager.$isAccessibilityTrusted
+            .removeDuplicates()
+            .sink { [weak self] isTrusted in
+                if isTrusted { self?.hotkeyMonitor.reinstallMonitors() }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Permissions are given and removed in System Settings without telling the app, also while the window is
+    /// closed, so they are re-read for as long as the app runs. Only a change is published.
+    private func watchPermissions() {
+        let timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.manager.refreshPermissionStatus() }
+        }
+        timer.tolerance = 0.5
     }
 
     private func observeRecordingState() {

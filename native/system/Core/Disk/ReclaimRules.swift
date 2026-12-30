@@ -95,7 +95,7 @@ public struct ReclaimRule: Equatable, Sendable, Identifiable {
 /// The closed, versioned catalog of reclaim rules. The acceptance set is exactly these; other candidates are SET-61
 /// follow-ups. A change to a rule's meaning raises `catalogVersion`, which the agent helper's JSON reports (SET-52).
 public enum ReclaimRules {
-    public static let catalogVersion = 1
+    public static let catalogVersion = 2
 
     /// A `node_modules` folder is stale when nothing else in its project has been touched for longer than this.
     public static let staleNodeModulesAge: TimeInterval = 30 * 86_400
@@ -136,9 +136,9 @@ public enum ReclaimRules {
         ReclaimRule(
             id: .staleNodeModules, name: "Stale node_modules",
             location: "node_modules in project folders under ~ untouched for 30 days",
-            risk: .safe, cleanup: .trash, yield: .movesAllMeasuredToTrash,
-            explanation: "Packages installed for a JavaScript project whose files have not changed for 30 days.",
-            rebuild: "Running npm install, pnpm install, or yarn in the project installs them again.",
+            risk: .review, cleanup: .trashEachItem, yield: .movesAllMeasuredToTrash,
+            explanation: "Packages installed for a JavaScript project whose files have not changed for 30 days. The project may still be in use: an app that runs from its folder, or a tool linked with npm link.",
+            rebuild: "Running npm install, pnpm install, or yarn in the project installs them again; until then nothing in it runs.",
             developerTool: "Node.js", homePaths: []),
         ReclaimRule(
             id: .npmCache, name: "npm cache", location: "~/.npm/_cacache",

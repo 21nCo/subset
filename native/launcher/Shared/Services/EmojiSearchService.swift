@@ -2,47 +2,62 @@ import EmojiKit
 import Foundation
 
 struct EmojiSearchService {
-    private let locale = Locale(identifier: "en")
+    private struct Entry {
+        let name: String
+        /// Normalized name, Unicode name and annotations.
+        let searchableFields: [String]
+        let result: SearchResult
+    }
+
+    /// Every emoji once, in catalog order, with its names looked up and normalized. Built on first use.
+    private static let index: [Entry] = {
+        let locale = Locale(identifier: "en")
+        return Emoji.all.uniqued(on: \.char).map { emoji in
+            let name = emoji.localizedName(in: locale)
+            let fields = [name, emoji.unicodeName] + EmojiAnnotationIndex.annotations[emoji.char, default: []]
+            return Entry(
+                name: name,
+                searchableFields: fields.map(\.normalizedEmojiSearchText),
+                result: .emoji(symbol: emoji.char, name: name)
+            )
+        }
+    }()
+
+    /// Builds the index ahead of the first search; safe to call from any thread.
+    static func prepareIndex() {
+        _ = index
+    }
 
     func search(matching query: String, limit: Int = 900) -> [SearchResult] {
         let normalizedQuery = query.normalizedEmojiSearchText
-        let results: [Emoji]
+        let entries: [Entry]
 
         if normalizedQuery.isEmpty || normalizedQuery == "emoji" {
-            results = Emoji.all
+            entries = Self.index
         } else {
-            results = Emoji.all
-                .map { emoji in
-                    (emoji: emoji, score: score(emoji, for: normalizedQuery))
+            entries = Self.index
+                .map { entry in
+                    (entry: entry, score: score(entry, for: normalizedQuery))
                 }
                 .filter { $0.score > 0 }
                 .sorted { lhs, rhs in
                     if lhs.score == rhs.score {
-                        return lhs.emoji.localizedName(in: locale) < rhs.emoji.localizedName(in: locale)
+                        return lhs.entry.name < rhs.entry.name
                     }
                     return lhs.score > rhs.score
                 }
-                .map(\.emoji)
+                .map(\.entry)
         }
 
-        return results
-            .uniqued(on: \.char)
-            .prefix(limit)
-            .map { emoji in
-                SearchResult.emoji(symbol: emoji.char, name: emoji.localizedName(in: locale))
-            }
+        return entries.prefix(limit).map(\.result)
     }
 
-    private func score(_ emoji: Emoji, for query: String) -> Int {
-        if emoji.char == query {
+    private func score(_ entry: Entry, for query: String) -> Int {
+        if entry.result.title == query {
             return 1_000
         }
 
-        let name = emoji.localizedName(in: locale).normalizedEmojiSearchText
-        let unicodeName = emoji.unicodeName.normalizedEmojiSearchText
-        let annotations = EmojiAnnotationIndex.annotations[emoji.char, default: []]
-            .map(\.normalizedEmojiSearchText)
-        let searchableFields = [name, unicodeName] + annotations
+        let searchableFields = entry.searchableFields
         let terms = query.split(separator: " ").map(String.init)
 
         if searchableFields.contains(query) {

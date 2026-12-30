@@ -113,12 +113,13 @@ public enum ExplainFailure: String, Encodable, CaseIterable, Sendable {
 public enum ExplainNotMeasured: String, Encodable, CaseIterable, Sendable {
     /// An item the rule needs could not be read, or a folder could not be searched in full.
     case notRead
-    case dockerNotFound, dockerNotRunning, dockerContextNotOnThisMac, dockerFailed, dockerStopped, dockerNotReported
+    case dockerNotFound, dockerNotTrusted, dockerNotRunning, dockerContextNotOnThisMac, dockerFailed, dockerStopped, dockerNotReported
 
     /// Why Docker's image space was not measured; `nil` when it was not asked.
     public init(docker reason: ContainerUnavailable?) {
         self = switch reason {
         case .cliNotFound?: .dockerNotFound
+        case .cliNotTrusted?: .dockerNotTrusted
         case .daemonNotRunning?: .dockerNotRunning
         case .contextUnreadable?, .remoteContext?, .contextNotRecognized?: .dockerContextNotOnThisMac
         case .timedOut?, .failed?, .launchFailed?, .outputTooLarge?, .unparsableOutput?: .dockerFailed
@@ -131,6 +132,7 @@ public enum ExplainNotMeasured: String, Encodable, CaseIterable, Sendable {
         switch self {
         case .notRead: "an item or folder the rule needs could not be read"
         case .dockerNotFound: "no docker command was found"
+        case .dockerNotTrusted: "the docker command found is not signed by Docker or OrbStack, so System did not run it"
         case .dockerNotRunning: "the Docker daemon is not running"
         case .dockerContextNotOnThisMac: "the current Docker context is not a VM on this Mac System recognizes"
         case .dockerFailed: "docker system df failed"

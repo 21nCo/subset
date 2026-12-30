@@ -37,6 +37,14 @@ public enum AIProviderChoice: String, CaseIterable, Sendable {
     case appleIntelligence
     case openRouter
 
+    /// The one switch for OpenRouter. While it is `false`, the app makes no OpenRouter account, reads no key, and shows
+    /// no setting, choice, or text for it. It is off until a release build can store the key: that needs a keychain
+    /// access group and a provisioning profile.
+    public static let offersOpenRouter = false
+
+    /// The providers Settings lists.
+    public static var offered: [AIProviderChoice] { allCases.filter { $0 != .openRouter || offersOpenRouter } }
+
     public var title: String {
         switch self {
         case .none: "None"

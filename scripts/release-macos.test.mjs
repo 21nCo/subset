@@ -10,6 +10,7 @@ import {
   checkAppMetadata,
   escapingSymlinks,
   isRepoRelativePath,
+  macDestination,
   unexpectedArchiveMembers,
   hasHardenedRuntime,
   macosReleaseManifestProblems,
@@ -22,6 +23,12 @@ import {
   unsafeOutDirReason,
   validateManifest,
 } from './release-macos.mjs';
+
+test('builds a Mac Catalyst app for the Catalyst variant and every other app for macOS', () => {
+  assert.equal(macDestination('SUPPORTS_MACCATALYST = YES;'), 'generic/platform=macOS,variant=Mac Catalyst');
+  assert.equal(macDestination('SUPPORTS_MACCATALYST = NO;'), 'generic/platform=macOS');
+  assert.equal(macDestination('SDKROOT = macosx;'), 'generic/platform=macOS');
+});
 
 test('parses macOS release tags', () => {
   assert.deepEqual(parseReleaseTag('macos/breaks/v0.1.0'), { appId: 'breaks', version: '0.1.0' });

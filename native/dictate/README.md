@@ -1,6 +1,6 @@
 # Dictate (macOS)
 
-Dictate is a macOS push-to-talk dictation app. Hold `fn`, speak, and release: Dictate transcribes the audio on the Mac with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and inserts the text into the field that had focus in the frontmost app. It lives in the menu bar, shows a small floating capsule while it listens, and keeps the last transcript in memory so it can be copied again until the app quits.
+Dictate is a macOS push-to-talk dictation app. Hold `fn`, speak, and release: Dictate transcribes the audio on the Mac with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and inserts the text into the field that had focus in the frontmost app. It lives in the menu bar, shows a small floating capsule while it listens, and keeps the last transcript so it can be copied again.
 
 This is a port of a proof of concept. It builds locally; no signed or notarized build has been released (a signed, un-notarized build was only verified locally), and the catalog lists no available surface.
 
@@ -9,16 +9,17 @@ This is a port of a proof of concept. It builds locally; no signed or notarized 
 | | |
 | --- | --- |
 | User outcome | Text appears where the cursor is, without typing, and without sending audio to a server. |
-| Source of truth | The microphone stream for the current session, and local whisper.cpp output. Settings and the current session state are stored in the `group.dev.subset.dictate` `UserDefaults` suite on the Mac; a transcript inserted into another app is cleared from that store, and the copyable last transcript lives only in memory. No transcript history is kept. |
-| Model files | Downloaded on demand from the upstream `ggerganov/whisper.cpp` Hugging Face repository into `~/Documents/WhisperModels` (default `base.en`, plus its Core ML encoder). They are not bundled or committed. |
+| Source of truth | The microphone stream for the current session, and local whisper.cpp output. Settings and the session state are stored in the `group.dev.subset.dictate` `UserDefaults` suite on the Mac. Partial transcripts are never written there. The final transcript is; it is cleared once it is inserted into another app, while one that stays in Dictate is kept, also across a relaunch, until the next dictation or **Clear**. No transcript history is kept. |
+| Model files | Downloaded on demand from the upstream `ggerganov/whisper.cpp` Hugging Face repository into `~/Library/Application Support/dev.subset.dictate/WhisperModels` (default `base.en`, plus its Core ML encoder). Downloads come from a fixed commit (`WhisperModelCatalog.revision`) and are moved into place only when their size and SHA-256 match the values pinned in `WhisperModelCatalog.swift`; a local model of the wrong size counts as missing and is downloaded again. To move to a newer upstream commit, change the revision and every pinned hash and size together. They are not bundled or committed. Models that a development build left in `~/Documents/WhisperModels` are moved to this folder; one that cannot be moved is used where it is and never deleted. |
+| Loaded model | The whisper.cpp context stays in memory between dictations, keyed by its model and encoder paths. It is freed when the model changes, on a system memory-pressure warning, and on quit. A running dictation keeps its model until it ends. |
 | Network | Model downloads only. The `CloudDictationBackend` and `MockDictationBackend` types are inherited scaffolds: the cloud backend sends nothing and only emits placeholder events, and the manager pins the backend to local whisper.cpp. Neither is reachable from the UI. |
 
 ### Operations
 
 | Operation | Trigger | Effect |
 | --- | --- | --- |
-| Start dictation | Hold `fn`; ⌘↩ or **Start Dictation** in the window; menu bar item | Captures the focused insertion target, requests the microphone if needed, prepares the model, and streams partial transcripts. |
-| Stop and insert | Release `fn` | Finalizes the transcript and inserts it into the remembered target. Insertion tries the Accessibility selected-text API first, then synthetic typing, then a clipboard paste that restores the previous clipboard string, with System Events fallbacks. Known rich web and document editors skip the Accessibility path and go straight to paste or System Events. |
+| Start dictation | Hold `fn`; ⌘↩ or **Start Dictation** in the window; menu bar item | Captures the focused insertion target, requests the microphone if needed, starts recording, prepares the model, and streams partial transcripts. Speech is recorded while the model loads and transcribed afterwards. If the key is released while the model is still downloading, nothing is transcribed and the window says so. |
+| Stop and insert | Release `fn` | Finalizes the transcript and inserts it into the remembered target. Insertion tries the Accessibility selected-text API first, then synthetic typing, then a clipboard paste that restores the previous clipboard contents, with System Events fallbacks. The pasted text carries the `org.nspasteboard` transient and concealed types, so clipboard managers that honour them do not record it. Known rich web and document editors skip the Accessibility path and go straight to paste or System Events. |
 | Stop (keep in Dictate) | ⌘↩ or **Stop Dictation** in the window or menu | Finalizes the transcript without inserting it elsewhere. |
 | Cancel | `esc` while holding `fn` | Ends the session and discards its transcript; nothing is inserted. |
 | Copy last transcript | ⇧⌘C, the copy button, or the menu bar item | Writes the last final transcript to the general pasteboard. |
@@ -41,7 +42,7 @@ No reusable `packages/` contract is extracted yet. If another surface needs dict
 | Microphone | Record speech | First dictation, or **Allow…** in Setup |
 | Accessibility | Observe `fn` and `esc` globally, read the focused element, insert text | **Allow…** in Setup, or the first insertion |
 | Automation (System Events) | Fallback paste or typing for editors that reject the other methods | Only when a fallback path runs |
-| Documents folder | Models are stored in `~/Documents/WhisperModels` | First model download, if macOS asks |
+| Documents folder | Models from a development build are moved out of `~/Documents/WhisperModels` | Only if that folder exists and macOS asks |
 
 `scripts/reset-permissions.sh` resets Microphone, Accessibility, and Apple Events grants for `dev.subset.dictate`. If `fn` opens the emoji picker or Apple Dictation, set System Settings > Keyboard > “Press 🌐 key to” to “Do Nothing”. Some external keyboards do not send `fn`.
 
@@ -55,7 +56,7 @@ xcodebuild -project Dictate.xcodeproj -scheme Dictate -destination 'generic/plat
 xcodebuild -project Dictate.xcodeproj -scheme Dictate -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
 ```
 
-`DictateTests` covers the `fn` press/release state machine, abandoning a start that is still waiting for permission, settings decoding, and clipboard preservation around paste insertion. Microphone capture, transcription, and insertion into other apps still need manual checks.
+`DictateTests` covers the `fn` press/release state machine, abandoning a start that is still waiting for permission, settings decoding, clipboard preservation and transient types around paste insertion, model reuse and release, recording while a model loads, moving models out of `~/Documents`, which transcripts reach the disk, UTF-8 decoding of whisper segment text, and the pinned model URLs and download checks. Microphone capture, transcription, and insertion into other apps still need manual checks.
 
 ### Release
 

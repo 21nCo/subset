@@ -1127,4 +1127,118 @@ final class HardStopPresentationTests: XCTestCase {
         confirmation.activate(HardStopConfirmation.Target(context: overlay.context, action: .extend(minutes: 5)), at: at(12, 33))
         XCTAssertTrue(confirmation.keep(only: nil))
     }
+
+    // MARK: - Emergency exit
+
+    private var exitStop: HardStopEmergencyExit.Stop { HardStopEmergencyExit.Stop(lunchContext) }
+
+    func testAPointerHoldOpensTheEmergencyExitAfterFiveSeconds() throws {
+        let start = at(12, 0)
+        var exit = HardStopEmergencyExit()
+        XCTAssertNil(exit.hold(on: 1, now: start))
+        exit.pressBegan(exitStop, on: 1, by: .pointer, at: start)
+        let hold = try XCTUnwrap(exit.hold(on: 1, now: start.addingTimeInterval(2.5)))
+        XCTAssertEqual(hold.progress, 0.5)
+        XCTAssertEqual(hold.title, "Emergency exit: keep holding, 3 s")
+        XCTAssertEqual(exit.hold(on: 1, now: start.addingTimeInterval(-1))?.progress, 0)
+        XCTAssertNil(exit.hold(on: 2, now: start.addingTimeInterval(2.5)), "Only the held button shows it")
+
+        exit.holdElapsed(at: start.addingTimeInterval(4.9))
+        XCTAssertNil(exit.confirmingDisplay)
+        exit.holdElapsed(at: start.addingTimeInterval(5))
+        XCTAssertEqual(exit.state, .confirming(exitStop, on: 1))
+        // The release after it leaves the panel open.
+        exit.pressEnded(at: start.addingTimeInterval(6))
+        exit.pressCancelled()
+        XCTAssertEqual(exit.confirmingDisplay, 1)
+    }
+
+    func testAShortOrInterruptedHoldDoesNotOpenTheEmergencyExit() {
+        let start = at(12, 0)
+        for press in [HardStopEmergencyExit.Press.pointer, .key] {
+            var exit = HardStopEmergencyExit()
+            exit.pressBegan(exitStop, on: 1, by: press, at: start)
+            exit.pressEnded(at: start.addingTimeInterval(4.9))
+            XCTAssertEqual(exit.state, .idle)
+            exit.holdElapsed(at: start.addingTimeInterval(5))
+            XCTAssertEqual(exit.state, .idle)
+
+            exit.pressBegan(exitStop, on: 1, by: press, at: start)
+            exit.pressCancelled()
+            exit.pressEnded(at: start.addingTimeInterval(10))
+            XCTAssertEqual(exit.state, .idle)
+        }
+    }
+
+    func testAKeyHoldOpensTheEmergencyExitWhenTheKeyIsReleased() {
+        let start = at(12, 0)
+        var exit = HardStopEmergencyExit()
+        exit.pressBegan(exitStop, on: 1, by: .key, at: start)
+        exit.holdElapsed(at: start.addingTimeInterval(5))
+        XCTAssertNil(exit.confirmingDisplay, "A key that still repeats would reach the panel")
+        XCTAssertEqual(exit.hold(on: 1, now: start.addingTimeInterval(5))?.title, "Emergency exit: release to continue")
+        exit.pressEnded(at: start.addingTimeInterval(7))
+        XCTAssertEqual(exit.confirmingDisplay, 1)
+    }
+
+    func testTheEmergencyExitNeedsTheWord() {
+        var exit = HardStopEmergencyExit()
+        exit.type("END")
+        XCTAssertEqual(exit.typed, "", "No panel, no field")
+        exit.open(exitStop, on: 1)
+        XCTAssertNil(exit.confirmed)
+        for text in ["", " ", "EN", "ENDS", "E ND"] {
+            exit.type(text)
+            XCTAssertNil(exit.confirmed, text)
+        }
+        for text in ["END", "end", " End "] {
+            exit.type(text)
+            XCTAssertEqual(exit.confirmed, exitStop, text)
+        }
+        // Opened again, or on another display, it starts empty.
+        exit.open(exitStop, on: 2)
+        XCTAssertEqual(exit.confirmingDisplay, 2)
+        XCTAssertNil(exit.confirmed)
+        exit.type("END")
+        exit.pressBegan(exitStop, on: 1, by: .pointer, at: at(12, 0))
+        XCTAssertNil(exit.confirmed, "A press on another display replaces the panel")
+        exit.cancel()
+        XCTAssertEqual(exit, HardStopEmergencyExit())
+    }
+
+    func testTheEmergencyExitLapsesWithItsStopButNotWhenItsEndMoves() throws {
+        // Lunch 12:30–13:00; Walk joins it at 12:45 and moves its end to 13:30. Neither has an escape hatch.
+        let lunch = lunch()
+        let walk = walk(hour: 12, minute: 45, end: .at(hour: 13, minute: 30))
+        var scheduler = makeScheduler([lunch, walk])
+        _ = scheduler.tick(now: at(12, 30))
+        let before = try XCTUnwrap(present(scheduler, at: at(12, 44)).overlay)
+        XCTAssertEqual(before.actions, [])
+        let after = try XCTUnwrap(present(scheduler, at: at(12, 46)).overlay)
+        XCTAssertNotEqual(before.context, after.context)
+
+        let stop = HardStopEmergencyExit.Stop(before.context)
+        var exit = HardStopEmergencyExit()
+        exit.open(stop, on: 1)
+        exit.type("END")
+        exit.keep(only: HardStopEmergencyExit.Stop(after.context))
+        XCTAssertEqual(exit.confirmed, stop)
+        // Another occurrence on screen, or none, closes it.
+        var next = stop
+        next.occurrenceKey = key(12, 30, dayOffset: 7)
+        var other = exit
+        other.keep(only: next)
+        XCTAssertEqual(other, HardStopEmergencyExit())
+        exit.keep(only: nil)
+        XCTAssertEqual(exit, HardStopEmergencyExit())
+        exit.pressBegan(stop, on: 1, by: .pointer, at: at(12, 46))
+        exit.keep(only: nil)
+        XCTAssertEqual(exit.state, .idle)
+    }
+
+    func testTheEmergencyExitSaysWhatEnds() {
+        XCTAssertEqual(HardStopEmergencyExit.message(name: "Lunch"), "This ends Lunch now. If it repeats, it comes back at its next scheduled time.")
+        let long = HardStopEmergencyExit.message(name: String(repeating: "a", count: 500))
+        XCTAssertEqual(long, "This ends \(String(repeating: "a", count: 60))… now. If it repeats, it comes back at its next scheduled time.")
+    }
 }

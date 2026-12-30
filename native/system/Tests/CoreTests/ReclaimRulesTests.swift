@@ -31,8 +31,8 @@ final class ReclaimRulesTests: XCTestCase {
 
     // MARK: Catalog
 
-    func testTheCatalogIsVersionOneWithExactlyTheIssuesRules() {
-        XCTAssertEqual(ReclaimRules.catalogVersion, 1)
+    func testTheCatalogIsVersionTwoWithExactlyTheIssuesRules() {
+        XCTAssertEqual(ReclaimRules.catalogVersion, 2)
         // No cleanup has a guaranteed immediate yield. A Trash cleanup frees nothing until the Trash is emptied, pnpm
         // and Homebrew prune part of their folders, npm, Yarn and simctl decide from their own configuration what they
         // delete, Docker reports an upper bound, and System never empties the Trash.
@@ -44,7 +44,7 @@ final class ReclaimRulesTests: XCTestCase {
             (.unavailableSimulators, .safe, .command(["xcrun", "simctl", "delete", "unavailable"]), .estimated),
             (.simulatorCaches, .safe, .trash, .movesAllMeasuredToTrash),
             (.xcodeArchives, .review, .trashEachItem, .movesAllMeasuredToTrash),
-            (.staleNodeModules, .safe, .trash, .movesAllMeasuredToTrash),
+            (.staleNodeModules, .review, .trashEachItem, .movesAllMeasuredToTrash),
             (.npmCache, .safe, .command(["npm", "cache", "clean", "--force"]), .estimated),
             (.pnpmStore, .safe, .command(["pnpm", "store", "prune"]), .partOfMeasured),
             (.yarnCache, .safe, .command(["yarn", "cache", "clean"]), .estimated),
@@ -185,8 +185,40 @@ final class ReclaimRulesTests: XCTestCase {
         let match = try only(.staleNodeModules, in: try await analyze())
 
         try assertItems(match, ["dev/old/node_modules"], root: "dev/old")
-        XCTAssertEqual(match.risk, .safe)
-        XCTAssertEqual(match.cleanup, .trash)
+        // The project may still run from its folder, so it is never suggested as safe.
+        XCTAssertEqual(match.risk, .review)
+        XCTAssertEqual(match.cleanup, .trashEachItem)
+    }
+
+    func testAnItemsAgeIsReadAgainFromTheDisk() async throws {
+        try project("dev/old", untouchedFor: 31)
+        try write("Downloads/App.dmg", bytes: 1_000)
+        try touch("Downloads/App.dmg", daysAgo: 91)
+        func modules() async -> ReclaimAge {
+            await ReclaimRules.recheckAge(of: path("dev/old/node_modules"), root: path("dev/old"), rule: .staleNodeModules,
+                                          home: home, now: now)
+        }
+        func installer() async -> ReclaimAge {
+            await ReclaimRules.recheckAge(of: path("Downloads/App.dmg"), root: path("Downloads"), rule: .oldInstallers,
+                                          home: home, now: now)
+        }
+        var ages = [await modules(), await installer()]
+        XCTAssertEqual(ages, [.old, .old])
+
+        // A file deep in the project, and a file added again with its old modification time.
+        try touch("dev/old/src/index.js", daysAgo: 1)
+        try setTimes("Downloads/App.dmg", modified: now.addingTimeInterval(-91 * 86_400), added: now)
+        ages = [await modules(), await installer()]
+        XCTAssertEqual(ages, [.touched, .touched])
+
+        // Part of the project cannot be read, and the installer is gone.
+        try touch("dev/old/src/index.js", daysAgo: 31)
+        XCTAssertEqual(chmod(path("dev/old/src"), 0), 0)
+        defer { chmod(path("dev/old/src"), 0o755) }
+        try FileManager.default.removeItem(atPath: path("Downloads/App.dmg"))
+        ages = [await modules(), await installer()]
+        XCTAssertEqual(ages, [.unknown, .unknown])
+        XCTAssertEqual(ReclaimRuleID.allCases.filter(ReclaimRules.testsAge), [.staleNodeModules, .oldInstallers])
     }
 
     func testAChangeInsideAPackageKeepsItsProjectFreshAndAnUnreadPackageLeavesItUnjudged() async throws {

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { TIMER_LIMITS, TIMER_VIEW_ID, emptyStore, parseStore, runOperation, transitionsBetween } from '@subset.dev/timer-core';
-import { DaemonRunningError, IDLE_EXIT_MS, REARM_MS, createFakeClock, socketRequest, startDaemon } from '../../src/daemon/index.mjs';
-import { eventually, rawRequest, spawnDaemonProcess, startTestDaemon, subscribe, tempDataDir, within } from './helpers.mjs';
+import { DAEMON_VERSION, DaemonRunningError, IDLE_EXIT_MS, REARM_MS, createFakeClock, socketRequest, startDaemon } from '../../src/daemon/index.mjs';
+import { DAEMON_ENTRY, eventually, rawRequest, spawnDaemonProcess, startTestDaemon, stopBeforeRemoval, stopChild, subscribe, tempDataDir, within } from './helpers.mjs';
 
 test('the data directory is 0700, the socket 0600, and there is no TCP listener', async (t) => {
   const { daemon } = await startTestDaemon(t);
@@ -34,7 +36,10 @@ test('read routes return the agent result, presets and daemon status', async (t)
   assert.equal(presets.status, 200);
   assert.deepEqual(presets.body.presets.map((preset) => preset.id), ['tabata', 'emom', 'hiit-40-20', 'pomodoro', 'amrap']);
   const status = await call('GET', '/v1/daemon');
-  assert.deepEqual({ pid: status.body.pid, alerts: status.body.alerts, socket: status.body.socket }, { pid: process.pid, alerts: 'recording', socket: daemon.paths.socket });
+  assert.deepEqual(
+    { version: status.body.version, pid: status.body.pid, alerts: status.body.alerts, socket: status.body.socket },
+    { version: DAEMON_VERSION, pid: process.pid, alerts: 'recording', socket: daemon.paths.socket }
+  );
 });
 
 test('operations persist before they answer and map typed errors to 400, 404 and 409', async (t) => {
@@ -304,3 +309,38 @@ test('a request still arriving when shutdown begins is answered 503 and not appl
   assert.equal(await within(daemon.closed), 0);
   assert.equal(existsSync(daemon.paths.state), false);
 });
+
+// Both ways to run `daemon run`: the default entry of createClient, and the built CLI, which the CLI and the Mac app start.
+for (const [name, entry] of Object.entries({ 'main.mjs': DAEMON_ENTRY, 'the built CLI': fileURLToPath(new URL('../../dist/cli.mjs', import.meta.url)) })) {
+  test(`a daemon whose log refuses every line goes on, and plays the alert of a timer that runs out: ${name}`, async (t) => {
+    const dataDir = tempDataDir(t);
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    // A file open only for reading refuses each write, as a full disk does.
+    const log = join(dataDir, 'daemon.log');
+    writeFileSync(log, '');
+    const fd = openSync(log, 'r');
+    const child = spawn(process.execPath, [entry, 'daemon', 'run'], { env: { ...process.env, SUBSET_TIMER_DATA_DIR: dataDir, SUBSET_TIMER_ALERTS: 'off' }, stdio: ['ignore', fd, fd] });
+    closeSync(fd);
+    const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    stopBeforeRemoval(dataDir, () => stopChild(child, exited));
+    const running = () => assert.deepEqual([child.exitCode, child.signalCode], [null, null], 'the daemon goes on');
+    const socket = join(dataDir, 'daemon.sock');
+    const saved = (file) => JSON.parse(readFileSync(join(dataDir, file), 'utf8'));
+
+    await eventually(() => running() ?? existsSync(socket), 10_000);
+    const stream = subscribe(socket);
+    await stream.connected;
+    const started = await socketRequest(socket, 'POST', '/v1/ops/start', { timer: { kind: 'countdown', name: 'Tea', durationMs: 1_000, countdownTicks: false } });
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    const { id } = started.body.timer.definition;
+    await stream.waitFor((events) => events.some(({ event, data }) => event === 'alert' && data.timerId === id && data.kind === 'finish'), 10_000);
+    // A timer is saved as finished only once scheduler.json holds that its alert was given.
+    await eventually(() => running() ?? saved('state.json').timers[0].runtime.status === 'finished', 10_000);
+    assert.ok(saved('scheduler.json').marks.some((mark) => mark.timerId === id));
+    // The journal marks the play as finished, then forgets it once scheduler.json covers it.
+    await eventually(() => running() ?? saved('plays.json').plays.every((play) => play.finished));
+    assert.equal(readFileSync(log, 'utf8'), '');
+    child.kill('SIGTERM');
+    assert.equal(await within(exited, 10_000), 0);
+  });
+}

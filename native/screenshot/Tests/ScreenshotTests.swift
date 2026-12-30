@@ -22,38 +22,6 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertFalse(value.contains("{time}"))
     }
 
-    func testAnnotationProjectRoundTrips() throws {
-        let image = NSImage(size: CGSize(width: 20, height: 20))
-        image.lockFocus()
-        NSColor.systemPurple.setFill()
-        CGRect(x: 0, y: 0, width: 20, height: 20).fill()
-        image.unlockFocus()
-        let project = EditorProject(
-            imageData: try image.encodedData(format: "png"),
-            annotations: [
-                AnnotationItem(
-                    tool: .arrow,
-                    points: [CodablePoint(CGPoint(x: 0.1, y: 0.2)), CodablePoint(CGPoint(x: 0.8, y: 0.9))],
-                    rect: CodableRect(CGRect(x: 0.1, y: 0.2, width: 0.7, height: 0.7)),
-                    color: .accent,
-                    lineWidth: 4,
-                    text: "",
-                    counter: nil
-                )
-            ],
-            background: BackgroundConfiguration(style: .gradient),
-            canvasCrop: nil
-        )
-
-        let data = try JSONEncoder().encode(project)
-        let decoded = try JSONDecoder().decode(EditorProject.self, from: data)
-
-        XCTAssertEqual(decoded.version, 1)
-        XCTAssertEqual(decoded.annotations.first?.tool, .arrow)
-        XCTAssertEqual(decoded.background.style, .gradient)
-        XCTAssertFalse(decoded.imageData.isEmpty)
-    }
-
     func testCloudUploadResponseUsesSnakeCaseConversion() throws {
         let data = #"{"id":"abc123","share_url":"https://share.example.com/s/abc123","download_url":"https://share.example.com/download/abc123"}"#.data(using: .utf8)!
         let response = try JSONDecoder().decode(CloudUploadResponse.self, from: data)
@@ -566,6 +534,50 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(recorded?.displayString, "⌃⌥F5")
     }
 
+    func testSelectionOverlayCannotTakeFocus() {
+        let panel = RegionCaptureController.makeOverlayPanel(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        XCTAssertFalse(panel.canBecomeKey)
+        XCTAssertFalse(panel.canBecomeMain)
+    }
+
+    /// A URL cannot turn an open selection into a recording.
+    func testAURLIsDroppedWhileASelectionIsOpen() throws {
+        try XCTSkipIf(NSScreen.screens.isEmpty, "Needs a display")
+        let controller = RegionCaptureController(screenCaptureService: ScreenCaptureService(), onWillShowSelection: {})
+        var performed: [URLCommand] = []
+        let handler = URLCommandHandler(isBusy: { controller.isSelecting }, confirm: { _ in true }, perform: { performed.append($0) })
+        let url = try XCTUnwrap(URL(string: "subset-screenshot://record-screen"))
+        controller.select(mode: .area) { _ in }
+        XCTAssertTrue(controller.isSelecting)
+        handler.open([url])
+        XCTAssertEqual(performed, [])
+        // Closes the open selection at once.
+        _ = controller.beginFullscreenCapture()
+        XCTAssertFalse(controller.isSelecting)
+        handler.open([url])
+        XCTAssertEqual(performed, [.recordScreen])
+    }
+
+    /// Also one that waits for a full-screen capture to end.
+    func testASelectionIsOpenFromItsRequestUntilItEnds() {
+        let controller = RegionCaptureController(screenCaptureService: ScreenCaptureService(), onWillShowSelection: {})
+        XCTAssertFalse(controller.isSelecting)
+        _ = controller.beginFullscreenCapture()
+        controller.select(mode: .area) { _ in }
+        XCTAssertTrue(controller.isSelecting)
+        _ = controller.beginFullscreenCapture()
+        XCTAssertFalse(controller.isSelecting)
+    }
+
+    func testFullscreenDefaultLeavesExistingCustomBindingInPlace() throws {
+        let fullscreen = GlobalShortcutAction.captureFullscreen.defaultShortcut
+        let saved = GlobalShortcutBindings(overrides: [.captureArea: fullscreen])
+        let decoded = try JSONDecoder().decode(GlobalShortcutBindings.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(decoded.shortcut(for: .captureArea), fullscreen)
+        XCTAssertNil(decoded.shortcut(for: .captureFullscreen))
+    }
+
     func testOverlayPanelsCoverTheirOwnScreen() throws {
         // Displays left of, above and right of a 1440×900 main display: each overlay must sit
         // exactly on its display's global frame, with the origin applied once.
@@ -595,7 +607,7 @@ final class ScreenshotTests: XCTestCase {
         let controller = QuickAccessPanelController(appState: AppState(), autoCloseSeconds: { 5 })
         let record = CaptureRecord(
             id: UUID(), kind: .area, createdAt: Date(), fileURL: URL(fileURLWithPath: "/tmp/quick-access-test.png"),
-            projectURL: nil, thumbnailURL: nil, width: 10, height: 10, sourceApplication: nil, sourceWindow: nil,
+            thumbnailURL: nil, width: 10, height: 10, sourceApplication: nil, sourceWindow: nil,
             cloudShareURL: nil, cloudID: nil, tags: [], isFavorite: false
         )
         defer { controller.hide() }

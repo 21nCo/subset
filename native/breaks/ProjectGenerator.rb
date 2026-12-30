@@ -1,5 +1,8 @@
 # Regenerates Breaks.xcodeproj. Run from this directory: `ruby ProjectGenerator.rb`.
 # Requires the `xcodeproj` gem.
+# Pin the gem CI installs: newer releases write a different preferredProjectObjectVersion, so a plain require would
+# make the committed project depend on whichever xcodeproj the host happens to have.
+gem "xcodeproj", "= 1.27.0"
 require "xcodeproj"
 require "fileutils"
 
@@ -21,11 +24,12 @@ widget_group = main_group.new_group("WidgetExtension", "WidgetExtension")
 tests_group = main_group.new_group("Tests", "Tests")
 mac_group = main_group.new_group("Mac", "Mac")
 
-app_target = project.new_target(:application, "Breaks", :ios, "17.2")
+# The extensions come before the app that embeds them, or their derived IDs never settle.
 monitor_target = project.new_target(:app_extension, "BreakDeviceActivityMonitor", :ios, "17.2")
 shield_config_target = project.new_target(:app_extension, "BreakShieldConfiguration", :ios, "17.2")
 shield_action_target = project.new_target(:app_extension, "BreakShieldAction", :ios, "17.2")
 widget_target = project.new_target(:app_extension, "BreakLiveActivity", :ios, "17.2")
+app_target = project.new_target(:application, "Breaks", :ios, "17.2")
 tests_target = project.new_target(:unit_test_bundle, "BreaksTests", :ios, "17.2")
 mac_target = project.new_target(:application, "BreaksMac", :osx, "14.0")
 mac_tests_target = project.new_target(:unit_test_bundle, "BreaksMacTests", :osx, "14.0")
@@ -155,7 +159,7 @@ shared_files["BreakActivityCoordinator.swift"] = [app_target]
 shared_files["NotificationCoordinator.swift"] = [app_target]
 shared_files["ScreenTimeCoordinator.swift"] = [app_target]
 shared_files["ShortcutAutomationCoordinator.swift"] = [app_target]
-shared_files["BreakSoundCoordinator.swift"] = [app_target, mac_target]
+shared_files["BreakSoundCoordinator.swift"] = [app_target, mac_target, mac_tests_target]
 shared_files["BreakEngine.swift"] = [app_target]
 
 shared_files.each do |name, targets|
@@ -183,14 +187,19 @@ add_sources(widget_group, widget_target, %w[BreakReminderWidgetBundle.swift Brea
   reference = tests_group.new_file(name)
   [tests_target, mac_tests_target].each { |target| target.add_file_references([reference]) }
 end
-add_sources(mac_group, mac_target, %w[
+# The hostless Mac test bundle compiles the app's sources too, so it can host the real settings views off screen.
+%w[
   BreaksMacApp.swift
   MacBreakController.swift
   ActivitySignals.swift
   BreakOverlay.swift
   FloatingPanels.swift
   MacSettingsView.swift
-])
+].each do |name|
+  reference = mac_group.new_file(name)
+  [mac_target, mac_tests_target].each { |target| target.add_file_references([reference]) }
+end
+mac_tests_target.add_file_references([tests_group.new_file("SettingsMemoryTests.swift")])
 # The Mac's hard-stop presentation is pure Foundation, so the hostless Mac test bundle compiles and tests it.
 hard_stop_presentation = mac_group.new_file("HardStopPresentation.swift")
 [mac_target, mac_tests_target].each { |target| target.add_file_references([hard_stop_presentation]) }
@@ -224,6 +233,10 @@ tests_target.add_dependency(app_target)
   end
 end
 
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 project.save
 
 scheme = Xcodeproj::XCScheme.new

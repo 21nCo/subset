@@ -11,6 +11,7 @@
     "type": "module"
   },
   "description": "Reference host for @subset.dev/link-capture. Saves links on this device only.",
+  "incognito": "not_allowed",
   "manifest_version": 3,
   "name": "Link capture reference",
   "optional_host_permissions": [

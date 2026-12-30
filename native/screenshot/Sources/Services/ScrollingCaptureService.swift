@@ -2,6 +2,9 @@ import AppKit
 import ApplicationServices
 import Foundation
 
+/// Not offered anywhere in this version, and nothing calls it: each frame is assumed to advance by
+/// a full step, so the last, shorter step repeats content at the end of the page. Offer it again
+/// only once stitching matches the overlap between frames.
 @MainActor
 final class ScrollingCaptureService {
     private let captureService: ScreenCaptureService

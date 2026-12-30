@@ -7,8 +7,9 @@ import SystemProcesses
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let monitor = SystemMonitor()
     private let processes = ProcessesWindowModel()
-    private let disk = DiskWindowModel()
-    private let openRouter: OpenRouterAccount
+    private let disk: DiskWindowModel
+    /// `nil` when this build does not offer OpenRouter (`AIProviderChoice.offersOpenRouter`).
+    private let openRouter: OpenRouterAccount?
     /// Made with the OpenRouter account before whether a key is stored is first read, so it hears every check.
     private let explain: ExplainCenter
     private let mainWindowState = MainWindowState()
@@ -44,9 +45,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         content: SettingsView(center: explain, openRouter: openRouter)
     )
     private var statusMenu: StatusMenuController?
+    /// Quits once the running cleanup has ended, after the user chose to.
+    private var quitAfterCleanup: Task<Void, Never>?
 
-    override init() {
-        let openRouter = OpenRouterAccount.live()
+    /// `disk` is given only by tests, which quit during a cleanup of made-up items.
+    init(disk: DiskWindowModel = DiskWindowModel()) {
+        self.disk = disk
+        let openRouter = AIProviderChoice.offersOpenRouter ? OpenRouterAccount.live() : nil
         self.openRouter = openRouter
         explain = ExplainCenter.live(openRouter: openRouter)
         super.init()
@@ -76,7 +81,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu.update(monitor.summary, logicalCoreCount: nil, topGroups: TopGroups(attribution: nil, samplingFailed: false))
         monitor.start()
         // Whether an OpenRouter key is stored, read off the main actor.
-        Task { await openRouter.refreshKey() }
+        Task { await openRouter?.refreshKey() }
+    }
+
+    /// Quitting while a cleanup runs would leave it half done and kill the tool it runs, so the user chooses to wait for
+    /// it, to stop it first, or not to quit. The app quits only once the cleanup, and any tool it started, has ended.
+    /// Meanwhile it stays usable, so quitting again asks again.
+    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        guard disk.isCleaning else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "A cleanup is still running"
+        alert.informativeText = "System can quit once it has finished. If you stop it, items not moved yet stay where "
+            + "they are, and a running tool is told to stop."
+        alert.addButton(withTitle: "Quit When Finished")
+        alert.addButton(withTitle: "Stop and Quit")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        let answer = alert.runModal()
+        quitAfterCleanup?.cancel()
+        quitAfterCleanup = nil
+        guard answer != .alertThirdButtonReturn else { return .terminateCancel }
+        // It may have ended while the question was open.
+        guard disk.isCleaning else { return .terminateNow }
+        if answer == .alertSecondButtonReturn { disk.stopCleanup() }
+        quitAfterCleanup = Task {
+            await disk.waitForCleanup()
+            guard !Task.isCancelled else { return }
+            NSApp.terminate(nil)
+        }
+        return .terminateCancel
     }
 
     func applicationWillTerminate(_: Notification) {
@@ -107,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // stored, are read again each time it is shown: whether a key is stored first, so the availability read is
             // the latest check of whether OpenRouter can be used (`OpenRouterChecks`) and its answer is the one that
             // counts.
-            Task { await openRouter.refreshKey() }
+            Task { await openRouter?.refreshKey() }
             Task { await explain.refreshAvailability() }
         case .commandLineHelper: showCommandLineHelper()
         case .about:
@@ -117,8 +150,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Explains the bundled read-only helper and how to link it onto PATH. Copy Command writes the command to the
-    /// clipboard; nothing is linked, run, or written anywhere else.
+    /// Explains the bundled read-only helper and how to run it from a terminal: through `subset system`, or by linking
+    /// it onto PATH. Each Copy button writes its command to the clipboard; nothing is installed, linked, run, or written
+    /// anywhere else.
     private func showCommandLineHelper() {
         let helper = CommandLineHelper.path(inApp: Bundle.main.bundlePath)
         let alert = NSAlert()
@@ -129,23 +163,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
             return
         }
-        let command = CommandLineHelper.linkCommand(helperPath: helper)
-        alert.informativeText = """
-            \(CommandLineHelper.name) prints this Mac's CPU and memory by origin and disk usage by folder as text or JSON, \
-            for you or an agent that runs shell commands. It only reads: it never cleans up, changes, or sends anything.
-
-            To run it from Terminal, link it into a folder on your PATH, for example:
-
-            \(command)
-
-            System never edits shell files or /usr/local itself. Run \(CommandLineHelper.name) --help for its commands.
-            """
-        alert.addButton(withTitle: "Copy Command")
+        let instructions = CommandLineHelper.instructions(helperPath: helper)
+        alert.informativeText = instructions.text
+        for copy in instructions.copies { alert.addButton(withTitle: copy.title) }
         alert.addButton(withTitle: "Close")
         NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn {
+        let chosen = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        if instructions.copies.indices.contains(chosen) {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(command, forType: .string)
+            NSPasteboard.general.setString(instructions.copies[chosen].command, forType: .string)
         }
     }
 }

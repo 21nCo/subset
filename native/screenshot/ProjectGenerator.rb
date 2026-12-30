@@ -1,3 +1,6 @@
+# Pin the gem CI installs: newer releases write a different preferredProjectObjectVersion, so a plain require would
+# make the committed project depend on whichever xcodeproj the host happens to have.
+gem "xcodeproj", "= 1.27.0"
 require "xcodeproj"
 require "fileutils"
 
@@ -125,6 +128,10 @@ project.files.each do |ref|
   ref.source_tree = "SDKROOT"
 end
 
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 project.save
 
 scheme = Xcodeproj::XCScheme.new

@@ -14,7 +14,8 @@
 // tested again instead (the plan names it as `reuse`). A named target still gets no beta when it is ineligible: its
 // version is already released live, an npm package has never been released live, its manifest is invalid, or it is
 // opted out (betaOptOuts). Prints the plan as JSON and, in CI, writes it to the `plan` output. It creates no tags and
-// starts nothing; beta-builds.yml does that.
+// starts nothing: beta-builds.yml uploads the plan, and the beta handoff (thyaravind/automations) creates the tags and
+// starts the release workflows.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -32,10 +33,12 @@ const npmDependencyFiles = ['package.json', 'package-lock.json'];
 // git from a fixed location, never from PATH.
 const gitPath = '/usr/bin/git';
 
-// Targets that get no beta, whether they changed or are named in --only, with the issue that removes each entry.
-// System (native/system) is an app shell with no features until its signed build is accepted in SET-59 (owner
-// decision on SET-39, 2026-10-19).
-export const betaOptOuts = new Map([['macos/system', 'SET-59']]);
+// Targets that get no beta, whether they changed or are named in --only, with the issue that removes each entry, for
+// example ['macos/<app-id>', 'SET-1']. None now.
+export const betaOptOuts = new Map([
+  // Its Mac Catalyst build has not been through the release pipeline yet.
+  ['macos/annotate', 'SET-317'],
+]);
 
 // Why the named target is opted out of beta builds, or undefined if it is not.
 export function optedOut(name) {

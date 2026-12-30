@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { currentBeta, marketingVersion, nextBuildNumber, optedOut, planTarget } from './beta-builds.mjs';
+import { betaOptOuts, currentBeta, marketingVersion, nextBuildNumber, optedOut, planTarget } from './beta-builds.mjs';
 import { betaVerdict, isNewerBeta, packageNamePattern } from './npm-beta-guard.mjs';
 
 test('reads the one MARKETING_VERSION of a project', () => {
@@ -80,22 +80,18 @@ function plan(...args) {
   return JSON.parse(execFileSync(process.execPath, [script, ...args], { encoding: 'utf8', env }));
 }
 
-test('keeps System out of beta builds until SET-59, and only System', () => {
-  assert.equal(optedOut('macos/system'), 'kept out of beta builds until SET-59');
-  for (const name of ['macos/breaks', 'macos/systems', 'system', 'npm/usage']) assert.equal(optedOut(name), undefined);
+test('leaves an opted-out target out of beta builds, and only that one', (t) => {
+  assert.equal(optedOut('macos/system'), undefined);
+  betaOptOuts.set('macos/example', 'SET-1');
+  t.after(() => betaOptOuts.delete('macos/example'));
+  assert.equal(optedOut('macos/example'), 'kept out of beta builds until SET-1');
+  for (const name of ['macos/system', 'macos/examples', 'example', 'npm/usage']) assert.equal(optedOut(name), undefined);
+});
 
-  const optOut = { name: 'macos/system', reason: 'kept out of beta builds until SET-59' };
-  // Named, even with --skip-unchanged, it is skipped rather than rejected as unknown.
-  assert.deepEqual(plan('--only', 'macos/system'), { builds: [], skipped: [optOut] });
-  assert.deepEqual(plan('--only', 'macos/system', '--skip-unchanged'), { builds: [], skipped: [optOut] });
-  // Never tagged, so its inputs count as changed, yet a run for every changed target leaves it out.
-  const all = plan();
-  assert.equal(all.builds.some((build) => build.name === 'macos/system'), false);
-  assert.deepEqual(all.skipped.filter((entry) => entry.reason === optOut.reason), [optOut]);
-  // Other apps are planned as before: a named app gets a beta or its own reason, never the opt-out.
-  const breaks = plan('--only', 'macos/breaks');
-  assert.equal(breaks.builds.length + breaks.skipped.length, 1);
-  assert.equal(breaks.skipped.some((entry) => entry.reason === optOut.reason), false);
+test('plans a beta of System like any other app', () => {
+  const system = plan('--only', 'macos/system');
+  assert.deepEqual(system.skipped, []);
+  assert.deepEqual(system.builds.map((build) => build.name), ['macos/system']);
 });
 
 test('the beta guard accepts the scoped and unscoped names it publishes, and nothing that could leave the registry path', () => {

@@ -7,6 +7,7 @@ final class StatusBarController: NSObject {
     private var onOpenSide: (() -> Void)?
     private var onToggleCapture: (() -> Void)?
     private var onClearHistory: (() -> Void)?
+    private var onChooseRetention: ((ClipboardRetention) -> Void)?
     private var onEnablePaste: (() -> Void)?
     private var onQuit: (() -> Void)?
 
@@ -28,6 +29,7 @@ final class StatusBarController: NSObject {
         onOpenSide: @escaping () -> Void,
         onToggleCapture: @escaping () -> Void,
         onClearHistory: @escaping () -> Void,
+        onChooseRetention: @escaping (ClipboardRetention) -> Void,
         onEnablePaste: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
@@ -35,12 +37,25 @@ final class StatusBarController: NSObject {
         self.onOpenSide = onOpenSide
         self.onToggleCapture = onToggleCapture
         self.onClearHistory = onClearHistory
+        self.onChooseRetention = onChooseRetention
         self.onEnablePaste = onEnablePaste
         self.onQuit = onQuit
-        refresh(itemCount: 0, isCapturePaused: false, statusMessage: "Clipboard monitor ready.", canPasteDirectly: true)
+        refresh(
+            itemCount: 0,
+            isCapturePaused: false,
+            statusMessage: "Clipboard monitor ready.",
+            retention: .standard,
+            canPasteDirectly: true
+        )
     }
 
-    func refresh(itemCount: Int, isCapturePaused: Bool, statusMessage: String, canPasteDirectly: Bool) {
+    func refresh(
+        itemCount: Int,
+        isCapturePaused: Bool,
+        statusMessage: String,
+        retention: ClipboardRetention,
+        canPasteDirectly: Bool
+    ) {
         let menu = NSMenu()
 
         // Key equivalents mirror the global shortcuts so they are discoverable from the menu bar.
@@ -83,13 +98,15 @@ final class StatusBarController: NSObject {
         pauseItem.target = self
         menu.addItem(pauseItem)
 
+        menu.addItem(retentionItem(selected: retention))
+
+        // Offered with an empty history too: it also deletes unreadable histories kept aside.
         let clearItem = NSMenuItem(
             title: itemCount == 0 ? "Clear History…" : "Clear History (\(itemCount))…",
             action: #selector(handleClearHistory),
             keyEquivalent: ""
         )
         clearItem.target = self
-        clearItem.isEnabled = itemCount > 0
         menu.addItem(clearItem)
 
         menu.addItem(.separator())
@@ -105,6 +122,36 @@ final class StatusBarController: NSObject {
         menu.addItem(quitItem)
 
         self.statusItem.menu = menu
+    }
+
+    private func retentionItem(selected: ClipboardRetention) -> NSMenuItem {
+        let submenu = NSMenu()
+        for retention in ClipboardRetention.allCases {
+            let item = NSMenuItem(title: retention.title, action: #selector(handleChooseRetention), keyEquivalent: "")
+            item.target = self
+            item.tag = retention.rawValue
+            item.state = retention == selected ? .on : .off
+            submenu.addItem(item)
+        }
+        submenu.addItem(.separator())
+        for line in [
+            "Older items are removed, along with their images.",
+            "Both shelves show this one history, so it applies to every item.",
+        ] {
+            let note = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            note.isEnabled = false
+            submenu.addItem(note)
+        }
+
+        let item = NSMenuItem(title: "Keep History: \(selected.title)", action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
+    @objc
+    private func handleChooseRetention(_ sender: NSMenuItem) {
+        guard let retention = ClipboardRetention(rawValue: sender.tag) else { return }
+        onChooseRetention?(retention)
     }
 
     @objc

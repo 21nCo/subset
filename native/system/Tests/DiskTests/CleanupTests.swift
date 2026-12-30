@@ -461,6 +461,81 @@ final class CleanupTests: XCTestCase {
         XCTAssertTrue(result.summary(fixture.format).hasPrefix("Moved 1 to the Trash, skipped 1, failed 0."))
     }
 
+    func testAnItemMatchedForItsAgeIsMovedOnlyWhileItIsStillOld() async throws {
+        for name in ["edited", "locked", "old"] {
+            try fixture.write("dev/\(name)/package.json", bytes: 200)
+            try fixture.write("dev/\(name)/src/index.js", bytes: 2_000)
+            try fixture.write("dev/\(name)/node_modules/x/index.js", bytes: 8_000)
+            for item in ["src/index.js", "src", "package.json", ""] { try touch("dev/\(name)/\(item)", daysAgo: 31) }
+        }
+        for name in ["Again.dmg", "Old.dmg"] {
+            try fixture.write("Downloads/" + name, bytes: 4_000)
+            try touch("Downloads/" + name, daysAgo: 91)
+        }
+        let modules = try await match(.staleNodeModules)
+        XCTAssertEqual(modules.items.count, 3)
+        let installers = try await match(.oldInstallers)
+        XCTAssertEqual(installers.items.count, 2)
+        // Chosen one by one: nothing is preselected and one action is refused.
+        let sheet = CleanupSheet(match: modules, index: 0, commands: commands(), protection: protection)
+        XCTAssertNil(sheet.confirm())
+        XCTAssertThrowsError(try CleanupPreview.make(modules, selection: .all, commands: commands(), protection: protection))
+
+        // After the scan: work resumed in one project, part of another cannot be read, an installer was downloaded again.
+        try touch("dev/edited/src/index.js", daysAgo: 0)
+        XCTAssertEqual(chmod(fixture.path("dev/locked/src"), 0), 0)
+        defer { chmod(fixture.path("dev/locked/src"), 0o755) }
+        try touch("Downloads/Again.dmg", daysAgo: 0)
+
+        let executor = CleanupExecutor(protection: protection, commands: commands(), trash: mover(), freeSpace: { nil })
+        var statuses: [CleanupResult.ItemStatus] = []
+        for match in [modules, installers] {
+            let preview = try CleanupPreview.make(match, selection: .items(Set(match.items.map(\.path))), commands: commands(),
+                                                  protection: protection)
+            let result = await executor.perform(preview, confirmation: CleanupConfirmation(preview))
+            guard case let .trash(items) = result.outcome else { return XCTFail("\(result.outcome)") }
+            statuses += items.map(\.status)
+        }
+        XCTAssertEqual(statuses.count, 5)
+        XCTAssertEqual(statuses[0], .skipped(.touched))
+        XCTAssertEqual(statuses[1], .skipped(.ageUnknown))
+        guard case .moved = statuses[2] else { return XCTFail("\(statuses[2])") }
+        XCTAssertEqual(statuses[3], .skipped(.touched))
+        guard case .moved = statuses[4] else { return XCTFail("\(statuses[4])") }
+        XCTAssertEqual(recorder.moved, [fixture.path("dev/old/node_modules"), fixture.path("Downloads/Old.dmg")])
+    }
+
+    /// Moving a package's `node_modules` touches the package's folder, which is part of the project around it.
+    func testAWorkspaceAndItsPackagesAreMovedTogether() async throws {
+        for project in ["dev/shop", "dev/shop/apps/web"] {
+            try fixture.write(project + "/package.json", bytes: 200)
+            try fixture.write(project + "/node_modules/x/index.js", bytes: 8_000)
+        }
+        for item in ["apps/web/package.json", "apps/web", "apps", "package.json", ""] {
+            try touch("dev/shop/" + item, daysAgo: 31)
+        }
+        let match = try await match(.staleNodeModules)
+        let paths = [fixture.path("dev/shop/apps/web/node_modules"), fixture.path("dev/shop/node_modules")]
+        XCTAssertEqual(match.items.map(\.path), paths)
+        let bin = fixture.path("Bin")
+        let recorder = recorder!
+        let executor = CleanupExecutor(protection: protection, commands: commands(), trash: { url in
+            // Both have the same name, so each gets its own in the Trash stand-in.
+            let target = bin + "/\(recorder.moved.count)"
+            recorder.record(url.path)
+            try FileManager.default.moveItem(atPath: url.path, toPath: target)
+            return URL(fileURLWithPath: target)
+        }, freeSpace: { nil })
+        let preview = try CleanupPreview.make(match, selection: .items(Set(paths)), commands: commands(), protection: protection)
+        let result = await executor.perform(preview, confirmation: CleanupConfirmation(preview))
+        guard case let .trash(items) = result.outcome else { return XCTFail("\(result.outcome)") }
+        XCTAssertEqual(items.map(\.path), paths, "reported in path order")
+        for item in items {
+            guard case .moved = item.status else { return XCTFail("\(item)") }
+        }
+        XCTAssertEqual(recorder.moved, paths.reversed())
+    }
+
     func testStopBetweenItemsSkipsTheRestAndOnlyAMovedItemCountsAsActing() async throws {
         for name in ["A-1", "B-2", "C-3"] {
             try fixture.write("Library/Developer/Xcode/DerivedData/\(name)/Build/app", bytes: 4_000)
@@ -760,7 +835,9 @@ final class CleanupTests: XCTestCase {
         XCTAssertTrue(model.isCleaning, "still cleaning while the command ignores SIGTERM")
         XCTAssertTrue(model.isStoppingCleanup)
         XCTAssertFalse(model.canCleanUp(.match(homebrew)))
-        try await DiskFixture.wait { !model.isCleaning }
+        // What quitting waits for: the command and its child have exited.
+        await model.waitForCleanup()
+        XCTAssertFalse(model.isCleaning)
         XCTAssertFalse(model.isStoppingCleanup)
         for pid in both { XCTAssertEqual(kill(pid, 0), -1, "\(pid) is still running") }
         guard case let .finished(result) = model.cleanupSheet?.phase else { return XCTFail("not finished") }
@@ -993,6 +1070,29 @@ final class CleanupTests: XCTestCase {
         fixture.path("Library/Developer/Xcode/DerivedData/" + name)
     }
 
+    /// Docker is run by the file its link leads to, and only while that file's signature is still trusted.
+    func testDockerRunsTheCheckedFileAndNotItsLink() async throws {
+        try stub("docker-cli", "exit 0")
+        let bin = fixture.path("Bin")
+        try? FileManager.default.removeItem(atPath: bin + "/docker")
+        try FileManager.default.createSymbolicLink(atPath: bin + "/docker", withDestinationPath: bin + "/docker-cli")
+        for signer in [ExecutableSigner.trusted, .otherSigner] {
+            let recorder = Recorder()
+            let commands = CleanupCommands(home: fixture.home, runner: RecordingRunner(recorder: recorder),
+                                           timeout: CleanupCommands.timeout, candidates: { [bin + "/" + $0.rawValue] },
+                                           dockerTarget: { .success((bin + "/docker", "unix:///fixture/docker.sock")) },
+                                           dockerSigner: { $0.hasSuffix("/docker-cli") ? signer : .unsigned })
+            let command = try commands.resolve(.docker).get()
+            let outcome = await commands.run(command)
+            if signer == .trusted {
+                XCTAssertEqual(recorder.runs.map(\.executable), [try XCTUnwrap(command.realExecutable)])
+            } else {
+                XCTAssertTrue(recorder.runs.isEmpty)
+                guard case .refused = outcome else { return XCTFail("\(outcome)") }
+            }
+        }
+    }
+
     private func match(_ id: ReclaimRuleID) async throws -> ReclaimMatch {
         let result = try await DiskScanner(workers: 2).scan(URL(fileURLWithPath: fixture.home))
         return try XCTUnwrap(DiskFixture.analysis(result, home: fixture.home).matches.first { $0.rule.id == id })
@@ -1021,6 +1121,17 @@ final class CleanupTests: XCTestCase {
             try FileManager.default.moveItem(atPath: url.path, toPath: target)
             return URL(fileURLWithPath: target)
         }
+    }
+
+    /// Sets the modification time and the date added.
+    private func touch(_ relative: String, daysAgo days: Double) throws {
+        var list = attrlist()
+        list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        list.commonattr = attrgroup_t(ATTR_CMN_MODTIME | ATTR_CMN_ADDEDTIME)
+        let time = timespec(tv_sec: Int(Date().timeIntervalSince1970 - days * 86_400), tv_nsec: 0)
+        var times = (time, time)
+        let status = setattrlist(fixture.path(relative), &list, &times, MemoryLayout.size(ofValue: times), UInt32(FSOPT_NOFOLLOW))
+        if status != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
     private func stub(_ name: String, _ body: String) throws {

@@ -4,6 +4,35 @@ import SwiftUI
 import AppKit
 import ApplicationServices
 
+/// What Setup still lacks for dictation, from the live permission and model state. The window's status line and the
+/// menu bar item both take their words from here.
+struct DictationReadiness: Equatable {
+    var isMicrophoneGranted: Bool
+    var isAccessibilityTrusted: Bool
+    var isModelReady: Bool
+    var isModelDownloading = false
+
+    /// Nil when nothing is missing.
+    var setupNeeded: String? {
+        var missing: [String] = []
+        if !isMicrophoneGranted { missing.append("microphone") }
+        if !isAccessibilityTrusted { missing.append("Accessibility") }
+        if !isModelReady { missing.append(isModelDownloading ? "speech model (downloading)" : "speech model") }
+        guard !missing.isEmpty else { return nil }
+        // Start Dictation in Dictate's window works without Accessibility; fn in other apps and inserting text do not.
+        let lead = isMicrophoneGranted && isModelReady ? "Setup needed for fn and inserting text" : "Setup needed"
+        return "\(lead): \(missing.joined(separator: ", "))"
+    }
+
+    var menuBarStatus: String { setupNeeded ?? "Ready. Hold fn to dictate." }
+
+    /// The window's status line: the Setup text replaces only the idle "Ready."; every other message stays.
+    func windowStatus(_ statusMessage: String) -> String {
+        guard statusMessage == SharedTranscriptState.empty.statusMessage else { return statusMessage }
+        return setupNeeded ?? statusMessage
+    }
+}
+
 @MainActor
 final class DictationManager: ObservableObject {
     @Published var settings: DictationSettings
@@ -26,6 +55,7 @@ final class DictationManager: ObservableObject {
     private var insertionTarget: ActiveAppInsertionTarget?
     private var lastExternalInsertionTarget: ActiveAppInsertionApplicationTarget?
     private var workspaceActivationObserver: NSObjectProtocol?
+    private var modelPreparationObserver: NSObjectProtocol?
     private var isStoppingAndInserting = false
     private var isCancelling = false
     private var lastInsertedText = ""
@@ -37,6 +67,8 @@ final class DictationManager: ObservableObject {
     private var isSessionRequested = false
     /// Incremented whenever a pending or active session is abandoned.
     private var sessionGeneration = 0
+    /// Why the current session's stream failed, so stopping the session does not hide the reason.
+    private var streamFailureStatus: String?
 
     /// True from a start request until the session's audio capture has ended.
     var isSessionActive: Bool { isSessionRequested || transcriptState.isRecording }
@@ -55,20 +87,27 @@ final class DictationManager: ObservableObject {
         self.settings = loadedSettings
         var loadedState = store.loadState()
         // A quit or crash mid-session leaves the persisted state marked as recording; no
-        // backend survives a relaunch, so reset the transient session fields.
+        // backend survives a relaunch, so reset the transient session fields. The saved status
+        // describes the last run, so it goes too; the transcript stays.
         loadedState.isRecording = false
         loadedState.partialText = ""
+        loadedState.statusMessage = SharedTranscriptState.empty.statusMessage
         loadedState.backendKind = .whisperCppLocal
         self.transcriptState = loadedState
         observeActiveApplications()
+        observeModelPreparation()
         refreshPermissionStatus()
         refreshLocalModelStatus()
     }
 
     func updateSettings(_ mutate: (inout DictationSettings) -> Void) {
+        let previous = settings
         mutate(&settings)
         settings.backendKind = .whisperCppLocal
         settings.localModelName = settings.whisperModelPreset.ggmlFilename
+        if settings.whisperModelPreset != previous.whisperModelPreset || settings.useCoreML != previous.useCoreML {
+            WhisperContextCache.shared.release()
+        }
         store.save(settings: settings)
 
         transcriptState.backendKind = .whisperCppLocal
@@ -84,6 +123,7 @@ final class DictationManager: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard generation == sessionGeneration, isSessionRequested else { return }
+            streamFailureStatus = nil
             persistState(status: "Starting local dictation...")
             currentInsertSessionID = UUID()
             if insertionTarget == nil {
@@ -150,10 +190,21 @@ final class DictationManager: ObservableObject {
         }
     }
 
+    var readiness: DictationReadiness {
+        DictationReadiness(
+            isMicrophoneGranted: microphonePermission == "Granted",
+            isAccessibilityTrusted: isAccessibilityTrusted,
+            isModelReady: isLocalModelReady,
+            isModelDownloading: isPreparingLocalModel
+        )
+    }
+
+    var windowStatus: String { readiness.windowStatus(transcriptState.statusMessage) }
+
     var menuBarStateDescription: String {
         if isFinalizing { return "Transcribing…" }
         if transcriptState.isRecording { return "Listening…" }
-        return "Ready. Hold fn to dictate."
+        return readiness.menuBarStatus
     }
 
     func rememberInsertionTarget() {
@@ -181,7 +232,7 @@ final class DictationManager: ObservableObject {
             microphoneLevel = 0
             insertionTarget = nil
             currentInsertSessionID = nil
-            persistState(status: "Dictation stopped.")
+            persistState(status: streamFailureStatus ?? "Dictation stopped.")
         }
     }
 
@@ -212,7 +263,7 @@ final class DictationManager: ObservableObject {
                 await insertCommittedTextIntoActiveApp(sessionID: insertSessionID)
             } else {
                 insertionTarget = nil
-                persistState(status: "Dictation stopped.")
+                persistState(status: streamFailureStatus ?? "Dictation stopped.")
             }
             currentInsertSessionID = nil
         }
@@ -227,7 +278,7 @@ final class DictationManager: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { isCancelling = false }
-            await backend?.stopStreaming()
+            await backend?.cancelStreaming()
             await streamingTask?.value
             streamingTask = nil
             backend = nil
@@ -400,7 +451,6 @@ final class DictationManager: ObservableObject {
         case .partial(let text):
             transcriptState.partialText = text
             transcriptState.updatedAt = .now
-            store.save(state: transcriptState)
         case .final(let text):
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !normalized.isEmpty else { return }
@@ -430,7 +480,9 @@ final class DictationManager: ObservableObject {
         microphoneLevel = 0
         insertionTarget = nil
         currentInsertSessionID = nil
-        persistState(status: "Stream failed: \(error.localizedDescription)")
+        let status = "Stream failed: \(error.localizedDescription)"
+        streamFailureStatus = status
+        persistState(status: status)
     }
 
     private func persistState(status: String) {
@@ -451,23 +503,42 @@ final class DictationManager: ObservableObject {
         }
     }
 
-    private func refreshPermissionStatus() {
-        isAccessibilityTrusted = AXIsProcessTrusted()
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:
-            microphonePermission = "Granted"
-        case .denied, .restricted:
-            microphonePermission = "Denied"
-        case .notDetermined:
-            microphonePermission = "Undetermined"
-        @unknown default:
-            microphonePermission = "Unknown"
+    /// Re-reads the Accessibility and microphone grants without asking for either; publishes nothing when neither
+    /// has changed.
+    func refreshPermissionStatus() {
+        let isTrusted = AXIsProcessTrusted()
+        if isTrusted != isAccessibilityTrusted { isAccessibilityTrusted = isTrusted }
+        let microphone = switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: "Granted"
+        case .denied, .restricted: "Denied"
+        case .notDetermined: "Undetermined"
+        @unknown default: "Unknown"
         }
+        if microphone != microphonePermission { microphonePermission = microphone }
     }
 
     private func pruneCompletedInsertSessions() {
         let cutoff = Date().addingTimeInterval(-120)
         completedInsertSessions = completedInsertSessions.filter { $0.value >= cutoff }
+    }
+
+    /// A download that a dictation started, not Setup's button, also changes what Setup lacks.
+    private func observeModelPreparation() {
+        modelPreparationObserver = NotificationCenter.default.addObserver(
+            forName: .whisperModelPreparationDidEnd,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.noticePreparedModel()
+            }
+        }
+    }
+
+    /// Re-reads only when the model is now on disk, so a failed download keeps its error in Setup.
+    private func noticePreparedModel() {
+        guard (try? WhisperModelManager().snapshot(for: settings))?.modelURL != nil else { return }
+        refreshLocalModelStatus()
     }
 
     private func observeActiveApplications() {

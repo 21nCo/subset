@@ -1,6 +1,20 @@
 import AppKit
 import Foundation
 
+/// The contents of `history.json`. Raise `currentVersion` when a change would make an earlier
+/// version lose something by reading and saving the file.
+private struct HistoryIndex: Codable {
+    static let currentVersion = 1
+
+    var version = HistoryIndex.currentVersion
+    var records: [CaptureRecord]
+}
+
+/// Read on its own, so a newer file is recognized even when its records cannot be read.
+private struct HistoryIndexVersion: Decodable {
+    let version: Int
+}
+
 @MainActor
 final class HistoryStore: ObservableObject {
     static let shared = HistoryStore()
@@ -9,6 +23,13 @@ final class HistoryStore: ObservableObject {
     /// Set when the last write of `history.json` failed, so callers can tell the user that
     /// entries will not survive a relaunch; cleared by the next successful write.
     private(set) var persistenceError: String?
+    /// False when the last write of `history.json` failed. A recording that could only not be copied is still saved.
+    private(set) var isIndexSaved = true
+    /// Set at launch when `history.json` could not be read in full, saying where it was kept.
+    private(set) var loadWarning: String?
+    /// True when a `history.json` this version cannot read could not be moved aside. It is then
+    /// never written over.
+    private var isIndexProtected = false
 
     let rootDirectory: URL
     private let mediaDirectory: URL
@@ -62,7 +83,6 @@ final class HistoryStore: ObservableObject {
             kind: kind,
             createdAt: Date(),
             fileURL: exportURL,
-            projectURL: nil,
             thumbnailURL: archiveURL,
             width: Int(pixels.width),
             height: Int(pixels.height),
@@ -79,20 +99,27 @@ final class HistoryStore: ObservableObject {
         return record
     }
 
-    func saveRecording(at url: URL, kind: CaptureKind, pixelSize: CGSize) throws -> CaptureRecord {
+    /// Lists a finished recording. A recording is listed even when the history cannot keep its own
+    /// copy (for example on a full disk); `persistenceError` then says so.
+    /// Pass false for `keepsCopy` to skip that copy, which can take long from another disk.
+    func saveRecording(at url: URL, kind: CaptureKind, pixelSize: CGSize, keepsCopy: Bool = true) -> CaptureRecord {
         let id = UUID()
         let destination = mediaDirectory.appendingPathComponent("\(id.uuidString).\(url.pathExtension)")
-        if url.standardizedFileURL != destination.standardizedFileURL {
-            if fileManager.fileExists(atPath: destination.path) { try fileManager.removeItem(at: destination) }
-            try fileManager.copyItem(at: url, to: destination)
+        var copyError: Error?
+        if keepsCopy {
+            do {
+                try fileManager.copyItem(at: url, to: destination)
+            } catch {
+                try? fileManager.removeItem(at: destination)
+                copyError = error
+            }
         }
         let record = CaptureRecord(
             id: id,
             kind: kind,
             createdAt: Date(),
             fileURL: url,
-            projectURL: nil,
-            thumbnailURL: destination,
+            thumbnailURL: keepsCopy && copyError == nil ? destination : nil,
             width: Int(pixelSize.width),
             height: Int(pixelSize.height),
             sourceApplication: nil,
@@ -105,6 +132,9 @@ final class HistoryStore: ObservableObject {
         records.insert(record, at: 0)
         persist()
         pruneExpired()
+        if let copyError, persistenceError == nil {
+            persistenceError = "The recording is saved as \(url.lastPathComponent), but the capture history could not keep its own copy: \(copyError.localizedDescription)"
+        }
         return record
     }
 
@@ -137,14 +167,12 @@ final class HistoryStore: ObservableObject {
     func delete(_ record: CaptureRecord) {
         records.removeAll { $0.id == record.id }
         if let thumbnailURL = record.thumbnailURL { try? fileManager.removeItem(at: thumbnailURL) }
-        if let projectURL = record.projectURL { try? fileManager.removeItem(at: projectURL) }
         persist()
     }
 
     func clear() {
         for record in records {
             if let thumbnailURL = record.thumbnailURL { try? fileManager.removeItem(at: thumbnailURL) }
-            if let projectURL = record.projectURL { try? fileManager.removeItem(at: projectURL) }
         }
         records = []
         persist()
@@ -155,19 +183,59 @@ final class HistoryStore: ObservableObject {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: indexURL),
-              let decoded = try? decoder.decode([CaptureRecord].self, from: data) else { return }
-        records = decoded.sorted { $0.createdAt > $1.createdAt }
+        guard fileManager.fileExists(atPath: indexURL.path) else { return }
+        let data = try? Data(contentsOf: indexURL)
+        // Builds before 1.0.0 saved the records alone, without a version.
+        let decoded = data.flatMap { data in
+            (try? decoder.decode(HistoryIndex.self, from: data))?.records
+                ?? (try? decoder.decode([CaptureRecord].self, from: data))
+        }
+        let version = data.flatMap { try? decoder.decode(HistoryIndexVersion.self, from: $0) }?.version ?? 0
+        let isNewer = version > HistoryIndex.currentVersion
+        records = (decoded ?? []).sorted { $0.createdAt > $1.createdAt }
+        if decoded == nil || isNewer { setIndexAside(isNewer: isNewer) }
         pruneExpired()
     }
 
-    private func persist() {
+    /// Keeps a `history.json` this version cannot read, or can read only in part, under a name of
+    /// its own before anything is saved.
+    private func setIndexAside(isNewer: Bool) {
+        let reason = isNewer
+            ? "Your capture history was saved by a newer version of Screenshot."
+            : "Your capture history could not be read."
+        // A free name, so an earlier backup is kept too.
+        let backup = Self.uniqueURL(in: rootDirectory, fileName: "history.backup.json", fileManager: fileManager)
         do {
-            try encoder.encode(records).write(to: indexURL, options: .atomic)
+            try fileManager.moveItem(at: indexURL, to: backup)
+            loadWarning = "\(reason) It was kept as \(backup.lastPathComponent) in \(rootDirectory.path), and your capture files were not changed."
+            if !records.isEmpty { persist() }
+        } catch {
+            isIndexProtected = true
+            loadWarning = "\(reason) The file was left as it is, so new captures are saved but will be missing from Capture History after Screenshot restarts: \(error.localizedDescription)"
+        }
+    }
+
+    /// Removes the history's own copy of a recording whose entry could not be saved, which no later run would find.
+    /// It stays listed from its original file.
+    func removeUnsavedCopy(of record: CaptureRecord) {
+        guard let index = records.firstIndex(where: { $0.id == record.id }), let copy = records[index].thumbnailURL else { return }
+        try? fileManager.removeItem(at: copy)
+        records[index].thumbnailURL = nil
+    }
+
+    private func persist() {
+        isIndexSaved = false
+        guard !isIndexProtected else {
+            persistenceError = "The capture history could not be updated, because \(indexURL.path) cannot be read by this version and could not be moved aside. The latest change will be missing after Screenshot restarts."
+            return
+        }
+        do {
+            try encoder.encode(HistoryIndex(records: records)).write(to: indexURL, options: .atomic)
             persistenceError = nil
+            isIndexSaved = true
         } catch {
             NSLog("Screenshot: saving the capture history failed: %@", error.localizedDescription)
-            persistenceError = "The capture was saved, but the capture history could not be updated, so it will be missing after Screenshot restarts: \(error.localizedDescription)"
+            persistenceError = "The capture history could not be updated, so the latest change will be missing after Screenshot restarts: \(error.localizedDescription)"
         }
     }
 
@@ -177,7 +245,6 @@ final class HistoryStore: ObservableObject {
         guard !expired.isEmpty else { return }
         for record in expired {
             if let thumbnailURL = record.thumbnailURL { try? fileManager.removeItem(at: thumbnailURL) }
-            if let projectURL = record.projectURL { try? fileManager.removeItem(at: projectURL) }
         }
         records.removeAll { record in expired.contains(where: { $0.id == record.id }) }
         persist()

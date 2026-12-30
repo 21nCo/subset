@@ -40,6 +40,7 @@ private final class VideoEditorModel: ObservableObject {
     @Published var exporting = false
     @Published var exportError: String?
     private var boundaryObserver: Any?
+    private var isClosed = false
 
     init(url: URL) {
         self.url = url
@@ -65,6 +66,7 @@ private final class VideoEditorModel: ObservableObject {
     }
 
     func close() {
+        isClosed = true
         player.pause()
         if let boundaryObserver { player.removeTimeObserver(boundaryObserver) }
         boundaryObserver = nil
@@ -82,7 +84,7 @@ private final class VideoEditorModel: ObservableObject {
             defer { exporting = false }
             let asset = AVURLAsset(url: url)
             guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
-                exportError = "This video cannot be exported."
+                report("This video cannot be exported.")
                 return
             }
             session.timeRange = CMTimeRange(
@@ -101,9 +103,21 @@ private final class VideoEditorModel: ObservableObject {
                 }
             } catch {
                 try? FileManager.default.removeItem(at: temporary)
-                exportError = error.localizedDescription
+                report(error.localizedDescription)
             }
         }
+    }
+
+    /// Shows a failed export in the window, or in an alert when the window was closed meanwhile.
+    private func report(_ message: String) {
+        exportError = message
+        guard isClosed else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "The trimmed video was not exported"
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 }
 

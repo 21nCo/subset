@@ -39,39 +39,28 @@ struct ContentView: View {
         .fileExporter(
             isPresented: $store.isExporterPresented,
             document: store.exportFile,
-            contentType: .pdf,
-            defaultFilename: store.suggestedExportName
-        ) { result in
-            store.finishExport(result: result)
-        }
+            contentTypes: [.pdf],
+            defaultFilename: store.suggestedExportName,
+            onCompletion: { result in
+                // Once the panel has gone, because this can open the next one or close the document.
+                afterDismissal { store.finishExport(result: result) }
+            },
+            onCancellation: { store.cancelExport() }
+        )
         .sheet(isPresented: $store.isOutlinePresented) {
             OutlineSheet(store: store)
         }
         .sheet(item: $store.pendingAnnotationInput) { pendingInput in
             AnnotationInputSheet(store: store, pendingInput: pendingInput)
                 .presentationDetents([.medium])
+                .modifier(DiscardPrompt(store: store, isInSheet: true))
         }
         .sheet(item: $store.presentedNotePreview) { notePreview in
             NotePreviewSheet(notePreview: notePreview)
                 .presentationDetents([.fraction(0.3), .medium])
         }
-        .confirmationDialog(
-            "Discard annotations that have not been exported?",
-            isPresented: Binding(
-                get: { store.pendingDiscard != nil },
-                set: { if !$0 { store.pendingDiscard = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Discard Changes", role: .destructive) { store.confirmDiscard() }
-            Button("Export First…") {
-                store.pendingDiscard = nil
-                store.prepareExport()
-            }
-            Button("Cancel", role: .cancel) { store.pendingDiscard = nil }
-        } message: {
-            Text("Your original PDF is unchanged. Annotations exist only in this session until you export a copy.")
-        }
+        .modifier(DiscardPrompt(store: store, isInSheet: false))
+        .modifier(DocumentPrompts(store: store))
         .confirmationDialog(
             "Remove all \(store.totalAnnotationCount) annotations?",
             isPresented: $store.isClearAllConfirmationPresented,
@@ -136,6 +125,10 @@ struct ContentView: View {
                 onInkStrokeCommitted: store.commitInkStroke(on:pagePoints:),
                 onCurrentPageChanged: store.updateCurrentPage(index:)
             )
+            // A new view for each document. Giving the view on screen another one makes PDFKit replace its view of the
+            // pages, and when that had the keyboard (after a click on the page) UIKit hands it to the new one at once,
+            // in the middle of SwiftUI's update. SwiftUI then never comes out of that update.
+            .id(ObjectIdentifier(document))
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -263,8 +256,17 @@ struct ContentView: View {
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(Color(red: 0.46, green: 0.52, blue: 0.62))
 
+            if store.unreadableRecoveryCount > 0 {
+                Text("Annotate could not read \(store.unreadableRecoveryCount) saved recovery \(store.unreadableRecoveryCount == 1 ? "file" : "files"). A newer version may be able to, so nothing was deleted.")
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .font(.footnote)
+                    .foregroundStyle(Color(red: 0.46, green: 0.52, blue: 0.62))
+            }
+
             Spacer()
         }
+        .onAppear { store.offerRecovery() }
     }
 }
 
@@ -879,7 +881,7 @@ private struct LoadedTopBar: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
-                Text("\(store.pageCountDescription) • \(store.currentPageDescription)\(store.hasUnexportedChanges ? " • Not exported" : "")")
+                Text("\(store.pageCountDescription) • \(store.currentPageDescription)\(store.hasUnexportedChanges ? " • Not exported" : "")\(store.isRecoveryFailing ? " • No recovery copy" : "")")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
             }

@@ -44,7 +44,7 @@ final class MobileClipboardManager: ObservableObject {
 
     func clearHistory() {
         items.removeAll(keepingCapacity: false)
-        let saved = store.save(items)
+        let saved = store.clear()
         pasteboardPreview = nil
         statusMessage = saved
             ? "Cleared the shared iPhone/iPad clipboard history."

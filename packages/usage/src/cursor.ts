@@ -1,4 +1,4 @@
-import { MAX_ACCOUNT_LABEL, type CursorProfile, type UsageAccount } from './index.js';
+import { MAX_ACCOUNT_LABEL, credentialEnvAllowed, type CursorProfile, type UsageAccount } from './index.js';
 
 const ENDPOINT = 'https://api.cursor.com/teams/spend';
 const PAGE_SIZE = 100;
@@ -20,6 +20,7 @@ const validProfile = (profile: CursorProfile): boolean => profile.provider === '
 
 const messages: Record<string, string> = {
   invalid_profile: 'Invalid Cursor team profile configuration.',
+  refused_variable: 'The API key variable name must include CURSOR, such as CURSOR_TEAM_KEY. Remove this account and add it again with such a name.',
   missing_credentials: 'The configured Cursor team API key is unavailable.',
   invalid_credentials: 'The configured Cursor team API key is invalid.',
   unauthorized: 'Cursor team API authorization failed.',
@@ -84,6 +85,7 @@ export async function readCursorProfile(profile: CursorProfile, options: {
   timeoutMs?: number;
 } = {}): Promise<UsageAccount> {
   if (!validProfile(profile)) return failure(profile, 'invalid_profile');
+  if (!credentialEnvAllowed('cursor', profile.credentialEnv)) return failure(profile, 'refused_variable', 'unauthorized');
   const env = options.env ?? process.env;
   const key = Object.hasOwn(env, profile.credentialEnv) ? env[profile.credentialEnv] : undefined;
   if (!key) return failure(profile, 'missing_credentials', 'unauthorized');

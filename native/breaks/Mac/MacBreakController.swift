@@ -2,17 +2,76 @@ import AppKit
 import Combine
 import ServiceManagement
 
+/// What the settings views and the hard-stop editor observe instead of `MacBreakController`, which publishes on every
+/// tick. This publishes only when a value those views show changes, so the clock does not redraw them. See "Views and
+/// the clock" in the README.
+@MainActor
+final class MacSettingsModel: ObservableObject {
+    /// What the time pickers and day names depend on besides the settings. The pickers show a time on the current day,
+    /// whose clock change can move it.
+    struct Region: Equatable {
+        var timeZone = TimeZone.current
+        var locale = Locale.current
+        var day: Date
+
+        init(now: Date) { day = Calendar.current.startOfDay(for: now) }
+    }
+
+    /// For operations and for the clock at the moment of an action. Reading it does not observe it.
+    unowned let controller: MacBreakController
+    @Published private var current: BreakSettings
+    @Published private var region: Region
+    @Published fileprivate(set) var launchAtLoginStatus: SMAppService.Status = SMAppService.mainApp.status
+    @Published fileprivate(set) var launchAtLoginError: String?
+
+    fileprivate init(controller: MacBreakController) {
+        self.controller = controller
+        current = controller.settings
+        region = Region(now: controller.now)
+    }
+
+    var settings: BreakSettings {
+        get { current }
+        set { controller.settings = newValue }
+    }
+
+    /// Called after every change to the scheduler, so also on every tick.
+    fileprivate func update(settings: BreakSettings, now: Date) {
+        if current != settings { current = settings }
+        let region = Region(now: now)
+        if self.region != region { self.region = region }
+    }
+}
+
+/// What the controller needs from the break screen, so tests can run a hard stop without covering the displays.
+@MainActor
+protocol BreakOverlayPresenting: AnyObject {
+    var isVisible: Bool { get }
+    func show()
+    func hide()
+    func screensChanged()
+    /// Gives the keyboard to the window on `display`, or back to the primary one when nil.
+    func moveKeyboard(to display: HardStopEmergencyExit.Display?)
+    /// Takes the keyboard back, as `moveKeyboard` gives it, when another app became active under the overlay.
+    func keepKeyboard(on display: HardStopEmergencyExit.Display?)
+}
+
 /// Runs the shared `BreakScheduler` on macOS and performs its effects: the menu bar status, the heads-up
 /// notice, the full-screen overlay on every display, blink and posture nudges, and sounds. Hard stops use the
 /// same notice and overlay, with content from `HardStopPresentation`.
 @MainActor
 final class MacBreakController: ObservableObject {
-    @Published private var core: BreakScheduler
-    @Published private(set) var now = Date()
+    @Published private var core: BreakScheduler {
+        didSet {
+            draftErrors = nil
+            settingsModel.update(settings: core.settings, now: now)
+        }
+    }
+    @Published private(set) var now = Date() {
+        didSet { draftErrors = nil }
+    }
     @Published private(set) var lastReading = ActivitySignals.Reading(idleSeconds: 0, signals: [], frontmostAppName: nil)
     @Published private(set) var activeMessage: String
-    @Published private(set) var launchAtLoginStatus: SMAppService.Status = SMAppService.mainApp.status
-    @Published private(set) var launchAtLoginError: String?
     /// The hard-stop notices waiting for the panel; the first is shown. Empty when the panel is closed or shows the
     /// regular heads-up.
     @Published private(set) var hardStopNotices = HardStopNoticeQueue()
@@ -21,11 +80,17 @@ final class MacBreakController: ObservableObject {
     /// Counts the times the Mac went to sleep, so a hold on the hard-stop screen does not carry across a sleep. It
     /// changes as the sleep notification arrives, before any hold deadline can run after the wake.
     @Published private(set) var sleeps = 0
+    /// The emergency exit from the hard stop on screen: the hold on its button, then its panel.
+    @Published private(set) var emergencyExit = HardStopEmergencyExit()
 
+    private(set) lazy var settingsModel = MacSettingsModel(controller: self)
+    /// The last draft the editor validated and its errors, until the clock or the scheduler changes.
+    private var draftErrors: (draft: HardStopDraft, errors: [HardStopFieldError])?
     private let repository: BreakRepository
-    private let signals = ActivitySignals()
+    private let readSignals: @MainActor (BreakSettings) -> ActivitySignals.Reading
     private let sounds = BreakSoundCoordinator()
-    private lazy var overlay = BreakOverlayController(controller: self)
+    private let overlayOverride: BreakOverlayPresenting?
+    private lazy var overlay: BreakOverlayPresenting = overlayOverride ?? BreakOverlayController(controller: self)
     private lazy var notice = HeadsUpPanelController(controller: self)
     private lazy var nudges = WellnessNudgeController()
     private lazy var quickAdd = HardStopQuickAddPanelController(controller: self)
@@ -42,9 +107,18 @@ final class MacBreakController: ObservableObject {
     private var warnedExtensionUntil: Date?
     /// True during the first tick after launch, which reports what happened to a restored hard stop while the app was off.
     private var isRestoring = false
+    /// Opens the emergency exit's panel once a pointer hold has lasted long enough.
+    private var emergencyExitDeadline: Task<Void, Never>?
 
-    init(repository: BreakRepository = BreakRepository()) {
+    /// Tests pass their own `overlay` and `readSignals`.
+    init(
+        repository: BreakRepository = BreakRepository(),
+        overlay: BreakOverlayPresenting? = nil,
+        readSignals: @escaping @MainActor (BreakSettings) -> ActivitySignals.Reading = { ActivitySignals().read(settings: $0) }
+    ) {
         self.repository = repository
+        overlayOverride = overlay
+        self.readSignals = readSignals
         let settings = repository.loadSettings()
         core = BreakScheduler(
             settings: settings,
@@ -128,7 +202,7 @@ final class MacBreakController: ObservableObject {
             if let until = snapshot.pausedUntil {
                 "Paused until \(until.formatted(date: .omitted, time: .shortened))"
             } else {
-                pauseReason?.title ?? "Paused"
+                pauseReason.map(lastReading.title(of:)) ?? "Paused"
             }
         case .focusing, .headsUp:
             isWithinOfficeHours
@@ -160,6 +234,7 @@ final class MacBreakController: ObservableObject {
             MainActor.assumeIsolated {
                 self?.sleptAt = .now
                 self?.sleeps += 1
+                self?.cancelEmergencyExitHold()
             }
         })
         observers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -196,7 +271,8 @@ final class MacBreakController: ObservableObject {
     func pause(for duration: TimeInterval? = nil) {
         perform { s, now in s.pause(reason: .manual, until: duration.map { now.addingTimeInterval($0) }, now: now) }
     }
-    func resume() { perform { $0.resume(now: $1) } }
+    /// The user's own resume, which overrides the smart-pause signals that are live now.
+    func resume(at date: Date = .now) { perform(at: date) { $0.resumeByUser(now: $1) } }
     func dismissHeadsUp() {
         displacedHeadsUp.withdraw()
         notice.hide()
@@ -223,6 +299,74 @@ final class MacBreakController: ObservableObject {
         syncHardStopNotice(bringToFront: true)
     }
 
+    // MARK: Emergency exit
+
+    /// **Emergency exit** went down on `display`: a pointer hold opens its panel there once it has lasted long enough, and
+    /// a key hold when it is then released. Does nothing while no hard stop is on screen.
+    func beginEmergencyExitHold(on display: HardStopEmergencyExit.Display, by press: HardStopEmergencyExit.Press, at date: Date = .now) {
+        guard let stop = hardStopOnScreen else { return }
+        updateEmergencyExit { $0.pressBegan(stop, on: display, by: press, at: date) }
+        emergencyExitDeadline?.cancel()
+        emergencyExitDeadline = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(HardStopEmergencyExit.holdDuration))
+            guard !Task.isCancelled else { return }
+            self?.emergencyExitHoldElapsed(at: date.addingTimeInterval(HardStopEmergencyExit.holdDuration))
+        }
+    }
+
+    func emergencyExitHoldElapsed(at date: Date) {
+        updateEmergencyExit { $0.holdElapsed(at: date) }
+    }
+
+    func endEmergencyExitHold(at date: Date = .now) {
+        emergencyExitDeadline?.cancel()
+        updateEmergencyExit { $0.pressEnded(at: date) }
+    }
+
+    /// The press was interrupted, the Mac goes to sleep, or the displays changed.
+    func cancelEmergencyExitHold() {
+        emergencyExitDeadline?.cancel()
+        updateEmergencyExit { $0.pressCancelled() }
+    }
+
+    /// Opens the panel on `display` without a hold, for VoiceOver.
+    func openEmergencyExit(on display: HardStopEmergencyExit.Display) {
+        guard let stop = hardStopOnScreen else { return }
+        emergencyExitDeadline?.cancel()
+        updateEmergencyExit { $0.open(stop, on: display) }
+    }
+
+    func typeInEmergencyExit(_ text: String) {
+        updateEmergencyExit { $0.type(text) }
+    }
+
+    func cancelEmergencyExit() {
+        emergencyExitDeadline?.cancel()
+        updateEmergencyExit { $0.cancel() }
+    }
+
+    /// **End hard stop** in the panel: ends the occurrence it was opened for, once the word is typed.
+    func confirmEmergencyExit(at date: Date = .now) {
+        guard let stop = emergencyExit.confirmed else { return }
+        perform(at: date) { $0.emergencyExitHardStop(id: stop.id, occurrenceKey: stop.occurrenceKey, now: $1) }
+    }
+
+    private var hardStopOnScreen: HardStopEmergencyExit.Stop? {
+        hardStop.overlay.map { HardStopEmergencyExit.Stop($0.context) }
+    }
+
+    /// Applies a change to the exit, and moves the keyboard to the display whose panel opened, or back once it closed.
+    private func updateEmergencyExit(_ change: (inout HardStopEmergencyExit) -> Void) {
+        var next = emergencyExit
+        change(&next)
+        guard next != emergencyExit else { return }
+        let keyboardMoves = next.confirmingDisplay != emergencyExit.confirmingDisplay
+        emergencyExit = next
+        if keyboardMoves { overlay.moveKeyboard(to: next.confirmingDisplay) }
+    }
+
+    // MARK: Hard-stop settings
+
     /// Whether the hard stop is running, joined the running one, or waits for a call; it keeps that occurrence as it
     /// is when edited, and the change applies after it.
     func isHardStopInProgress(id: UUID) -> Bool { core.isHardStopInProgress(id: id, now: now) }
@@ -233,6 +377,15 @@ final class MacBreakController: ObservableObject {
     /// The errors saving `stop` now would give; nothing changes.
     func hardStopErrors(saving stop: HardStop, isNew: Bool) -> [HardStopFieldError] {
         core.hardStopErrors(saving: stop, isNew: isNew, now: now)
+    }
+
+    /// The errors saving the editor's draft now would give. Each field's messages and the Save button ask for them, so
+    /// the draft is validated once for all of them.
+    func hardStopErrors(saving draft: HardStopDraft) -> [HardStopFieldError] {
+        if let draftErrors, draftErrors.draft == draft { return draftErrors.errors }
+        let errors = hardStopErrors(saving: draft.stop(calendar: calendar), isNew: draft.isNew)
+        draftErrors = (draft, errors)
+        return errors
     }
 
     /// Saves a new or edited hard stop on the clock `hardStopErrors` uses, unless it has errors, which it returns. A stop
@@ -291,15 +444,15 @@ final class MacBreakController: ObservableObject {
             } else {
                 try SMAppService.mainApp.unregister()
             }
-            launchAtLoginError = nil
+            settingsModel.launchAtLoginError = nil
         } catch {
-            launchAtLoginError = error.localizedDescription
+            settingsModel.launchAtLoginError = error.localizedDescription
         }
         refreshLaunchAtLogin()
     }
 
     func refreshLaunchAtLogin() {
-        launchAtLoginStatus = SMAppService.mainApp.status
+        settingsModel.launchAtLoginStatus = SMAppService.mainApp.status
     }
 
     // MARK: - Tick and effects
@@ -313,13 +466,14 @@ final class MacBreakController: ObservableObject {
         sleptAt = nil
     }
 
-    private func tick(awayAtLeast away: TimeInterval = 0) {
-        now = .now
+    /// Runs one step of the clock. The timer uses the current time; tests pass their own.
+    func tick(at date: Date = .now, awayAtLeast away: TimeInterval = 0) {
+        now = date
         // Idle time is cheap and read every tick; device and power-assertion signals every few seconds.
         var reading = lastReading
         let readsSignals = now.timeIntervalSince(lastSignalReadAt) >= 3
         if readsSignals {
-            reading = signals.read(settings: core.settings)
+            reading = readSignals(core.settings)
             lastSignalReadAt = now
         } else {
             reading.idleSeconds = core.settings.desktop.idle.isEnabled ? ActivitySignals.idleSeconds() : 0
@@ -347,8 +501,9 @@ final class MacBreakController: ObservableObject {
             || !core.snapshot.hardStopsWaitingForCall.isEmpty
     }
 
-    private func perform(_ operation: (inout BreakScheduler, Date) -> [BreakScheduler.Event]) {
-        now = .now
+    /// The views use the current time; tests pass their own.
+    private func perform(at date: Date = .now, _ operation: (inout BreakScheduler, Date) -> [BreakScheduler.Event]) {
+        now = date
         let hardStopEnd = core.snapshot.activeHardStop?.endsAt
         let events = operation(&core, now)
         guard !events.isEmpty else { return }
@@ -418,7 +573,11 @@ final class MacBreakController: ObservableObject {
     /// the notice before an extension runs out appears once, and that of each stop waiting for a call (also one
     /// restored or made by the first tick after a relaunch) whenever it applies, until the user closes it.
     private func reconcileHardStop() {
-        if hardStop.overlay != nil, !overlay.isVisible { overlay.show() }
+        let onScreen = hardStopOnScreen
+        if onScreen != nil, !overlay.isVisible { overlay.show() }
+        updateEmergencyExit { $0.keep(only: onScreen) }
+        // Without a pointer, the keyboard is the only way to the stop's actions and its emergency exit.
+        if onScreen != nil { overlay.keepKeyboard(on: emergencyExit.confirmingDisplay) }
         hardStopNotices.addWaits(of: core)
         var bringToFront = false
         if let until = HardStopPresentation.extensionWarningDue(core, now: now), warnedExtensionUntil != until {

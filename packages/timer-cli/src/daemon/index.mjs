@@ -5,6 +5,7 @@ export { acquireLock, holderAlive, holdsLock, isReusedPid, pidAlive, processBirt
 export { DataDirError, checkSocketPath, daemonPaths, ensureDataDir, resolveDataDir } from './paths.mjs';
 export { LATE_MS, REARM_MS, createScheduler, systemClock } from './scheduler.mjs';
 export { DaemonRunningError, HEARTBEAT_MS, IDLE_EXIT_MS, LockLostError, SINK_DRAIN_MS, runDaemonCommand, runInForeground, startDaemon } from './server.mjs';
-export { ALERT_PART, createStateStore, writeFileAtomic } from './store.mjs';
+export { ALERT_PART, StoreTooNewError, createStateStore, writeFileAtomic } from './store.mjs';
+export { DAEMON_VERSION, isOlderVersion } from './version.mjs';
 export { BIRTH_CHECK_MS, LEFT_PROCESS_WAIT_MS, bootId, createPlayJournal, systemProcesses, transitionKey } from './play-journal.mjs';
 export { createFakeClock } from './fake-clock.mjs';

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
@@ -9,6 +10,7 @@ import { McpFnTestClient } from '@mcpfn/testing';
 import { createUsageStatus, isUsageStatus } from '@subset.dev/usage-core';
 import { build } from 'rolldown';
 import { compile } from 'svelte/compiler';
+import { compileModule } from 'svelte/compiler';
 import { DASHBOARD_URI, dashboardHtmlFile } from '../src/mcp-app.mjs';
 import { defineUsageMcpServer, usageTools } from '../src/mcp.mjs';
 
@@ -41,6 +43,11 @@ async function bundle(entry, plugins = []) {
       {
         name: 'svelte',
         transform(code, id) {
+          // The built HTML is checked separately. The server render only needs the components and their runes.
+          if (id.endsWith('.css')) return { code: '', moduleType: 'js' };
+          if (id.endsWith('.svelte.ts')) {
+            return { code: compileModule(stripTypeScriptTypes(code), { filename: id, generate: 'server' }).js.code, moduleType: 'js' };
+          }
           if (!id.endsWith('.svelte')) return null;
           return { code: compile(code, { filename: id, generate: 'server' }).js.code, moduleType: 'js' };
         },
@@ -52,18 +59,20 @@ async function bundle(entry, plugins = []) {
 }
 
 const source = (path) => JSON.stringify(join(REPO, path));
-/** The view's own sources: the bridge, the MCP App page with the dashboard it mounts, and the dashboard itself. */
+/** The view's own sources: the bridge, the MCP App page with the dashboard it mounts, and a provider's card with its store. */
 const view = await bundle([
   `export * from ${source('apps/usage/src/mcp-bridge.ts')};`,
   `export { default as McpApp } from ${source('apps/usage/src/McpApp.svelte')};`,
-  `export { default as UsageDashboard } from ${source('packages/usage/src/UsageDashboard.svelte')};`,
+  `export { default as ProviderCard } from ${source('packages/usage/src/dashboard/ProviderCard.svelte')};`,
+  `export { groupByProvider } from ${source('packages/usage/src/dashboard/model.ts')};`,
+  `export { UsageStore } from ${source('packages/usage/src/dashboard/store.svelte.ts')};`,
   `export { render } from 'svelte/server';`,
 ].join('\n'));
 /** The same page with the dashboard replaced by a stub that records the props the page passes it. */
 const stubbed = await bundle(`export { default as McpApp } from ${source('apps/usage/src/McpApp.svelte')}; export { render } from 'svelte/server';`, [{
   name: 'dashboard-stub',
-  resolveId: (id) => (id === '@subset.dev/usage-core/view' ? '\0dashboard-stub' : null),
-  load: (id) => (id === '\0dashboard-stub' ? 'export default function UsageDashboard(_renderer, props) { (globalThis.dashboardProps ??= []).push(props); }' : null),
+  resolveId: (id) => (id === '@subset.dev/usage-core/dashboard/home' ? '\0dashboard-stub' : null),
+  load: (id) => (id === '\0dashboard-stub' ? 'export default function Home(_renderer, props) { (globalThis.dashboardProps ??= []).push(props); }' : null),
 }]);
 
 const window = (usedPercent, overrides = {}) => ({
@@ -93,6 +102,7 @@ async function mcpSession(t, state = {}) {
   const declaration = defineUsageMcpServer({
     version: '0.0.0-test', now: () => NOW, providers: ['codex-chatgpt', 'claude-code', 'amp'],
     readStatus: async () => state.status, readHistory: async () => state.history, dashboardHtml: dashboardHtmlFile(PACKAGE_ROOT),
+    ...(state.measures ? { readMeasures: async () => state.measures } : {}),
   });
   const mcp = await McpFnTestClient.connect(declaration.createServer());
   t.after(() => mcp.close());
@@ -223,6 +233,21 @@ async function passToolResult({ mcp, host }, args = {}) {
 
 /** The markup `McpApp.svelte` renders for the bridge's current state. */
 const rendered = (bridge) => view.render(view.McpApp, { props: { bridge } }).body;
+/** The props the page passes the dashboard. */
+function passedProps(bridge) {
+  globalThis.dashboardProps = [];
+  // Rendering runs when the body is read.
+  void stubbed.render(stubbed.McpApp, { props: { bridge } }).body;
+  return globalThis.dashboardProps[0];
+}
+/** Each provider's open card by its ID, as the page shows it after a press on the provider. */
+const cards = (store, agent = true) => Object.fromEntries(view.groupByProvider(store.visible)
+  .map((group) => [group.provider.id, view.render(view.ProviderCard, { props: { group, store, agent } }).body]));
+const storeOf = (status, client = {}) => {
+  const store = new view.UsageStore({ status: async () => {}, ...client });
+  store.receive({ status, leftOut: 0 });
+  return store;
+};
 
 /** The text of `markup`: the runs between its tags, joined (read out, not stripped, so no tag is left half-removed). */
 const textOf = (markup) => [...`>${markup}`.matchAll(/>([^<]*)/g)].map(([, text]) => text).join('');
@@ -244,9 +269,10 @@ function assertDisclosure(markup) {
 /**
  * The dashboard's write controls, by its own labels: Manage accounts (manageAccounts), the account menu
  * "Options for …" with Pin and Account settings (togglePin, openAccount), an account's Fix or Set up link
- * (openAccount), and redeeming a banked reset (redeemReset), which only its dialog shows.
+ * (openAccount), redeeming a banked reset (redeemReset), which only its dialog shows, and a provider card's
+ * buttons to add another account and to choose what its cards show.
  */
-const WRITE_LABELS = [/^Manage accounts$/, /^Options for /, /^(?:Un)?[Pp]in$/, /^Account settings$/, /^Fix$/, /^Set up$/, /^Use a reset/, /^Use 1 reset now$/, /^Keep$/];
+const WRITE_LABELS = [/^Manage accounts$/, /^Options for /, /^(?:Un)?[Pp]in$/, /^Account settings$/, /^Fix$/, /^Set up$/, /^Use a reset/, /^Use 1 reset now$/, /^Keep$/, /^Add (?:an account|account|another )/, /^Show or hide on /];
 const writeControls = (markup) => buttonLabels(markup).filter((label) => WRITE_LABELS.some((pattern) => pattern.test(label)));
 
 test('resources/list and resources/read return the dashboard: its ui:// URI, MIME type, CSP metadata and HTML', async (t) => {
@@ -303,7 +329,7 @@ test('the built dashboard.html inlines its scripts, styles and trend chart and l
   assert.doesNotMatch(code, /__VITE_[A-Z_]+__/);
   assert.doesNotMatch(code, /\bimport\s*["'{*]|\bfrom\s*["'](?:https?:)?\/\//);
   const styles = blocks.filter(([, tag]) => tag.toLowerCase() === 'style').map(([, , , css]) => css);
-  assert.ok(styles.some((css) => css.includes('--subset-font')), 'the page sets the system font stack');
+  assert.ok(styles.some((css) => css.includes('--ui-font-family') && css.includes('Twenty One Native')), 'the page sets the Twenty One Native font');
   // The markup outside the inlined code (the text between the blocks, read out rather than stripped): no
   // script src, stylesheet link, or any src or href.
   let markup = '';
@@ -316,8 +342,8 @@ test('the built dashboard.html inlines its scripts, styles and trend chart and l
   assert.doesNotMatch(markup, /<script\b[^>]*\bsrc\s*=/i);
   assert.doesNotMatch(markup, /<link\b/i);
   assert.doesNotMatch(markup, /\s(?:src|href|srcset|action|poster)\s*=/i);
-  // No font files, stylesheet imports or url() other than inline data.
-  for (const css of styles) assert.doesNotMatch(css, /@import|@font-face|url\(\s*['"]?(?!data:)/i);
+  // No stylesheet imports and no url() other than inline data, the fonts included.
+  for (const css of styles) assert.doesNotMatch(css, /@import|url\(\s*['"]?(?!data:)/i);
   // Inside the code, a literal src, href or url() may only name inline data or a fragment (#id in an SVG icon).
   for (const [, target] of code.matchAll(/(?:\b(?:src|href)\s*=\s*\\?["'`]|url\(\s*\\?["'`]?)([^"'`)\s\\]*)/g)) {
     assert.match(target, /^(?:#|data:|$|\$\{)/, `the view references ${target}`);
@@ -344,8 +370,8 @@ test('the bridge initializes, renders the usage_status result the host passes, l
   for (const label of ['Main ChatGPT', 'Work Claude', 'Amp CLI', '5-hour', 'Weekly', 'The amp usage command failed.']) assert.ok(markup.includes(label), label);
   assert.ok(buttonLabels(markup).some((label) => /^Refresh/.test(label)), 'Refresh is shown');
   assert.doesNotMatch(markup, /Loading accounts/);
-  // The trend for the account with history is on by default (dashboard.html is under 1.5 MB).
-  assert.match(markup, /aria-label="Expand trend chart"/);
+  // The trend for the account with history is on by default (dashboard.html is under 1.5 MB), in its provider's card.
+  assert.match(cards(passedProps(bridge).store)['codex-chatgpt'], /aria-label="Expand trend chart of ChatGPT Main ChatGPT"/);
 
   // A message from anywhere but the host is ignored.
   host.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: createUsageStatus([]) } }, {});
@@ -708,12 +734,12 @@ test('an error shows with a Refresh that reads usage_status again: success shows
   let markup = rendered(bridge);
   assert.match(markup, /role="alert">The usage_status call was cancelled\./);
   assert.deepEqual(buttonLabels(markup), ['Refresh']);
-  assert.match(markup, /<button[^>]*aria-keyshortcuts="r"[^>]*>Refresh<\/button>/);
+  assert.match(markup, /<button[^>]*aria-keyshortcuts="r"[^>]*>(?:<!--[^>]*-->|\s)*Refresh(?:<!--[^>]*-->|\s)*<\/button>/);
 
   host.refuse = () => 'The user declined.';
   const before = host.calls.length;
   const failed = bridge.refresh();
-  assert.match(rendered(bridge), /<button[^>]*disabled[^>]*>Checking<\/button>/);
+  assert.match(rendered(bridge), /<button[^>]*disabled[^>]*>(?:<!--[^>]*-->|\s)*Checking(?:<!--[^>]*-->|\s)*<\/button>/);
   await Promise.all([failed, host.idle()]);
   assert.deepEqual([bridge.state().status, bridge.state().toolError, bridge.state().refreshError], [null, 'The usage_status call was cancelled.', 'The user declined.']);
   // A declined Refresh reads no history.
@@ -721,7 +747,7 @@ test('an error shows with a Refresh that reads usage_status again: success shows
   markup = rendered(bridge);
   assert.match(markup, /role="alert">The usage_status call was cancelled\./);
   assert.match(markup, /Could not refresh: The user declined\./);
-  assert.match(markup, /<button(?![^>]*disabled)[^>]*>Refresh<\/button>/);
+  assert.match(markup, /<button(?![^>]*disabled)[^>]*>(?:<!--[^>]*-->|\s)*Refresh(?:<!--[^>]*-->|\s)*<\/button>/);
 
   host.refuse = null;
   assert.equal(host.press('r'), true);
@@ -759,29 +785,46 @@ test('an error or unreadable tool result shows in place of the dashboard until a
   assert.equal(bridge.state().toolError, null);
 });
 
+test('the dashboard offers the usage settings link only on Claude Code cards', () => {
+  const status = createUsageStatus([
+    ...fixtureStatus().accounts,
+    account('claude_waiting', 'claude-code', { state: 'unavailable', windows: [], observedAt: null }),
+    account('pi_claude', 'pi', { service: 'claude-code' }),
+  ], new Date(NOW));
+  const markup = cards(storeOf(status), false);
+  assert.match(markup['claude-code'], /<a\b[^>]*href="https:\/\/claude\.ai\/settings\/usage"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>[^<]*(?:<!--[^>]*-->)*Limit resets on claude\.ai/);
+  assert.match(markup['claude-code'], /Opens claude\.ai with your browser sign-in/);
+  assert.equal(markup['claude-code'].match(/href="https:\/\/claude\.ai/g).length, 1);
+  for (const id of ['codex-chatgpt', 'amp']) assert.doesNotMatch(markup[id], /Limit resets on claude\.ai/);
+
+  // A Claude login stored in Pi has the Claude card, but no link.
+  const stored = cards(storeOf(createUsageStatus([account('pi_claude', 'pi', { service: 'claude-code' })], new Date(NOW))), false);
+  assert.match(stored['claude-code'], /pi_claude/);
+  assert.doesNotMatch(stored['claude-code'], /claude\.ai/);
+});
+
 test('the view renders no write control: the page passes the dashboard none of its write props', async (t) => {
   const { host, bridge, mcp } = await connectedBridge(t);
   await passToolResult({ mcp, host });
   const markup = rendered(bridge);
   assert.deepEqual(writeControls(markup), []);
+  assert.doesNotMatch(markup, /Limit resets on claude\.ai/);
   // The local sign-ins disclosure shows with the accounts, without any control for the setting.
   assertDisclosure(markup);
   assert.ok(!buttonLabels(markup).some((label) => /sign-in/i.test(label)), 'no local sign-ins control');
   // The check finds the write controls when the dashboard is given its write props.
-  const status = fixtureStatus();
-  const write = view.render(view.UsageDashboard, { props: { status, manageAccounts() {}, openAccount() {}, togglePin() {}, redeemReset: async () => '' } }).body;
-  assert.deepEqual(writeControls(write).sort(), ['Fix', 'Manage accounts', 'Options for Amp CLI', 'Options for Main ChatGPT', 'Options for Work Claude']);
+  const write = Object.values(cards(storeOf(fixtureStatus(), { local: {} }), false)).join('');
+  assert.deepEqual(writeControls(write).sort(), ['Add another Amp account', 'Add another ChatGPT account', 'Add another Claude account', 'Fix',
+    'Show or hide on ChatGPT cards', 'Show or hide on Claude cards']);
 
   // Redeeming a reset shows only in a dialog the user opens, so the props the page passes are checked too.
-  globalThis.dashboardProps = [];
-  // Rendering runs when the body is read.
-  void stubbed.render(stubbed.McpApp, { props: { bridge } }).body;
-  const [props] = globalThis.dashboardProps;
-  for (const name of ['redeemReset', 'manageAccounts', 'openAccount', 'togglePin', 'toolbar', 'emptyAction', 'accountHint']) assert.equal(props[name], undefined, name);
-  assert.deepEqual([props.sortMode, props.showTrends, props.percentMode], ['default', true, undefined]);
-  // The dashboard's Refresh button runs the handler the page passes it: usage_status, then usage_history.
+  const { store, agent } = passedProps(bridge);
+  assert.deepEqual([agent, store.readonly, store.client.local], [true, true, undefined]);
+  assert.deepEqual(writeControls(Object.values(cards(store)).join('')), []);
+  assert.deepEqual([store.order, store.trends, store.percent], ['default', true, 'used']);
+  // The dashboard's Refresh button runs the store the page passes it: usage_status, then usage_history.
   const before = host.calls.length;
-  props.refresh();
+  void store.refresh();
   await host.idle();
   assert.deepEqual(host.calls.slice(before).map(({ name }) => name), ['usage_status', 'usage_history']);
 });
@@ -814,4 +857,184 @@ test('the view reports its size to the host once connected, and only when it cha
   bridge.sizeChanged(600, 400);
   bridge.sizeChanged(600, 520);
   assert.deepEqual(host.sent.filter((message) => message.method === 'ui/notifications/size-changed').map((message) => message.params), [{ width: 600, height: 400 }, { width: 600, height: 520 }]);
+});
+
+test('a newer account does not hide the dashboard or the readable accounts in the MCP App', async (t) => {
+  const { host, bridge } = await connectedBridge(t);
+  for (const patch of [{ provider: 'future' }, { measures: [{ type: 'future' }] }]) {
+    const input = fixtureStatus();
+    input.accounts[1] = { ...input.accounts[1], ...patch };
+    host.notify('ui/notifications/tool-result', toolResult(input));
+    const { status, leftOut, toolError } = bridge.state();
+    assert.deepEqual([leftOut, toolError], [0, null]);
+    assert.equal(status.accounts[1].errors[0].kind, 'newer_version');
+    assert.deepEqual(status.accounts[0], input.accounts[0]);
+    assert.deepEqual(status.accounts[2], input.accounts[2]);
+    for (const markup of [rendered(bridge), Object.values(cards(storeOf(status))).join('')]) {
+      for (const label of ['Main ChatGPT', 'Work Claude', 'Amp CLI', 'Needs a newer Subset']) assert.ok(markup.includes(label), label);
+      assert.doesNotMatch(markup, /not a usage status|Could not refresh/);
+    }
+  }
+});
+
+test('Refresh keeps the first 50 accounts, counts omissions and clears the count on a complete result', async (t) => {
+  const { host, bridge } = await connectedBridge(t);
+  host.withhold = ({ name }) => name === 'usage_status';
+  const refresh = bridge.refresh();
+  await host.idle();
+  const accounts = Array.from({ length: 51 }, (_, i) => account(`work_${i}`, 'cursor'));
+  accounts[2].windows = [window(-1)];
+  host.answerLast(toolResult(createUsageStatus(accounts)));
+  await Promise.all([refresh, host.idle()]);
+  const { status, refreshError, leftOut } = bridge.state();
+  assert.deepEqual([status.accounts.length, leftOut, refreshError], [50, 1, null]);
+  assert.equal(status.accounts[2].errors[0].kind, 'bad_answer');
+  assert.equal(status.accounts.at(-1).id, 'work_49');
+  assert.doesNotMatch(rendered(bridge), /not a usage status|Could not refresh/);
+  host.notify('ui/notifications/tool-result', toolResult(fixtureStatus()));
+  assert.equal(bridge.state().leftOut, 0);
+});
+
+test('usage_history wraps the daily series once and clears it on an omitted or unreadable map', async (t) => {
+  const { host, bridge } = await connectedBridge(t);
+  assert.equal(bridge.state().measures, undefined);
+  host.withhold = ({ name }) => name === 'usage_history';
+  async function refresh(fields) {
+    const pending = bridge.refresh();
+    await host.idle();
+    host.answerLast({ structuredContent: { ...fixtureHistory(), ...fields } });
+    await pending;
+    assert.deepEqual(bridge.state().history, fixtureHistory());
+  }
+  const date = at(0).slice(0, 10);
+  const measures = {
+    chatgpt_main: {
+      balance: { type: 'credit', unit: 'credits', days: [{ date, at: at(0), amount: -2 }] },
+      spend: { type: 'spend', unit: 'USD', timeZone: 'UTC', base: null, last: null,
+        days: [{ fromDate: at(-72 * HOUR).slice(0, 10), date, basis: 'calculated', amount: 4.2 }] },
+    },
+  };
+  for (const invalid of [{}, { measures: { schemaVersion: 1, series: measures } }, { measures: { chatgpt_main: { balance: null } } }]) {
+    await refresh({ measures });
+    assert.deepEqual(bridge.state().measures, { schemaVersion: 1, series: measures });
+    await refresh(invalid);
+    assert.equal(bridge.state().measures, undefined);
+  }
+});
+
+test('late and failed history reads cannot replace newer balances', async (t) => {
+  const { host, bridge, timeouts } = await connectedBridge(t);
+  host.withhold = ({ name }) => name === 'usage_history';
+  const old = bridge.refresh();
+  await host.idle();
+  const earlier = host.callIds('usage_history').at(-1);
+  timeouts.advance(view.HISTORY_TIMEOUT_MS);
+  await old;
+  const current = bridge.refresh();
+  await host.idle();
+  const measures = { chatgpt_main: { balance: { type: 'credit', unit: 'USD',
+    days: [{ date: at(0).slice(0, 10), at: at(0), amount: 0 }] } } };
+  host.answerLast({ structuredContent: { ...fixtureHistory(), measures } });
+  await current;
+  host.answer(earlier, { structuredContent: fixtureHistory() });
+  await host.idle();
+  assert.deepEqual(bridge.state().measures, { schemaVersion: 1, series: measures });
+  host.withhold = null;
+  host.refuse = ({ name }) => name === 'usage_history' ? 'Not now.' : null;
+  await bridge.refresh();
+  assert.deepEqual(bridge.state().measures, { schemaVersion: 1, series: measures });
+});
+
+test('only a marked refresh clears old history and fences replies already on their way', async (t) => {
+  const date = at(0).slice(0, 10);
+  const state = { measures: { schemaVersion: 1, series: {
+    chatgpt_main: { balance: { type: 'credit', unit: 'USD', days: [{ date, at: at(0), amount: 25 }] } },
+  } } };
+  const { host, bridge, timeouts, mcp } = await connectedBridge(t, { state });
+  await passToolResult({ mcp, host });
+  const original = bridge.state();
+  assert.ok(original.history && original.measures);
+
+  host.withhold = ({ name }) => name === 'usage_history';
+  const old = bridge.refresh();
+  await host.idle();
+  const oldId = host.callIds('usage_history').at(-1);
+  timeouts.advance(view.HISTORY_TIMEOUT_MS);
+  await old;
+  assert.deepEqual(bridge.state().history, original.history);
+
+  state.status = { ...fixtureStatus(), localSignInsOff: true };
+  host.withhold = null;
+  host.refuse = ({ name }) => name === 'usage_status' ? 'Status failed.' : null;
+  await bridge.refresh();
+  assert.deepEqual(bridge.state().status, original.status);
+  assert.deepEqual(bridge.state().history, original.history);
+  assert.deepEqual(bridge.state().measures, original.measures);
+
+  host.refuse = ({ name }) => name === 'usage_history' ? 'History failed.' : null;
+  await bridge.refresh();
+  assert.equal(bridge.state().status.localSignInsOff, true);
+  assert.equal(bridge.state().history, undefined);
+  assert.equal(bridge.state().measures, undefined);
+  host.answer(oldId, { structuredContent: fixtureHistory() });
+  await host.idle();
+  assert.equal(bridge.state().history, undefined);
+
+  host.refuse = null;
+  state.status = fixtureStatus();
+  await bridge.refresh();
+  assert.deepEqual(bridge.state().history, original.history);
+  state.status = { ...state.status, localSignInsOff: true };
+  host.withhold = ({ name }) => name === 'usage_history';
+  const slow = bridge.refresh();
+  await host.idle();
+  assert.equal(bridge.state().history, undefined);
+  assert.equal(bridge.state().measures, undefined);
+  timeouts.advance(view.HISTORY_TIMEOUT_MS);
+  await slow;
+  assert.equal(bridge.state().history, undefined);
+  host.answerLast({ structuredContent: { schemaVersion: 1, series: {}, localSignInHistoryHidden: true } });
+  await host.idle();
+  assert.equal(bridge.state().history.localSignInHistoryHidden, true);
+  assert.match(rendered(bridge), /Readings from local sign-ins are hidden while Use local sign-ins is off/);
+});
+
+test('the agent view follows chat mode and distinguishes hidden accounts from unreadable IDs', async (t) => {
+  const { host, bridge } = await connectedBridge(t);
+  const status = fixtureStatus();
+  status.accounts[1].hidden = true;
+  status.accounts.push({ ...status.accounts[0] });
+  host.notify('ui/notifications/tool-result', toolResult(status));
+  const markup = rendered(bridge);
+  assert.match(markup, /data-ui-mode="dark"/);
+  assert.match(markup, /data-ui-scheme="default"/);
+  assert.doesNotMatch(markup, /Work Claude/);
+  assert.equal(markup.match(/1 hidden account not counted/g)?.length, 1);
+  assert.equal(markup.match(/1 account is not shown/g)?.length, 1);
+  host.notify('ui/notifications/host-context-changed', { theme: 'light' });
+  assert.match(rendered(bridge), /data-ui-mode="light"/);
+  host.notify('ui/notifications/host-context-changed', { theme: null });
+  assert.match(rendered(bridge), /data-ui-mode="system"/);
+  host.notify('ui/notifications/tool-result', toolResult(fixtureStatus()));
+  assert.doesNotMatch(rendered(bridge), /hidden account|account is not shown/);
+});
+
+test('the MCP App embeds Twenty One Native and its styles load no files', () => {
+  const html = readFileSync(DASHBOARD_HTML, 'utf8');
+  const css = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map(([, style]) => style).join('\n');
+  assert.match(css, /@font-face\s*\{[^}]*Twenty One Native/);
+  assert.match(css, /url\(\s*['"]?data:font\/woff2;base64,/);
+  assert.doesNotMatch(css, /@import\b|url\((?!\s*['"]?(?:data:|#))/i);
+});
+
+test('the bridge reads the MCP server’s daily series on connect and clears them after history is cleared', async (t) => {
+  const day = { date: at(-24 * HOUR).slice(0, 10), amount: 0, basis: 'reported' };
+  const spend = { type: 'spend', unit: 'USD', timeZone: 'UTC', base: null, last: null, days: [day] };
+  const state = { measures: { schemaVersion: 1, series: { chatgpt_main: { spend } } } };
+  const { bridge } = await connectedBridge(t, { state });
+  assert.deepEqual(bridge.state().measures, state.measures);
+  assert.deepEqual(bridge.state().history, fixtureHistory());
+  state.measures = { schemaVersion: 1, series: {} };
+  await bridge.refresh();
+  assert.equal(bridge.state().measures, undefined);
 });

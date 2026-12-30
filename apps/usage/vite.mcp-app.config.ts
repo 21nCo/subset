@@ -1,5 +1,5 @@
 // The MCP App build (SET-105): mcp-app.html as one self-contained file, every script and style inlined,
-// including the lazily loaded ECharts trend chunk, written to dist/mcp-app/dashboard.html. The
+// including the fonts and the lazily loaded ECharts trend chunk, written to dist/mcp-app/dashboard.html. The
 // @subset.dev/usage build copies it to packages/usage-cli/mcp-app/ for `subset-usage mcp` to serve as a
 // ui:// resource. The host's iframe has no origin to load assets from, so nothing may stay a separate file.
 import { defineConfig, type Plugin } from 'vite';
@@ -25,13 +25,18 @@ function singleFile(): Plugin {
             const code = file.code.replace(/<\/(script)/gi, '<\\/$1');
             html = html.replace(new RegExp(`<script type="module" crossorigin src="/${escaped}"></script>`), () => `<script type="module">${code}</script>`);
           } else if (fileName.endsWith('.css')) {
-            html = html.replace(new RegExp(`<link rel="stylesheet" crossorigin href="/${escaped}">`), () => `<style>${String(file.source)}</style>`);
+            const css = String(file.source);
+            if (/@import\b|url\((?!\s*['"]?(?:data:|#))/i.test(css)) throw new Error('The MCP App CSS still loads a file.');
+            html = html.replace(new RegExp(`<link rel="stylesheet" crossorigin href="/${escaped}">`), () => `<style>${css}</style>`);
           } else {
             throw new Error(`The MCP App build emitted ${fileName}, which cannot be inlined.`);
           }
           delete bundle[fileName];
         }
         if (/<script[^>]*\ssrc=|<link[^>]*\shref=/i.test(html)) throw new Error('The MCP App HTML still loads a file.');
+        if (!html.includes('@font-face') || !html.includes('Twenty One Native') || !html.includes('data:font/woff2;base64,')) {
+          throw new Error('The MCP App HTML is missing its inline fonts.');
+        }
         if (/\bimport\s*\(|__VITE_[A-Z_]+__/.test(html)) throw new Error('The MCP App HTML still has a dynamic import or a Vite placeholder.');
         delete bundle['mcp-app.html'];
         this.emitFile({ type: 'asset', fileName: 'dashboard.html', source: html });

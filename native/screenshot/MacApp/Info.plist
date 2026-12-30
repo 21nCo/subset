@@ -46,22 +46,6 @@
   <key>NSCameraUsageDescription</key>
   <string>Screenshot uses the camera for an optional presenter overlay.</string>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Screenshot uses accessibility events for automatic scrolling and optional keystroke display.</string>
-  <key>UTExportedTypeDeclarations</key>
-  <array>
-    <dict>
-      <key>UTTypeConformsTo</key>
-      <array><string>public.data</string></array>
-      <key>UTTypeDescription</key>
-      <string>Screenshot Editable Project</string>
-      <key>UTTypeIdentifier</key>
-      <string>dev.subset.screenshot.project</string>
-      <key>UTTypeTagSpecification</key>
-      <dict>
-        <key>public.filename-extension</key>
-        <array><string>ssproject</string></array>
-      </dict>
-    </dict>
-  </array>
+  <string>Screenshot uses accessibility events for the optional keystroke display.</string>
 </dict>
 </plist>

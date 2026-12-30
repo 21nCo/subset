@@ -1,6 +1,9 @@
 # Regenerates Minutes.xcodeproj. Run from this directory: `ruby ProjectGenerator.rb`.
 # Requires the `xcodeproj` gem. The bot itself is the shared `subset-minutes` CLI (packages/minutes-cli);
 # the "Embed Minutes CLI" phase copies its staged app-runtime/ into the app's Resources.
+# Pin the gem CI installs: newer releases write a different preferredProjectObjectVersion, so a plain require would
+# make the committed project depend on whichever xcodeproj the host happens to have.
+gem "xcodeproj", "= 1.27.0"
 require "xcodeproj"
 require "fileutils"
 
@@ -21,7 +24,9 @@ mac_target.build_configurations.each do |config|
   config.build_settings.merge!(
     "SWIFT_VERSION" => "6.0",
     "CLANG_ENABLE_MODULES" => "YES",
-    "ENABLE_USER_SCRIPT_SANDBOXING" => "YES",
+    # The Embed Minutes CLI phase copies a folder tree, and a sandboxed script may write only the paths it declares,
+    # not the files and folders inside a declared folder.
+    "ENABLE_USER_SCRIPT_SANDBOXING" => "NO",
     "SWIFT_EMIT_LOC_STRINGS" => "NO",
     "PRODUCT_NAME" => "Minutes",
     "PRODUCT_BUNDLE_IDENTIFIER" => "dev.subset.minutes",
@@ -72,6 +77,10 @@ project.files.select { |ref| ref.path.to_s.end_with?("Cocoa.framework") }.each d
   ref.source_tree = "SDKROOT"
 end
 
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 project.save
 
 scheme = Xcodeproj::XCScheme.new

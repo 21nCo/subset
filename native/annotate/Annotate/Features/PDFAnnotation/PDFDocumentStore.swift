@@ -325,6 +325,32 @@ private struct AnnotationMutation {
     let entries: [(page: PDFPage, annotation: PDFAnnotation)]
 }
 
+/// A PDF waiting for its password. Nothing about it is shown until it opens.
+struct LockedDocument: Identifiable {
+    let id = UUID()
+    let document: PDFDocument
+    let source: DocumentSource
+    let recovery: RecoveryRecord?
+
+    var title: String {
+        source.url.deletingPathExtension().lastPathComponent
+    }
+}
+
+/// The bytes of an opened PDF and where they came from.
+struct DocumentSource {
+    let url: URL
+    let data: Data
+    /// Finds the file again after a crash.
+    let bookmark: Data?
+}
+
+/// Recovered marks whose original changed or is gone, with the copy made when it was opened, if there is one.
+struct RecoveryWithoutOriginal {
+    let record: RecoveryRecord
+    let copy: Data?
+}
+
 private enum SelectionActionTrigger {
     case inlineBar
     case toolbarArm
@@ -332,8 +358,11 @@ private enum SelectionActionTrigger {
 
 @MainActor
 final class PDFDocumentStore: ObservableObject {
-    private static let commentUserNamePrefix = "comment:"
-    private static let markupUserNamePrefix = "markup:"
+    // Builds before 0.1.0 wrote these tags into the author field of exported PDFs. They are read from such PDFs, and
+    // kept in `tags` while a document is open; they are never written to a PDF.
+    private static let commentTagPrefix = "comment:"
+    private static let markupTagPrefix = "markup:"
+    private static let linkTagPrefix = "link:"
 
     @Published var document: PDFDocument?
     @Published var sourceURL: URL?
@@ -374,15 +403,27 @@ final class PDFDocumentStore: ObservableObject {
     @Published private(set) var hasUnexportedChanges = false
     /// Bumped on every annotation change, so an export only clears `hasUnexportedChanges`
     /// when nothing changed while the exporter was open.
-    private var changeRevision = 0
+    private(set) var changeRevision = 0
     private var exportRevision: Int?
-    /// Set when closing or replacing the document would discard unexported annotations.
+    /// Set when closing or replacing the document, or quitting, would discard unexported annotations.
     @Published var pendingDiscard: DiscardIntent?
+    /// What to go on with once the export that was chosen instead of discarding has succeeded.
+    private var afterExport: DiscardIntent?
+    /// Set when the person must agree to what the exported copy loses.
+    @Published var exportWarning: String?
+    @Published var lockedDocument: LockedDocument?
+    @Published var recoveryOffer: RecoveryRecord?
+    @Published var recoveryWithoutOriginal: RecoveryWithoutOriginal?
+    /// Recovery files that could not be read. They are kept.
+    @Published private(set) var unreadableRecoveryCount = 0
+    /// True when the latest changes could not be saved for recovery, or are not because the PDF needs a password.
+    @Published private(set) var isRecoveryFailing = false
     @Published var isClearAllConfirmationPresented = false
 
     enum DiscardIntent: Identifiable {
         case close
         case openAnother
+        case quit
 
         var id: Self { self }
     }
@@ -395,16 +436,110 @@ final class PDFDocumentStore: ObservableObject {
         if hasUnexportedChanges { pendingDiscard = .openAnother } else { isImporterPresented = true }
     }
 
-    func confirmDiscard() {
-        let intent = pendingDiscard
+    /// The intent is passed in by the alert, which clears `pendingDiscard` as it closes, with the change the person
+    /// agreed to discard: a mark made while the alert was closing is asked about.
+    func confirmDiscard(_ intent: DiscardIntent? = nil, agreedTo revision: Int? = nil) {
+        guard let intent = intent ?? pendingDiscard else {
+            return
+        }
+
+        guard revision == nil || revision == changeRevision else {
+            pendingDiscard = intent
+            return
+        }
+
         pendingDiscard = nil
+        proceed(with: intent)
+    }
+
+    func cancelDiscard(_ intent: DiscardIntent) {
+        pendingDiscard = nil
+        if intent == .quit {
+            quitCoordinator.cancelQuit()
+        }
+    }
+
+    /// Discard was chosen in the question: it covers the marks there are now, and follows once the question has closed.
+    func chooseDiscard(_ intent: DiscardIntent) {
+        let revision = changeRevision
+        afterDismissal { self.confirmDiscard(intent, agreedTo: revision) }
+    }
+
+    /// Export… was chosen in the question: what is typed is added, and the export follows once the question has closed.
+    func chooseExport(before intent: DiscardIntent) {
+        pendingDiscard = nil
+        addPendingInputBeforeExport()
+        afterDismissal { self.exportBefore(intent) }
+    }
+
+    /// Exports, then goes on with `intent` if everything was exported.
+    func exportBefore(_ intent: DiscardIntent) {
+        pendingDiscard = nil
+        startExport(then: intent)
+    }
+
+    func askBeforeQuitting() {
+        if let session = windowScene?.session {
+            UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest(session: session))
+        }
+
+        // The question can't appear above these sheets, and closing them loses nothing.
+        let isSheetOpen = isOutlinePresented || presentedNotePreview != nil || lockedDocument != nil
+        guard isSheetOpen else {
+            pendingDiscard = .quit
+            return
+        }
+
+        isOutlinePresented = false
+        presentedNotePreview = nil
+        lockedDocument = nil
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(0.5))
+            self?.pendingDiscard = .quit
+        }
+    }
+
+    private func proceed(with intent: DiscardIntent) {
         switch intent {
-        case .close: closeDocument()
+        case .close:
+            closeDocument()
         case .openAnother:
-            // Keep the dirty flag: loadDocument(from:) clears it only after a new PDF loads,
-            // so cancelling the picker or a failed load still guards the current edits.
+            // Keep the dirty flag: it is cleared only after a new PDF loads, so cancelling the
+            // picker or a failed load still guards the current edits.
             isImporterPresented = true
-        case nil: break
+        case .quit:
+            quitCoordinator.windowIsReady(self)
+        }
+    }
+
+    private let recovery: RecoveryFiles?
+    private let quitCoordinator: QuitCoordinator
+    /// The window showing this document, brought forward when quitting has to ask.
+    weak var windowScene: UIWindowScene?
+    private var source: DocumentSource?
+    private var recoveryID: UUID?
+    /// Whether the PDF opened with a password. Marks can hold its text, so they are then not written for recovery.
+    private var neededPassword = false
+    private var isRecoverySaveScheduled = false
+    /// The annotations each page had when the PDF was opened, to tell which were added or removed since.
+    private var originalAnnotations: [[PDFAnnotation]] = []
+    /// What each mark is to the app: which markup tool or link it belongs to.
+    private let tags = NSMapTable<PDFAnnotation, NSString>(
+        keyOptions: [.weakMemory, .objectPointerPersonality],
+        valueOptions: []
+    )
+
+    /// Without `recovery`, unexported marks are not saved for a crash.
+    init(recovery: RecoveryFiles? = nil, quitCoordinator: QuitCoordinator? = nil) {
+        self.recovery = recovery
+        self.quitCoordinator = quitCoordinator ?? .shared
+        self.quitCoordinator.register(self)
+    }
+
+    deinit {
+        // The system closed the window: leave the marks for another window or the next launch to offer.
+        if let recoveryID {
+            recovery?.release(recoveryID)
         }
     }
 
@@ -446,10 +581,11 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     /// Annotations currently on all pages, including ones the PDF already had when opened.
+    /// The marks a person sees. Some macOS versions add a popup of their own to each note, which is not counted.
     var totalAnnotationCount: Int {
         guard let document else { return 0 }
         return (0 ..< document.pageCount).reduce(0) { count, index in
-            count + (document.page(at: index)?.annotations.count ?? 0)
+            count + (document.page(at: index)?.annotations.filter { $0.subtypeName != "Popup" }.count ?? 0)
         }
     }
 
@@ -647,6 +783,12 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     func closeDocument() {
+        endRecoverySession()
+        source = nil
+        originalAnnotations = []
+        afterExport = nil
+        exportRevision = nil
+        exportWarning = nil
         hasUnexportedChanges = false
         document = nil
         sourceURL = nil
@@ -1097,6 +1239,18 @@ final class PDFDocumentStore: ObservableObject {
         resetPendingInput()
     }
 
+    /// Adds what is typed in an open comment, text or link sheet to the PDF, so the export has it. With nothing typed,
+    /// or an address that can't be used, the sheet closes as with Cancel.
+    func addPendingInputBeforeExport() {
+        let isTextEmpty = inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if let pendingAnnotationInput, pendingAnnotationInput.tool == .link || !isTextEmpty {
+            submitPendingAnnotationInput()
+        }
+        resetPendingInput()
+        // A new comment opens its note, which would keep the save panel from showing.
+        presentedNotePreview = nil
+    }
+
     func removeAllAnnotations() {
         guard let document else {
             return
@@ -1121,14 +1275,40 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     func prepareExport() {
-        guard let data = document?.dataRepresentation(), !data.isEmpty else {
+        startExport(then: nil)
+    }
+
+    private func startExport(then intent: DiscardIntent?) {
+        afterExport = intent
+        guard let document, let source, let data = document.dataRepresentation(), !data.isEmpty else {
             errorMessage = "There is no annotated PDF data available to export yet."
+            abandonAfterExport()
             return
         }
 
         exportFile = AnnotatedPDFFile(data: data)
         exportRevision = changeRevision
-        isExporterPresented = true
+        exportWarning = ExportWarning.message(
+            signature: PDFSignatureStatus.check(data: source.data, document: document.documentRef),
+            losesProtection: document.isEncrypted && PDFDocument(data: data)?.isEncrypted != true
+        )
+        if exportWarning == nil {
+            isExporterPresented = true
+        }
+    }
+
+    /// Goes on with an export the person agreed to.
+    func presentExporter() {
+        exportWarning = nil
+        isExporterPresented = exportFile != nil
+    }
+
+    func cancelExport() {
+        exportWarning = nil
+        isExporterPresented = false
+        exportFile = nil
+        exportRevision = nil
+        abandonAfterExport()
     }
 
     func finishExport(result: Result<URL, Error>) {
@@ -1139,11 +1319,29 @@ final class PDFDocumentStore: ObservableObject {
             // in the exported copy, so they stay unexported.
             if exportRevision == changeRevision {
                 hasUnexportedChanges = false
+                isRecoveryFailing = false
+                if let recoveryID {
+                    recovery?.remove(recoveryID)
+                }
             }
             exportRevision = nil
+            guard let intent = afterExport, !hasUnexportedChanges else {
+                abandonAfterExport()
+                return
+            }
+            afterExport = nil
+            proceed(with: intent)
         } catch {
             errorMessage = "The annotated PDF could not be exported. \(error.localizedDescription)"
+            abandonAfterExport()
         }
+    }
+
+    private func abandonAfterExport() {
+        if afterExport == .quit {
+            quitCoordinator.cancelQuit()
+        }
+        afterExport = nil
     }
 
     private func loadDocument(from url: URL) {
@@ -1156,19 +1354,70 @@ final class PDFDocumentStore: ObservableObject {
 
         // Read the bytes while security-scoped access is held. PDFDocument(url:) reads page
         // streams lazily, which can fail after access is revoked for provider-backed files.
-        guard let data = try? Data(contentsOf: url), let document = PDFDocument(data: data) else {
-            errorMessage = "This file could not be parsed as a PDF."
+        guard let data = try? Data(contentsOf: url) else {
+            errorMessage = "This file could not be read."
             return
         }
 
+        let bookmark = recovery == nil ? nil : RecoveryFiles.bookmark(for: url)
+        openPDF(DocumentSource(url: url, data: data, bookmark: bookmark), restoring: nil)
+    }
+
+    private func openPDF(_ source: DocumentSource, restoring record: RecoveryRecord?) {
+        guard let document = PDFDocument(data: source.data) else {
+            errorMessage = "This file could not be opened as a PDF. It may be damaged, or protected in a way Annotate does not support."
+            return
+        }
+
+        guard !document.isLocked else {
+            lockedDocument = LockedDocument(document: document, source: source, recovery: record)
+            return
+        }
+
+        show(document, from: source, restoring: record)
+    }
+
+    /// Returns false when the password is wrong; the request then stays open.
+    func unlock(withPassword password: String) -> Bool {
+        guard let locked = lockedDocument else {
+            return true
+        }
+
+        guard locked.document.unlock(withPassword: password), !locked.document.isLocked else {
+            return false
+        }
+
+        lockedDocument = nil
+        show(locked.document, from: locked.source, restoring: locked.recovery, neededPassword: true)
+        return true
+    }
+
+    private func show(
+        _ document: PDFDocument, from source: DocumentSource, restoring record: RecoveryRecord?, neededPassword: Bool = false
+    ) {
+        guard document.pageCount > 0 else {
+            errorMessage = "This PDF has no pages Annotate can show."
+            return
+        }
+
+        // Replacing a document with unexported marks was agreed to before the new one was chosen.
+        endRecoverySession()
         self.document = document
-        sourceURL = url
+        self.source = source
+        self.neededPassword = neededPassword
+        sourceURL = source.url
         hasUnexportedChanges = false
+        afterExport = nil
+        exportRevision = nil
+        exportWarning = nil
         exportFile = nil
         selectedTool = nil
         pendingShapeDraft = nil
         selectedElement = nil
         currentPageIndex = 0
+        // These were for the last document; its successor gets a new view, which would follow them again.
+        navigationRequest = nil
+        zoomRequest = nil
         zoomScaleLabel = "100%"
         pendingSelectionAutoApplyWorkItem?.cancel()
         pendingSelectionAutoApplyWorkItem = nil
@@ -1177,7 +1426,282 @@ final class PDFDocumentStore: ObservableObject {
         canUndo = false
         clearTextSelection()
         buildOutlineItems(for: document)
+        moveTagsOutOfAuthorFields(in: document)
+        originalAnnotations = pages(of: document).map(\.annotations)
+
+        let id = record?.id ?? UUID()
+        recoveryID = id
+        recovery?.claim(id)
+        if let record {
+            putBack(record)
+        }
         annotationRefreshID = UUID()
+    }
+
+    private func pages(of document: PDFDocument) -> [PDFPage] {
+        (0 ..< document.pageCount).compactMap(document.page(at:))
+    }
+
+    // MARK: Recovery
+
+    /// Offers marks left by a crash, one document at a time, while the window has nothing open.
+    func offerRecovery() {
+        guard let recovery, document == nil, recoveryOffer == nil, recoveryWithoutOriginal == nil else {
+            return
+        }
+
+        recovery.nextRecord { [weak self] record, unreadable in
+            guard let self else {
+                if let record { recovery.release(record.id) }
+                return
+            }
+
+            self.unreadableRecoveryCount = unreadable
+            guard let record else {
+                return
+            }
+            if self.document == nil, self.recoveryOffer == nil, self.lockedDocument == nil {
+                self.recoveryOffer = record
+            } else {
+                recovery.release(record.id)
+            }
+        }
+    }
+
+    func restore(_ record: RecoveryRecord) {
+        recoveryOffer = nil
+        recovery?.findOriginal(of: record) { [weak self] found in
+            guard let self, self.document == nil else {
+                self?.recovery?.release(record.id)
+                return
+            }
+
+            switch found {
+            case let .original(url, data):
+                self.openPDF(
+                    DocumentSource(url: url, data: data, bookmark: record.originalBookmark),
+                    restoring: record
+                )
+            case let .keptCopy(data):
+                self.recoveryWithoutOriginal = RecoveryWithoutOriginal(record: record, copy: data)
+            case .missing:
+                self.recoveryWithoutOriginal = RecoveryWithoutOriginal(record: record, copy: nil)
+            }
+        }
+    }
+
+    func openKeptCopy(_ recovered: RecoveryWithoutOriginal) {
+        recoveryWithoutOriginal = nil
+        guard let copy = recovered.copy else {
+            return
+        }
+
+        // Only the name of this address is used: the copy is already in memory.
+        let url = URL(fileURLWithPath: recovered.record.documentName)
+        openPDF(
+            DocumentSource(url: url, data: copy, bookmark: recovered.record.originalBookmark),
+            restoring: recovered.record
+        )
+    }
+
+    func discardRecovered(_ record: RecoveryRecord) {
+        recoveryOffer = nil
+        recoveryWithoutOriginal = nil
+        recovery?.remove(record.id)
+        recovery?.release(record.id)
+        offerRecovery()
+    }
+
+    private func putBack(_ record: RecoveryRecord) {
+        guard let document else {
+            return
+        }
+
+        for removed in record.removed where originalAnnotations.indices.contains(removed.pageIndex) {
+            let annotations = originalAnnotations[removed.pageIndex]
+            if annotations.indices.contains(removed.index) {
+                document.page(at: removed.pageIndex)?.removeAnnotation(annotations[removed.index])
+            }
+        }
+        for mark in record.added where (0 ..< document.pageCount).contains(mark.pageIndex) {
+            if let annotation = mark.makeAnnotation() {
+                setTag(mark.tag, for: annotation)
+                document.page(at: mark.pageIndex)?.addAnnotation(annotation)
+            }
+        }
+        markUnexportedChange()
+    }
+
+    /// The changes since the PDF was opened, or nil if there are none left (for example after Undo).
+    private func recoveryRecord(id: UUID, source: DocumentSource) -> RecoveryRecord? {
+        guard let document else {
+            return nil
+        }
+
+        var added: [RecoveredMark] = []
+        var removed: [RecoveryRecord.RemovedAnnotation] = []
+        for (pageIndex, page) in pages(of: document).enumerated() where originalAnnotations.indices.contains(pageIndex) {
+            let original = originalAnnotations[pageIndex]
+            let current = page.annotations
+            let originalIDs = Set(original.map(ObjectIdentifier.init))
+            let currentIDs = Set(current.map(ObjectIdentifier.init))
+            added += current
+                .filter { !originalIDs.contains(ObjectIdentifier($0)) }
+                .compactMap { RecoveredMark($0, pageIndex: pageIndex, tag: tag(for: $0)) }
+            removed += original.enumerated()
+                .filter { !currentIDs.contains(ObjectIdentifier($0.element)) }
+                .map { RecoveryRecord.RemovedAnnotation(pageIndex: pageIndex, index: $0.offset) }
+        }
+        guard !added.isEmpty || !removed.isEmpty else {
+            return nil
+        }
+
+        return RecoveryRecord(
+            id: id,
+            documentName: source.url.lastPathComponent,
+            savedAt: Date(),
+            originalBookmark: source.bookmark,
+            added: added,
+            removed: removed
+        )
+    }
+
+    /// Saves at most once a second while marks are being made.
+    private func scheduleRecoverySave() {
+        guard recovery != nil, !isRecoverySaveScheduled else {
+            return
+        }
+
+        isRecoverySaveScheduled = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.isRecoverySaveScheduled = false
+            self?.saveRecovery()
+        }
+    }
+
+    private func saveRecovery() {
+        guard let recovery, let recoveryID, let source, hasUnexportedChanges else {
+            return
+        }
+
+        guard !neededPassword else {
+            recovery.remove(recoveryID)
+            isRecoveryFailing = true
+            return
+        }
+
+        guard let record = recoveryRecord(id: recoveryID, source: source) else {
+            recovery.remove(recoveryID)
+            return
+        }
+
+        recovery.save(record, original: source.data) { [weak self] saved in
+            guard let self, self.recoveryID == recoveryID, self.hasUnexportedChanges else {
+                return
+            }
+
+            self.isRecoveryFailing = !saved
+        }
+    }
+
+    func saveRecoveryAndWait() {
+        saveRecovery()
+        recovery?.flush()
+    }
+
+    func discardRecoveryAndWait() {
+        endRecoverySession()
+        recovery?.flush()
+    }
+
+    private func endRecoverySession() {
+        if let recoveryID {
+            recovery?.remove(recoveryID)
+            recovery?.release(recoveryID)
+        }
+        recoveryID = nil
+        isRecoveryFailing = false
+    }
+
+    // MARK: Tags
+
+    private func tag(for annotation: PDFAnnotation) -> String? {
+        tags.object(forKey: annotation) as String?
+    }
+
+    private func setTag(_ tag: String?, for annotation: PDFAnnotation) {
+        if let tag {
+            tags.setObject(tag as NSString, forKey: annotation)
+        } else {
+            tags.removeObject(forKey: annotation)
+        }
+    }
+
+    /// Takes the tags earlier builds left in author fields into `tags`, so they still work here but are not in the
+    /// next export.
+    private func moveTagsOutOfAuthorFields(in document: PDFDocument) {
+        for page in pages(of: document) {
+            for annotation in page.annotations {
+                guard let userName = annotation.userName else {
+                    continue
+                }
+
+                if annotation.subtypeName == "Text", userName.hasPrefix(Self.commentTagPrefix) {
+                    let author = String(userName.dropFirst(Self.commentTagPrefix.count))
+                    annotation.userName = author.isEmpty || author == "You" ? nil : author
+                } else if Self.isMarkOrLinkTag(userName) {
+                    setTag(userName, for: annotation)
+                    annotation.userName = nil
+                }
+            }
+            tagUntaggedLinks(on: page)
+        }
+    }
+
+    /// `markup:<tool>|<x,y,width,height>` or `link:<url>|<x,y,width,height>`. A person's name doesn't look like this.
+    static func isMarkOrLinkTag(_ userName: String) -> Bool {
+        guard userName.hasPrefix(markupTagPrefix) || userName.hasPrefix(linkTagPrefix),
+              let separator = userName.lastIndex(of: "|") else {
+            return false
+        }
+
+        let numbers = userName[userName.index(after: separator)...].split(separator: ",", omittingEmptySubsequences: false)
+        return numbers.count == 4 && numbers.allSatisfy { Double($0) != nil }
+    }
+
+    /// Exports carry no tags, and PDFKit never writes a link's author field, so a link and the line drawn under it are
+    /// matched by position, or by the tag an earlier build left on the line. Otherwise deleting the link in a reopened
+    /// PDF would leave its line behind.
+    private func tagUntaggedLinks(on page: PDFPage) {
+        let lines = page.annotations.filter { annotation in
+            annotation.subtypeName == "Line" && tag(for: annotation)?.hasPrefix(Self.linkTagPrefix) != false
+        }
+        for link in page.annotations where link.subtypeName == "Link" && tag(for: link) == nil {
+            guard let url = resolvedURL(for: link) else {
+                continue
+            }
+
+            let ownTag = linkTag(url: url, bounds: link.bounds)
+            let expected = Self.linkUnderlineBounds(for: link.bounds)
+            let underline = lines.first { tag(for: $0) == ownTag }
+                ?? lines.first { Self.isLinkUnderline($0.bounds, expected: expected) }
+            if let underline {
+                let shared = tag(for: underline) ?? ownTag
+                setTag(shared, for: link)
+                setTag(shared, for: underline)
+            }
+        }
+    }
+
+    /// PDFKit widens a saved line's bounds by its border, 2 points at each end for the lines drawn here.
+    private static func isLinkUnderline(_ bounds: CGRect, expected: CGRect) -> Bool {
+        abs(bounds.minX - expected.minX) < 3 && abs(bounds.maxX - expected.maxX) < 3 &&
+            abs(bounds.minY - expected.minY) < 2 && abs(bounds.maxY - expected.maxY) < 2
+    }
+
+    private static func linkUnderlineBounds(for bounds: CGRect) -> CGRect {
+        CGRect(x: bounds.minX, y: bounds.minY - 1, width: bounds.width, height: 6)
     }
 
     private func buildOutlineItems(for document: PDFDocument) {
@@ -1419,7 +1943,6 @@ final class PDFDocumentStore: ObservableObject {
         annotation.iconType = .comment
         annotation.color = noteUIColor
         annotation.contents = commentText
-        annotation.userName = Self.commentUserNamePrefix + "You"
         annotation.modificationDate = Date()
         annotation.shouldDisplay = true
         annotation.shouldPrint = true
@@ -1515,12 +2038,7 @@ final class PDFDocumentStore: ObservableObject {
     ) -> [(page: PDFPage, annotation: PDFAnnotation)] {
         var entries: [(page: PDFPage, annotation: PDFAnnotation)] = []
         let underlineHeight: CGFloat = 2
-        let underlineBounds = CGRect(
-            x: bounds.minX,
-            y: bounds.minY - 1,
-            width: bounds.width,
-            height: max(underlineHeight * 2, 6)
-        )
+        let underlineBounds = Self.linkUnderlineBounds(for: bounds)
         let underline = PDFAnnotation(bounds: underlineBounds, forType: .line, withProperties: nil)
         let underlineBorder = PDFBorder()
         underlineBorder.lineWidth = underlineHeight
@@ -1531,7 +2049,7 @@ final class PDFDocumentStore: ObservableObject {
         underline.endPoint = CGPoint(x: underlineBounds.width, y: underlineHeight)
         underline.startLineStyle = .none
         underline.endLineStyle = .none
-        underline.userName = linkMetadataUserName(url: url, bounds: bounds)
+        setTag(linkTag(url: url, bounds: bounds), for: underline)
 
         let tapTarget = PDFAnnotation(bounds: bounds, forType: .link, withProperties: nil)
         let tapBorder = PDFBorder()
@@ -1541,7 +2059,7 @@ final class PDFDocumentStore: ObservableObject {
         tapTarget.color = .clear
         tapTarget.url = url
         tapTarget.contents = visibleText
-        tapTarget.userName = linkMetadataUserName(url: url, bounds: bounds)
+        setTag(linkTag(url: url, bounds: bounds), for: tapTarget)
 
         if includesVisibleLabel {
             let visibleLabel = PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
@@ -1554,7 +2072,7 @@ final class PDFDocumentStore: ObservableObject {
             visibleLabel.fontColor = UIColor(red: 0.06, green: 0.52, blue: 0.98, alpha: 1)
             visibleLabel.alignment = .left
             visibleLabel.contents = visibleText
-            visibleLabel.userName = linkMetadataUserName(url: url, bounds: bounds)
+            setTag(linkTag(url: url, bounds: bounds), for: visibleLabel)
             entries.append((page: page, annotation: visibleLabel))
         }
 
@@ -1631,6 +2149,8 @@ final class PDFDocumentStore: ObservableObject {
         }
 
         for entry in entries {
+            // PDFKit fills in the Mac account's name as the author. Marks made here have none.
+            entry.annotation.userName = nil
             entry.page.addAnnotation(entry.annotation)
         }
 
@@ -1662,7 +2182,7 @@ final class PDFDocumentStore: ObservableObject {
             let annotation = PDFAnnotation(bounds: bounds, forType: .highlight, withProperties: nil)
             annotation.color = markupUIColor(for: markupType)
             annotation.quadrilateralPoints = highlightQuadPoints(for: bounds)
-            annotation.userName = markupMetadataUserName(for: markupType, bounds: bounds)
+            setTag(markupTag(for: markupType, bounds: bounds), for: annotation)
             annotation.shouldDisplay = true
             annotation.shouldPrint = true
             return annotation
@@ -1685,7 +2205,7 @@ final class PDFDocumentStore: ObservableObject {
             annotation.endPoint = CGPoint(x: annotationBounds.width, y: lineHeight)
             annotation.startLineStyle = .none
             annotation.endLineStyle = .none
-            annotation.userName = markupMetadataUserName(for: markupType, bounds: bounds)
+            setTag(markupTag(for: markupType, bounds: bounds), for: annotation)
             annotation.shouldDisplay = true
             annotation.shouldPrint = true
             return annotation
@@ -1701,7 +2221,7 @@ final class PDFDocumentStore: ObservableObject {
             annotation.endPoint = CGPoint(x: bounds.width, y: bounds.height * 0.55)
             annotation.startLineStyle = .none
             annotation.endLineStyle = .none
-            annotation.userName = markupMetadataUserName(for: markupType, bounds: bounds)
+            setTag(markupTag(for: markupType, bounds: bounds), for: annotation)
             annotation.shouldDisplay = true
             annotation.shouldPrint = true
             return annotation
@@ -1714,7 +2234,7 @@ final class PDFDocumentStore: ObservableObject {
             annotation.border = border
             annotation.color = UIColor.clear
             annotation.interiorColor = markupUIColor(for: markupType).withAlphaComponent(0.96)
-            annotation.userName = markupMetadataUserName(for: markupType, bounds: bounds)
+            setTag(markupTag(for: markupType, bounds: bounds), for: annotation)
             annotation.shouldDisplay = true
             annotation.shouldPrint = true
             return annotation
@@ -1816,11 +2336,7 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     private func isCommentAnnotation(_ annotation: PDFAnnotation) -> Bool {
-        if let userName = annotation.userName, userName.hasPrefix(Self.commentUserNamePrefix) {
-            return true
-        }
-
-        return annotation.type == PDFAnnotationSubtype.text.rawValue &&
+        annotation.subtypeName == "Text" &&
             !(annotation.contents?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
     }
 
@@ -1843,14 +2359,8 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     private func commentAuthor(for annotation: PDFAnnotation) -> String {
-        if let userName = annotation.userName,
-           userName.hasPrefix(Self.commentUserNamePrefix) {
-            let author = String(userName.dropFirst(Self.commentUserNamePrefix.count))
-            return author.isEmpty ? "You" : author
-        }
-
-        let legacyAuthor = annotation.userName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return legacyAuthor.isEmpty ? "You" : legacyAuthor
+        let author = annotation.userName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return author.isEmpty ? "You" : author
     }
 
     private func distanceSquared(from point: CGPoint, to other: CGPoint) -> CGFloat {
@@ -1906,11 +2416,11 @@ final class PDFDocumentStore: ObservableObject {
             return Self.validatedLinkURL(url.absoluteString)
         }
 
-        guard let userName = annotation.userName, userName.hasPrefix("link:") else {
+        guard let tag = self.tag(for: annotation), tag.hasPrefix(Self.linkTagPrefix) else {
             return nil
         }
 
-        let payload = String(userName.dropFirst(5))
+        let payload = String(tag.dropFirst(Self.linkTagPrefix.count))
         let urlString = payload.split(separator: "|", maxSplits: 1).first.map(String.init) ?? payload
         return Self.validatedLinkURL(urlString)
     }
@@ -1955,12 +2465,8 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     private func annotationGroupingKey(for annotation: PDFAnnotation) -> String {
-        if let userName = annotation.userName, userName.hasPrefix("link:") {
-            return "link:\(userName)"
-        }
-
-        if let userName = annotation.userName, userName.hasPrefix(Self.markupUserNamePrefix) {
-            return "markup:\(userName)"
+        if let tag = self.tag(for: annotation) {
+            return "tag:\(tag)"
         }
 
         return "object:\(ObjectIdentifier(annotation).hashValue)"
@@ -2052,30 +2558,30 @@ final class PDFDocumentStore: ObservableObject {
             return false
         }
 
-        return annotation.userName?.hasPrefix(markupUserName(for: markupType)) == true
+        return tag(for: annotation)?.hasPrefix(markupTagName(for: markupType)) == true
     }
 
-    private func markupUserName(for markupType: PDFMarkupType) -> String {
+    private func markupTagName(for markupType: PDFMarkupType) -> String {
         switch markupType {
         case .highlight:
-            return Self.markupUserNamePrefix + "highlight"
+            return Self.markupTagPrefix + "highlight"
         case .underline:
-            return Self.markupUserNamePrefix + "underline"
+            return Self.markupTagPrefix + "underline"
         case .strikeOut:
-            return Self.markupUserNamePrefix + "strike"
+            return Self.markupTagPrefix + "strike"
         case .redact:
-            return Self.markupUserNamePrefix + "redact"
+            return Self.markupTagPrefix + "redact"
         @unknown default:
-            return Self.markupUserNamePrefix + "unknown"
+            return Self.markupTagPrefix + "unknown"
         }
     }
 
-    private func markupMetadataUserName(for markupType: PDFMarkupType, bounds: CGRect) -> String {
-        markupUserName(for: markupType) + "|" + serializedBounds(bounds)
+    private func markupTag(for markupType: PDFMarkupType, bounds: CGRect) -> String {
+        markupTagName(for: markupType) + "|" + serializedBounds(bounds)
     }
 
-    private func linkMetadataUserName(url: URL, bounds: CGRect) -> String {
-        "link:\(url.absoluteString)|\(serializedBounds(bounds))"
+    private func linkTag(url: URL, bounds: CGRect) -> String {
+        "\(Self.linkTagPrefix)\(url.absoluteString)|\(serializedBounds(bounds))"
     }
 
     private func serializedBounds(_ bounds: CGRect) -> String {
@@ -2085,8 +2591,8 @@ final class PDFDocumentStore: ObservableObject {
             .joined(separator: ",")
     }
 
-    private func decodedBounds(from userName: String?) -> CGRect? {
-        guard let userName, let serialized = userName.split(separator: "|", maxSplits: 1).last, serialized.contains(",") else {
+    private func decodedBounds(from tag: String?) -> CGRect? {
+        guard let tag, let serialized = tag.split(separator: "|", maxSplits: 1).last, serialized.contains(",") else {
             return nil
         }
 
@@ -2099,7 +2605,7 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     private func selectionActionBoundsMatch(annotation: PDFAnnotation, targetBounds: CGRect) -> Bool {
-        let candidateBounds = decodedBounds(from: annotation.userName) ?? annotation.bounds
+        let candidateBounds = decodedBounds(from: tag(for: annotation)) ?? annotation.bounds
         let expandedCandidate = candidateBounds.insetBy(dx: -1.5, dy: -1.5)
         let expandedTarget = targetBounds.insetBy(dx: -1.5, dy: -1.5)
 
@@ -2352,6 +2858,7 @@ final class PDFDocumentStore: ObservableObject {
     private func markUnexportedChange() {
         changeRevision += 1
         hasUnexportedChanges = true
+        scheduleRecoverySave()
     }
 
     private func finishDocumentMutation() {

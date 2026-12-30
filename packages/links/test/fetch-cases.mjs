@@ -62,7 +62,7 @@ function trackedStream(next) {
 async function expectBlocked(lib, urls, code) {
   for (const url of urls) {
     const fake = fakeFetch({});
-    await rejects(lib, lib.fetchLinkDetails(url, { fetch: fake.fetch }), code, url);
+    await rejects(lib, lib.fetchLinkDetails(url, { resolveHost: false, fetch: fake.fetch }), code, url);
     equal(fake.urls(), [], `requests for ${url}`);
   }
 }
@@ -70,7 +70,7 @@ async function expectBlocked(lib, urls, code) {
 async function expectAllowed(lib, urls, options = {}) {
   for (const url of urls) {
     const fake = fakeFetch({ [new URL(url).href]: html('<title>Public</title>') });
-    const details = await lib.fetchLinkDetails(url, { fetch: fake.fetch, ...options });
+    const details = await lib.fetchLinkDetails(url, { resolveHost: false, fetch: fake.fetch, ...options });
     equal(details.title, 'Public', `title for ${url}`);
     equal(fake.urls(), [new URL(url).href], `requests for ${url}`);
   }
@@ -167,7 +167,7 @@ export const cases = [
       await expectAllowed(lib, ['https://example.com:8443/'], { allowPorts: [8443] });
       // A blocked address stays blocked on an allowed port.
       const fake = fakeFetch({});
-      await rejects(lib, lib.fetchLinkDetails('http://127.0.0.1:8080/', { fetch: fake.fetch, allowPorts: [8080] }), 'blocked_address', 'loopback on an allowed port');
+      await rejects(lib, lib.fetchLinkDetails('http://127.0.0.1:8080/', { resolveHost: false, fetch: fake.fetch, allowPorts: [8080] }), 'blocked_address', 'loopback on an allowed port');
       equal(fake.urls(), [], 'requests');
     }
   },
@@ -176,7 +176,7 @@ export const cases = [
     async run(lib) {
       for (const input of ['not a url', '/relative', 'ftp://example.com/file', 'javascript:alert(1)', 'file:///etc/passwd', 42, undefined]) {
         const fake = fakeFetch({});
-        const error = await rejects(lib, lib.fetchLinkDetails(input, { fetch: fake.fetch }), 'invalid_url', String(input));
+        const error = await rejects(lib, lib.fetchLinkDetails(input, { resolveHost: false, fetch: fake.fetch }), 'invalid_url', String(input));
         equal(error.url, undefined, `url of ${String(input)}`);
         equal(fake.urls(), [], `requests for ${String(input)}`);
       }
@@ -193,10 +193,10 @@ export const cases = [
         ['gopher://example.org/', 'invalid_url'],
         ['http://[::1', 'invalid_url']
       ]) {
-        const fake = fakeFetch({ 'https://example.com/start': redirect(location) });
-        const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/start', { fetch: fake.fetch }), code, location);
-        equal(fake.urls(), ['https://example.com/start'], `requests for ${location}`);
-        equal(error.url, code === 'invalid_url' ? 'https://example.com/start' : new URL(location).href, `error url for ${location}`);
+        const fake = fakeFetch({ 'http://example.com/start': redirect(location) });
+        const error = await rejects(lib, lib.fetchLinkDetails('http://example.com/start', { resolveHost: false, fetch: fake.fetch }), code, location);
+        equal(fake.urls(), ['http://example.com/start'], `requests for ${location}`);
+        equal(error.url, code === 'invalid_url' ? 'http://example.com/start' : new URL(location).href, `error url for ${location}`);
       }
     }
   },
@@ -208,7 +208,7 @@ export const cases = [
         'https://example.com/b': redirect('/c?x=1', 308),
         'https://example.com/c?x=1': html('<title>Final</title>')
       });
-      const details = await lib.fetchLinkDetails('http://example.com/a', { fetch: fake.fetch });
+      const details = await lib.fetchLinkDetails('http://example.com/a', { resolveHost: false, fetch: fake.fetch });
       equal(details.url, 'https://example.com/c?x=1', 'final url');
       equal(details.title, 'Final', 'title');
       equal(fake.urls(), ['http://example.com/a', 'https://example.com/b', 'https://example.com/c?x=1'], 'requests');
@@ -221,16 +221,16 @@ export const cases = [
         return fakeFetch(routes);
       };
       const five = chain(5);
-      equal((await lib.fetchLinkDetails('https://example.com/0', { fetch: five.fetch })).title, 'End', 'five redirects');
+      equal((await lib.fetchLinkDetails('https://example.com/0', { resolveHost: false, fetch: five.fetch })).title, 'End', 'five redirects');
       equal(five.urls().length, 6, 'requests for five redirects');
       const six = chain(6);
-      await rejects(lib, lib.fetchLinkDetails('https://example.com/0', { fetch: six.fetch }), 'too_many_redirects', 'six redirects');
+      await rejects(lib, lib.fetchLinkDetails('https://example.com/0', { resolveHost: false, fetch: six.fetch }), 'too_many_redirects', 'six redirects');
       equal(six.urls().length, 6, 'requests for six redirects');
       const none = chain(1);
-      await rejects(lib, lib.fetchLinkDetails('https://example.com/0', { fetch: none.fetch, maxRedirects: 0 }), 'too_many_redirects', 'maxRedirects 0');
+      await rejects(lib, lib.fetchLinkDetails('https://example.com/0', { resolveHost: false, fetch: none.fetch, maxRedirects: 0 }), 'too_many_redirects', 'maxRedirects 0');
       equal(none.urls(), ['https://example.com/0'], 'requests with maxRedirects 0');
       const loop = fakeFetch({ 'https://example.com/loop': redirect('/loop') });
-      await rejects(lib, lib.fetchLinkDetails('https://example.com/loop', { fetch: loop.fetch, maxRedirects: 2 }), 'too_many_redirects', 'loop');
+      await rejects(lib, lib.fetchLinkDetails('https://example.com/loop', { resolveHost: false, fetch: loop.fetch, maxRedirects: 2 }), 'too_many_redirects', 'loop');
       equal(loop.urls().length, 3, 'requests for a loop');
     }
   },
@@ -270,10 +270,51 @@ export const cases = [
     }
   },
   {
+    name: 'resolveHost is required: a hostname is fetched unchecked only when the caller passes false',
+    async run(lib) {
+      const url = 'http://169.254.169.254.nip.io/latest/meta-data/';
+      for (const [name, operation] of [['fetchLinkDetails', lib.fetchLinkDetails], ['fetchResource', lib.fetchResource]]) {
+        for (const [label, options] of [['no resolveHost', {}], ['undefined', { resolveHost: undefined }], ['null', { resolveHost: null }], ['no options', undefined]]) {
+          const fake = fakeFetch({});
+          let error;
+          try {
+            await operation(url, options && { fetch: fake.fetch, ...options });
+          } catch (caught) {
+            error = caught;
+          }
+          if (!(error instanceof TypeError)) fail(`${name}, ${label}: expected TypeError, got ${error}`);
+          equal(fake.urls(), [], `${name}, ${label}: requests`);
+        }
+        // A public name that resolves to the metadata address is stopped by the check.
+        const checked = fakeFetch({});
+        await rejects(lib, operation(url, { fetch: checked.fetch, resolveHost: () => ['169.254.169.254'] }), 'blocked_address', name);
+        equal(checked.urls(), [], `${name}: requests for a name resolving to the metadata address`);
+      }
+      await expectAllowed(lib, ['https://example.com/'], { resolveHost: false });
+    }
+  },
+  {
+    name: 'a redirect from https to http is refused before the http request',
+    async run(lib) {
+      for (const [name, operation] of [['fetchLinkDetails', lib.fetchLinkDetails], ['fetchResource', lib.fetchResource]]) {
+        const direct = fakeFetch({ 'https://example.com/?q=private': redirect('http://example.com/?q=private') });
+        const error = await rejects(lib, operation('https://example.com/?q=private', { resolveHost: false, fetch: direct.fetch }), 'insecure_redirect', name);
+        equal(error.url, 'https://example.com/?q=private', `${name}: error url`);
+        equal(direct.urls(), ['https://example.com/?q=private'], `${name}: requests`);
+        // Also after an upgrade: http to https is followed, the way back is not.
+        const back = fakeFetch({ 'http://example.com/': redirect('https://example.com/'), 'https://example.com/': redirect('http://example.org/') });
+        await rejects(lib, operation('http://example.com/', { resolveHost: false, fetch: back.fetch }), 'insecure_redirect', `${name}: back to http`);
+        equal(back.urls(), ['http://example.com/', 'https://example.com/'], `${name}: requests before going back`);
+      }
+      const plain = fakeFetch({ 'http://example.com/': redirect('http://example.org/'), 'http://example.org/': html('<title>Plain</title>') });
+      equal((await lib.fetchLinkDetails('http://example.com/', { resolveHost: false, fetch: plain.fetch })).title, 'Plain', 'http to http');
+    }
+  },
+  {
     name: 'timeout covers resolution, the request and the body, whether or not they honour the abort signal',
     async run(lib) {
       const ignoring = fakeFetch({ 'https://example.com/': never });
-      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: ignoring.fetch, timeoutMs: 30 }), 'timeout', 'fetch ignoring the signal');
+      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: ignoring.fetch, timeoutMs: 30 }), 'timeout', 'fetch ignoring the signal');
       let signal;
       const honouring = fakeFetch({
         'https://example.com/': (init) => {
@@ -281,7 +322,7 @@ export const cases = [
           return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
         }
       });
-      const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: honouring.fetch, timeoutMs: 30 }), 'timeout', 'fetch honouring the signal');
+      const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: honouring.fetch, timeoutMs: 30 }), 'timeout', 'fetch honouring the signal');
       equal(error.url, 'https://example.com/', 'timeout url');
       equal(signal.aborted, true, 'signal aborted');
       const slowLookup = fakeFetch({});
@@ -289,11 +330,11 @@ export const cases = [
       equal(slowLookup.urls(), [], 'requests after a slow lookup');
       const body = trackedStream((pull) => (pull === 0 ? '<title>Never fini' : never()));
       const stalled = fakeFetch({ 'https://example.com/': () => new Response(body.stream, { headers: { 'content-type': 'text/html' } }) });
-      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: stalled.fetch, timeoutMs: 50 }), 'timeout', 'stalled body');
+      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: stalled.fetch, timeoutMs: 50 }), 'timeout', 'stalled body');
       // The timer spans every hop rather than restarting per request.
       const hop = (next) => () => new Promise((resolve) => setTimeout(() => resolve(redirect(next)()), 20));
       const slowChain = fakeFetch({ 'https://example.com/1': hop('/2'), 'https://example.com/2': hop('/3'), 'https://example.com/3': hop('/4'), 'https://example.com/4': html('<title>Late</title>') });
-      await rejects(lib, lib.fetchLinkDetails('https://example.com/1', { fetch: slowChain.fetch, timeoutMs: 50 }), 'timeout', 'slow chain');
+      await rejects(lib, lib.fetchLinkDetails('https://example.com/1', { resolveHost: false, fetch: slowChain.fetch, timeoutMs: 50 }), 'timeout', 'slow chain');
     }
   },
   {
@@ -311,7 +352,7 @@ export const cases = [
           const fake = fakeFetch({ 'https://example.com/': () => new Response(body.stream, { headers: { 'content-type': 'text/html' } }) });
           let ticked = false;
           setTimeout(() => (ticked = true), 5);
-          await rejects(lib, operation('https://example.com/', { fetch: fake.fetch, timeoutMs: 50 }), 'timeout', label);
+          await rejects(lib, operation('https://example.com/', { resolveHost: false, fetch: fake.fetch, timeoutMs: 50 }), 'timeout', label);
           equal([ticked, body.cancelled], [true, true], `${label}: other timers ran, stream cancelled`);
           if (body.pulls < 2) fail(`${label}: read only ${body.pulls} chunks`);
         }
@@ -325,7 +366,7 @@ export const cases = [
         };
         let ticked = false;
         setTimeout(() => (ticked = true), 5);
-        await rejects(lib, operation('https://example.com/0', { fetch: chain, timeoutMs: 50, maxRedirects: 1e9 }), 'timeout', `${name}: endless redirects`);
+        await rejects(lib, operation('https://example.com/0', { resolveHost: false, fetch: chain, timeoutMs: 50, maxRedirects: 1e9 }), 'timeout', `${name}: endless redirects`);
         equal(ticked, true, `${name}: endless redirects: other timers ran`);
         if (requests.length < 2) fail(`${name}: endless redirects: only ${requests.length} requests`);
       }
@@ -336,28 +377,28 @@ export const cases = [
     async run(lib) {
       const endless = trackedStream((pull) => (pull === 0 ? '<html lang="en"><title>Endless</title>' : '<p>more</p>'.repeat(100)));
       const fake = fakeFetch({ 'https://example.com/': () => new Response(endless.stream, { headers: { 'content-type': 'text/html' } }) });
-      const details = await lib.fetchLinkDetails('https://example.com/', { fetch: fake.fetch, maxBytes: 4096 });
+      const details = await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: fake.fetch, maxBytes: 4096 });
       equal([details.title, details.language], ['Endless', 'en'], 'details from the start');
       equal(endless.cancelled, true, 'stream cancelled');
       if (endless.pulls > 6) fail(`read ${endless.pulls} chunks for a 4,096 byte limit`);
 
       // A tag after the cut is not read.
       const late = `<title>Early</title>${' '.repeat(5000)}<meta name="description" content="Late">`;
-      const cut = await lib.fetchLinkDetails('https://example.com/', { fetch: fakeFetch({ 'https://example.com/': html(late) }).fetch, maxBytes: 1000 });
+      const cut = await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: fakeFetch({ 'https://example.com/': html(late) }).fetch, maxBytes: 1000 });
       equal([cut.title, cut.description], ['Early', undefined], 'cut details');
 
       const junk = () => trackedStream(() => '<div>filler</div>'.repeat(64));
       const blank = junk();
       const tooLarge = fakeFetch({ 'https://example.com/': () => new Response(blank.stream, { headers: { 'content-type': 'text/html' } }) });
-      const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: tooLarge.fetch, maxBytes: 4096 }), 'too_large', 'nothing parseable');
+      const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: tooLarge.fetch, maxBytes: 4096 }), 'too_large', 'nothing parseable');
       equal(error.url, 'https://example.com/', 'too_large url');
       equal(blank.cancelled, true, 'junk stream cancelled');
       // The same markup within the limit is a valid, empty record, not too_large.
-      const small = await lib.fetchLinkDetails('https://example.com/', { fetch: fakeFetch({ 'https://example.com/': html('<div>filler</div>'.repeat(10)) }).fetch, maxBytes: 4096 });
+      const small = await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: fakeFetch({ 'https://example.com/': html('<div>filler</div>'.repeat(10)) }).fetch, maxBytes: 4096 });
       equal(small, { version: 1, url: 'https://example.com/', icons: [{ url: 'https://example.com/favicon.ico', rel: 'icon' }], contentType: 'text/html' }, 'small record');
       // A body filling maxBytes counts as cut: no further read can tell it from a larger one.
       const exact = '<div>filler</div>'.repeat(4);
-      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: fakeFetch({ 'https://example.com/': html(exact) }).fetch, maxBytes: encoder.encode(exact).length }), 'too_large', 'exact-size blank');
+      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: fakeFetch({ 'https://example.com/': html(exact) }).fetch, maxBytes: encoder.encode(exact).length }), 'too_large', 'exact-size blank');
     }
   },
   {
@@ -373,20 +414,20 @@ export const cases = [
       const serve = (body) => fakeFetch({ 'https://example.com/i': () => new Response(body.stream, { headers: { 'content-type': 'image/png' } }) }).fetch;
       const chunked = () => trackedStream((pull) => parts[pull]);
       // Two reads at once each get their own bytes.
-      const [first, second] = await Promise.all([lib.fetchResource('https://example.com/i', { fetch: serve(chunked()) }), lib.fetchResource('https://example.com/i', { fetch: serve(chunked()) })]);
+      const [first, second] = await Promise.all([lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: serve(chunked()) }), lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: serve(chunked()) })]);
       for (const [label, resource] of [['first', first], ['second', second]]) {
         equal(resource.bytes.length, whole.length, `${label} length`);
         if (!resource.bytes.every((byte, index) => byte === whole[index])) fail(`${label}: bytes differ from the body`);
       }
-      const exact = await lib.fetchResource('https://example.com/i', { fetch: serve(chunked()), maxBytes: whole.length });
+      const exact = await lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: serve(chunked()), maxBytes: whole.length });
       equal(exact.bytes.length, whole.length, 'chunked body of exactly maxBytes');
       const cut = chunked();
-      await rejects(lib, lib.fetchResource('https://example.com/i', { fetch: serve(cut), maxBytes: whole.length - 1 }), 'too_large', 'one byte over maxBytes');
+      await rejects(lib, lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: serve(cut), maxBytes: whole.length - 1 }), 'too_large', 'one byte over maxBytes');
       equal(cut.cancelled, true, 'cut inside its last chunk, then cancelled');
       // HTML split into small chunks with empty ones between them parses as one document.
       const page = '<html lang="en"><head><title>Split</title><meta name="description" content="In pieces"></head></html>';
       const pieces = trackedStream((pull) => (pull >= page.length * 2 ? undefined : pull % 2 ? '' : page.slice(pull / 2, pull / 2 + 1)));
-      const details = await lib.fetchLinkDetails('https://example.com/', { fetch: fakeFetch({ 'https://example.com/': () => new Response(pieces.stream, { headers: { 'content-type': 'text/html' } }) }).fetch });
+      const details = await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: fakeFetch({ 'https://example.com/': () => new Response(pieces.stream, { headers: { 'content-type': 'text/html' } }) }).fetch });
       equal([details.title, details.description, details.language], ['Split', 'In pieces', 'en'], 'details from 1-byte chunks');
     }
   },
@@ -396,7 +437,7 @@ export const cases = [
       const prefix = '<title>Ready</title>';
       const stalled = trackedStream((pull) => (pull === 0 ? prefix : never()));
       const fake = fakeFetch({ 'https://example.com/': () => new Response(stalled.stream, { headers: { 'content-type': 'text/html' } }) });
-      const details = await lib.fetchLinkDetails('https://example.com/', { fetch: fake.fetch, maxBytes: encoder.encode(prefix).length, timeoutMs: 1000 });
+      const details = await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: fake.fetch, maxBytes: encoder.encode(prefix).length, timeoutMs: 1000 });
       equal(details.title, 'Ready', 'title from a body filling maxBytes');
       equal([stalled.pulls, stalled.cancelled], [1, true], 'one read, then cancelled');
     }
@@ -410,10 +451,10 @@ export const cases = [
       const endless = (marker, at) => trackedStream((pull) => (pull === at ? marker.padEnd(chunk, ' ') : ' '.repeat(chunk)));
       const serve = (body) => fakeFetch({ 'https://example.com/': () => new Response(body.stream, { headers: { 'content-type': 'text/html' } }) }).fetch;
       const deep = endless('<title>Deep</title>', 7);
-      equal((await lib.fetchLinkDetails('https://example.com/', { fetch: serve(deep) })).title, 'Deep', 'title in the last parsed chunk');
+      equal((await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: serve(deep) })).title, 'Deep', 'title in the last parsed chunk');
       equal([deep.pulls, deep.cancelled], [8, true], 'default maxBytes: 8 chunks read, then cancelled');
       const blank = endless('<title>Too late</title>', 8);
-      const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: serve(blank), maxBytes: 4_000_000 }), 'too_large', 'nothing in the parsed part');
+      const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: serve(blank), maxBytes: 4_000_000 }), 'too_large', 'nothing in the parsed part');
       if (!error.message.includes('524288')) fail(`too_large names the bound read: ${error.message}`);
       equal([blank.pulls, blank.cancelled], [8, true], 'a larger maxBytes reads no further');
     }
@@ -437,7 +478,7 @@ export const cases = [
         for (const [name, operation] of [['fetchLinkDetails', lib.fetchLinkDetails], ['fetchResource', lib.fetchResource]]) {
           const body = trackedStream(() => '<title>Internal admin</title>');
           const fake = fakeFetch({ 'https://example.com/page': followed(body, fields) });
-          await rejects(lib, operation('https://example.com/page', { fetch: fake.fetch }), 'network', `${name}: ${label}`);
+          await rejects(lib, operation('https://example.com/page', { resolveHost: false, fetch: fake.fetch }), 'network', `${name}: ${label}`);
           equal(fake.urls(), ['https://example.com/page'], `${name}: ${label}: one request`);
           equal([body.pulls, body.cancelled], [0, true], `${name}: ${label}: body cancelled unread`);
         }
@@ -445,7 +486,7 @@ export const cases = [
       // A response URL is the requested URL without its fragment, as a runtime's fetch reports it.
       const same = trackedStream((pull) => (pull === 0 ? '<title>Same</title>' : undefined));
       const fake = fakeFetch({ 'https://example.com/page#top': followed(same, { redirected: false, url: 'https://example.com/page' }) });
-      equal((await lib.fetchLinkDetails('https://example.com/page#top', { fetch: fake.fetch })).title, 'Same', 'own URL accepted');
+      equal((await lib.fetchLinkDetails('https://example.com/page#top', { resolveHost: false, fetch: fake.fetch })).title, 'Same', 'own URL accepted');
     }
   },
   {
@@ -466,7 +507,7 @@ export const cases = [
           forced = true;
           deliver();
         }, 2000);
-        await rejects(lib, operation('https://example.com/', { fetch: late.fetch, timeoutMs: 15 }), 'timeout', label);
+        await rejects(lib, operation('https://example.com/', { resolveHost: false, fetch: late.fetch, timeoutMs: 15 }), 'timeout', label);
         clearTimeout(fallback);
         if (forced) fail(`${label}: the timeout waited for the late response`);
         deliver();
@@ -482,7 +523,7 @@ export const cases = [
       for (const contentType of ['text/html', 'TEXT/HTML; charset=utf-8', 'application/xhtml+xml', undefined, 'not a type']) {
         const headers = contentType ? { 'content-type': contentType } : {};
         const fake = fakeFetch({ 'https://example.com/p': () => new Response(encoder.encode(page), { headers }) });
-        const details = await lib.fetchLinkDetails('https://example.com/p', { fetch: fake.fetch });
+        const details = await lib.fetchLinkDetails('https://example.com/p', { resolveHost: false, fetch: fake.fetch });
         equal([details.title, details.siteName], ['Typed', 'Site'], `details for ${contentType}`);
         // A missing or malformed header means HTML, as in parseLinkDetails.
         equal(details.contentType, contentType === 'application/xhtml+xml' ? 'application/xhtml+xml' : 'text/html', `contentType for ${contentType}`);
@@ -495,7 +536,7 @@ export const cases = [
       ]) {
         const body = trackedStream(() => '<title>Not read</title>');
         const fake = fakeFetch({ [`https://example.com${path}`]: () => new Response(body.stream, { headers: { 'content-type': contentType } }) });
-        const details = await lib.fetchLinkDetails(`https://example.com${path}`, { fetch: fake.fetch });
+        const details = await lib.fetchLinkDetails(`https://example.com${path}`, { resolveHost: false, fetch: fake.fetch });
         equal(details, expected, `record for ${contentType}`);
         if (!lib.isLinkDetailsV1(details)) fail(`record for ${contentType} is not LinkDetailsV1`);
         equal([body.pulls, body.cancelled], [0, true], `body of ${contentType} released unread`);
@@ -514,7 +555,7 @@ export const cases = [
       ];
       for (const [label, bytes, contentType, title] of cases) {
         const fake = fakeFetch({ 'https://example.com/': () => new Response(bytes, { headers: { 'content-type': contentType } }) });
-        equal((await lib.fetchLinkDetails('https://example.com/', { fetch: fake.fetch })).title, title, label);
+        equal((await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: fake.fetch })).title, title, label);
       }
     }
   },
@@ -524,36 +565,36 @@ export const cases = [
       for (const status of [404, 410, 500, 503, 304, 300]) {
         const body = trackedStream(() => 'error page');
         const fake = fakeFetch({ 'https://example.com/': () => new Response(status === 304 ? null : body.stream, { status }) });
-        const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: fake.fetch }), 'http_status', String(status));
+        const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: fake.fetch }), 'http_status', String(status));
         equal([error.status, error.url], [status, 'https://example.com/'], `status ${status}`);
       }
       // A redirect status without Location is a final response.
       const bare = fakeFetch({ 'https://example.com/': () => new Response(null, { status: 302 }) });
-      equal((await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: bare.fetch }), 'http_status', '302 without Location')).status, 302, 'bare 302');
+      equal((await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: bare.fetch }), 'http_status', '302 without Location')).status, 302, 'bare 302');
     }
   },
   {
     name: 'network for a failed request, body or hidden redirect',
     async run(lib) {
       const thrown = fakeFetch({ 'https://example.com/': () => { throw new TypeError('fetch failed'); } });
-      const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: thrown.fetch }), 'network', 'fetch throws');
+      const error = await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: thrown.fetch }), 'network', 'fetch throws');
       equal(error.url, 'https://example.com/', 'network url');
       const broken = new ReadableStream({ start(controller) { controller.enqueue(encoder.encode('<title>')); controller.error(new Error('reset')); } });
       const reset = fakeFetch({ 'https://example.com/': () => new Response(broken, { headers: { 'content-type': 'text/html' } }) });
-      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: reset.fetch }), 'network', 'body error');
+      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: reset.fetch }), 'network', 'body error');
       // What a browser's fetch returns for redirect: 'manual'.
       const opaque = fakeFetch({ 'https://example.com/': () => ({ type: 'opaqueredirect', status: 0, headers: new Headers(), body: null }) });
-      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { fetch: opaque.fetch }), 'network', 'opaque redirect');
+      await rejects(lib, lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: opaque.fetch }), 'network', 'opaque redirect');
     }
   },
   {
     name: 'requests carry the user agent and no cookies or credentials',
     async run(lib) {
       const fake = fakeFetch({
-        'https://example.com/private': redirect('https://user2:secret2@example.org/next', 302, { 'set-cookie': 'session=1' }),
+        'https://example.com/private': redirect(`https://${'user:test-password'}@example.org/next`, 302, { 'set-cookie': 'session=1' }),
         'https://example.org/next': html('<title>Next</title>')
       });
-      const details = await lib.fetchLinkDetails('https://user:pass@example.com/private', { fetch: fake.fetch });
+      const details = await lib.fetchLinkDetails(`https://${'user:test-password'}@example.com/private`, { resolveHost: false, fetch: fake.fetch });
       equal(details.url, 'https://example.org/next', 'final url without credentials');
       equal(fake.urls(), ['https://example.com/private', 'https://example.org/next'], 'requests without credentials');
       for (const { init } of fake.calls) {
@@ -564,7 +605,7 @@ export const cases = [
       }
       if (!/^SubsetLinks\/\d+\.\d+\.\d+ \(\+https:\/\/subset\.dev\)$/.test(lib.DEFAULT_USER_AGENT)) fail(`default user agent ${lib.DEFAULT_USER_AGENT}`);
       const custom = fakeFetch({ 'https://example.com/': html('<title>x</title>') });
-      await lib.fetchLinkDetails('https://example.com/', { fetch: custom.fetch, userAgent: 'Memotron/2' });
+      await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: custom.fetch, userAgent: 'Memotron/2' });
       equal(new Headers(custom.calls[0].init.headers).get('user-agent'), 'Memotron/2', 'custom user agent');
     }
   },
@@ -580,8 +621,8 @@ export const cases = [
         if (url === 'https://example.com/page') return Promise.resolve(html('<title>Unbound</title>')());
         return Promise.resolve(new Response(Uint8Array.from([1, 2]), { headers: { 'content-type': 'image/png' } }));
       }
-      equal((await lib.fetchLinkDetails('https://example.com/', { fetch: strictFetch })).title, 'Unbound', 'fetchLinkDetails title');
-      equal((await lib.fetchResource('https://example.com/icon.png', { fetch: strictFetch })).contentType, 'image/png', 'fetchResource type');
+      equal((await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: strictFetch })).title, 'Unbound', 'fetchLinkDetails title');
+      equal((await lib.fetchResource('https://example.com/icon.png', { resolveHost: false, fetch: strictFetch })).contentType, 'image/png', 'fetchResource type');
       equal(urls, ['https://example.com/', 'https://example.com/page', 'https://example.com/icon.png'], 'requests');
     }
   },
@@ -593,12 +634,12 @@ export const cases = [
         'https://example.com/favicon': redirect('https://cdn.example.com/icon.png', 301),
         'https://cdn.example.com/icon.png': () => new Response(png, { headers: { 'content-type': 'image/png' } })
       });
-      const resource = await lib.fetchResource('https://example.com/favicon', { fetch: fake.fetch, accept: ['image/png', 'image/*'], maxBytes: 256 * 1024 });
+      const resource = await lib.fetchResource('https://example.com/favicon', { resolveHost: false, fetch: fake.fetch, accept: ['image/png', 'image/*'], maxBytes: 256 * 1024 });
       equal([resource.url, resource.contentType, [...resource.bytes]], ['https://cdn.example.com/icon.png', 'image/png', [...png]], 'resource');
       equal(new Headers(fake.calls[0].init.headers).get('accept'), 'image/png, image/*', 'accept header');
 
-      const blocked = fakeFetch({ 'https://example.com/favicon': redirect('http://127.0.0.1/icon.png') });
-      await rejects(lib, lib.fetchResource('https://example.com/favicon', { fetch: blocked.fetch }), 'blocked_address', 'private icon');
+      const blocked = fakeFetch({ 'https://example.com/favicon': redirect('https://127.0.0.1/icon.png') });
+      await rejects(lib, lib.fetchResource('https://example.com/favicon', { resolveHost: false, fetch: blocked.fetch }), 'blocked_address', 'private icon');
       equal(blocked.urls(), ['https://example.com/favicon'], 'requests for a private icon');
       const resolved = fakeFetch({});
       await rejects(lib, lib.fetchResource('https://icons.example/favicon.ico', { fetch: resolved.fetch, resolveHost: () => ['192.168.1.10'] }), 'blocked_address', 'icon host resolving privately');
@@ -606,21 +647,21 @@ export const cases = [
 
       const unread = trackedStream(() => '<html>');
       const wrongType = fakeFetch({ 'https://example.com/i': () => new Response(unread.stream, { headers: { 'content-type': 'text/html' } }) });
-      await rejects(lib, lib.fetchResource('https://example.com/i', { fetch: wrongType.fetch, accept: ['image/*'] }), 'unsupported_type', 'html for an image');
+      await rejects(lib, lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: wrongType.fetch, accept: ['image/*'] }), 'unsupported_type', 'html for an image');
       equal([unread.pulls, unread.cancelled], [0, true], 'unaccepted body unread');
       const untyped = fakeFetch({ 'https://example.com/i': () => new Response(png) });
-      await rejects(lib, lib.fetchResource('https://example.com/i', { fetch: untyped.fetch, accept: ['image/*'] }), 'unsupported_type', 'no content type');
-      equal((await lib.fetchResource('https://example.com/i', { fetch: fakeFetch({ 'https://example.com/i': () => new Response(png) }).fetch })).contentType, 'application/octet-stream', 'any type by default');
+      await rejects(lib, lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: untyped.fetch, accept: ['image/*'] }), 'unsupported_type', 'no content type');
+      equal((await lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: fakeFetch({ 'https://example.com/i': () => new Response(png) }).fetch })).contentType, 'application/octet-stream', 'any type by default');
 
       const declared = trackedStream(() => png);
       const big = fakeFetch({ 'https://example.com/i': () => new Response(declared.stream, { headers: { 'content-type': 'image/png', 'content-length': '999999' } }) });
-      await rejects(lib, lib.fetchResource('https://example.com/i', { fetch: big.fetch, maxBytes: 1024 }), 'too_large', 'declared length');
+      await rejects(lib, lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: big.fetch, maxBytes: 1024 }), 'too_large', 'declared length');
       equal(declared.pulls, 0, 'declared too large: body unread');
       const endless = trackedStream(() => png);
       const streamed = fakeFetch({ 'https://example.com/i': () => new Response(endless.stream, { headers: { 'content-type': 'image/png' } }) });
-      await rejects(lib, lib.fetchResource('https://example.com/i', { fetch: streamed.fetch, maxBytes: 64 }), 'too_large', 'streamed past maxBytes');
+      await rejects(lib, lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: streamed.fetch, maxBytes: 64 }), 'too_large', 'streamed past maxBytes');
       equal(endless.cancelled, true, 'endless icon cancelled');
-      const exact = await lib.fetchResource('https://example.com/i', { fetch: fakeFetch({ 'https://example.com/i': () => new Response(png, { headers: { 'content-type': 'image/png' } }) }).fetch, maxBytes: png.length });
+      const exact = await lib.fetchResource('https://example.com/i', { resolveHost: false, fetch: fakeFetch({ 'https://example.com/i': () => new Response(png, { headers: { 'content-type': 'image/png' } }) }).fetch, maxBytes: png.length });
       equal(exact.bytes.length, png.length, 'exactly maxBytes');
     }
   },
@@ -637,11 +678,12 @@ export const cases = [
         ['maxRedirects -1', { maxRedirects: -1 }, RangeError],
         ['allowPorts 70000', { allowPorts: [70000] }, RangeError],
         ['userAgent empty', { userAgent: ' ' }, TypeError],
-        ['resolveHost not a function', { resolveHost: ['1.1.1.1'] }, TypeError]
+        ['resolveHost not a function', { resolveHost: ['1.1.1.1'] }, TypeError],
+        ['resolveHost true', { resolveHost: true }, TypeError]
       ]) {
         let error;
         try {
-          await lib.fetchLinkDetails('https://example.com/', { fetch: fake.fetch, ...options });
+          await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: fake.fetch, ...options });
         } catch (caught) {
           error = caught;
         }
@@ -650,7 +692,7 @@ export const cases = [
       for (const accept of [[], ['image'], ['*/png']]) {
         let error;
         try {
-          await lib.fetchResource('https://example.com/', { fetch: fake.fetch, accept });
+          await lib.fetchResource('https://example.com/', { resolveHost: false, fetch: fake.fetch, accept });
         } catch (caught) {
           error = caught;
         }
@@ -658,7 +700,7 @@ export const cases = [
       }
       equal(fake.urls(), [], 'requests');
       const longest = fakeFetch({ 'https://example.com/': html('<title>Patient</title>') });
-      equal((await lib.fetchLinkDetails('https://example.com/', { fetch: longest.fetch, timeoutMs: 2 ** 31 - 1 })).title, 'Patient', 'timeoutMs 2**31 - 1');
+      equal((await lib.fetchLinkDetails('https://example.com/', { resolveHost: false, fetch: longest.fetch, timeoutMs: 2 ** 31 - 1 })).title, 'Patient', 'timeoutMs 2**31 - 1');
     }
   }
 ];

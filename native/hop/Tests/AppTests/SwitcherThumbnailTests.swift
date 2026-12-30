@@ -189,7 +189,7 @@ final class SwitcherThumbnailTests: XCTestCase {
         XCTAssertEqual(switcher.model?.items.count, 3, "the switcher works as before, with icons")
     }
 
-    func testRevokedAccessDropsTheImagesKeptAndCapturesNoMore() async throws {
+    func testRevokedAccessOnReopeningCapturesNoMore() async throws {
         let source = FakeImageSource(windows: captureWindows)
         let (switcher, thumbnails) = switcher(source)
         lists = [windows]
@@ -242,52 +242,85 @@ final class SwitcherThumbnailTests: XCTestCase {
         XCTAssertEqual(thumbnails.cachedRefs, refs(0, 2), "the closed window's late image is dropped")
     }
 
-    /// Opens, waits for every window's image, and closes again.
-    private func openAndCapture(_ switcher: SwitcherController, _ thumbnails: ThumbnailProvider) async throws {
-        lists = [windows]
-        switcher.open()
-        try await wait(until: { thumbnails.cachedRefs == refs(0, 1, 2) }, "the first opening's images")
-        switcher.cancel()
-    }
-
-    func testAListingThatFailsOnReopeningDropsEveryImage() async throws {
+    func testCancellingDropsEveryImage() async throws {
         let source = FakeImageSource(windows: captureWindows)
         let (switcher, thumbnails) = switcher(source)
-        try await openAndCapture(switcher, thumbnails)
-        // Screen Recording still reads as granted, but ScreenCaptureKit refuses.
-        source.listingFails = true
+        lists = [windows]
         switcher.open()
-        try await wait(until: { source.listings == 2 })
-        try await wait(until: { thumbnails.cachedRefs.isEmpty }, "every cell back on its icon")
-        XCTAssertEqual(switcher.currentThumbnails().count, 0)
+        try await wait(until: { thumbnails.cachedRefs.count == 3 })
+        switcher.cancel()
+        XCTAssertTrue(thumbnails.cachedRefs.isEmpty)
         XCTAssertEqual(thumbnails.cachedBytes, 0)
     }
 
-    func testAWindowNoLongerMatchedOnReopeningShowsItsIconAndTheOthersKeepTheirImages() async throws {
+    func testCommittingDropsEveryImage() async throws {
         let source = FakeImageSource(windows: captureWindows)
         let (switcher, thumbnails) = switcher(source)
-        try await openAndCapture(switcher, thumbnails)
+        lists = [windows]
+        switcher.open()
+        try await wait(until: { thumbnails.cachedRefs.count == 3 })
+        switcher.commit()
+        XCTAssertTrue(thumbnails.cachedRefs.isEmpty)
+        XCTAssertEqual(thumbnails.cachedBytes, 0)
+    }
+
+    func testACommitThatWaitsForAnOperationDropsEveryImageAsThePanelHides() async throws {
+        let source = FakeImageSource(windows: captureWindows)
+        let (switcher, thumbnails) = switcher(source)
+        lists = [windows]
+        switcher.open()
+        try await wait(until: { thumbnails.cachedRefs.count == 3 })
+        switcher.apply(.operation(.minimize))
+        switcher.commit()
+        XCTAssertTrue(switcher.isOpen, "the commit waits for the minimize")
+        XCTAssertTrue(thumbnails.cachedRefs.isEmpty, "the panel is hidden already")
+        XCTAssertEqual(thumbnails.cachedBytes, 0)
+        try await wait(until: { !switcher.isOpen }, "the commit after the read")
+        XCTAssertTrue(thumbnails.cachedRefs.isEmpty)
+    }
+
+    /// A provider that has loaded every window's image, for a later load to replace.
+    private func loadedProvider(_ source: FakeImageSource) async throws -> ThumbnailProvider {
+        let thumbnails = ThumbnailProvider(source: source, ownPid: 1)
+        thumbnails.load(windows, scale: 2)
+        try await wait(until: { thumbnails.cachedRefs == refs(0, 1, 2) }, "the first load's images")
+        return thumbnails
+    }
+
+    func testALaterListingThatFailsDropsEveryImage() async throws {
+        let source = FakeImageSource(windows: captureWindows)
+        let thumbnails = try await loadedProvider(source)
+        // Screen Recording still reads as granted, but ScreenCaptureKit refuses.
+        source.listingFails = true
+        thumbnails.load(windows, scale: 2)
+        try await wait(until: { source.listings == 2 })
+        try await wait(until: { thumbnails.cachedRefs.isEmpty }, "every cell back on its icon")
+        XCTAssertEqual(thumbnails.cachedBytes, 0)
+    }
+
+    func testAWindowALaterLoadNoLongerMatchesLosesItsImageAndTheOthersKeepTheirs() async throws {
+        let source = FakeImageSource(windows: captureWindows)
+        let thumbnails = try await loadedProvider(source)
         // Window 1's captured frame is now 5 pt off the listed one, so it no longer matches.
         var moved = captureWindows
         moved[1].frame = frame.offsetBy(dx: 5, dy: 0)
         source.windows = moved
         source.hold()
-        switcher.open()
+        thumbnails.load(windows, scale: 2)
         try await wait(until: { thumbnails.cachedRefs == refs(0, 2) }, "the unmatched window's image goes")
-        XCTAssertEqual(Set(switcher.currentThumbnails().keys), refs(0, 2), "the matched ones show their earlier images")
-        XCTAssertEqual(source.captures.count, 5, "the matched windows are being captured again")
+        try await wait(until: { source.captures.count == 5 }, "the matched windows are being captured again")
+        XCTAssertEqual(thumbnails.cachedRefs, refs(0, 2), "the matched ones keep their earlier images meanwhile")
         source.release()
         try await wait(until: { thumbnails.capturesInFlight == 0 })
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(thumbnails.cachedRefs, refs(0, 2))
     }
 
-    func testACaptureThatFailsOnReopeningLeavesOnlyItsCellOnTheIcon() async throws {
+    func testACaptureThatFailsInALaterLoadDropsOnlyThatImage() async throws {
         let source = FakeImageSource(windows: captureWindows)
-        let (switcher, thumbnails) = switcher(source)
-        try await openAndCapture(switcher, thumbnails)
+        let thumbnails = try await loadedProvider(source)
         source.failing = [101]
-        switcher.open()
+        thumbnails.load(windows, scale: 2)
         try await wait(until: { source.captures.count == 6 })
         try await wait(until: { thumbnails.cachedRefs == refs(0, 2) }, "the failed window's earlier image goes")
         try await Task.sleep(for: .milliseconds(50))

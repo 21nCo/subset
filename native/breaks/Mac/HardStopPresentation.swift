@@ -363,6 +363,129 @@ struct HardStopConfirmation: Equatable {
     }
 }
 
+/// The emergency exit from a running hard stop, offered whatever its escape hatch allows: **Emergency exit** is held for
+/// `holdDuration` on any display, or activated with VoiceOver, and a panel on that display then asks for `word` before it
+/// ends the stop. A pure value, driven by the controller with the current time. It is for one occurrence and lapses when
+/// that one leaves the screen; a stop that joins it and moves its end does not interrupt the exit.
+struct HardStopEmergencyExit: Equatable {
+    /// A display's Core Graphics id.
+    typealias Display = UInt32
+
+    struct Stop: Hashable {
+        var id: UUID
+        var occurrenceKey: Int
+
+        init(_ context: HardStopPresentation.StopContext) {
+            id = context.id
+            occurrenceKey = context.occurrenceKey
+        }
+    }
+
+    enum Press: Equatable {
+        case pointer
+        /// Return or Space. The panel opens on release, so a key that repeats never reaches its field or its buttons.
+        case key
+    }
+
+    enum State: Equatable {
+        case idle
+        case holding(Stop, on: Display, by: Press, since: Date)
+        /// The panel is open.
+        case confirming(Stop, on: Display)
+    }
+
+    static let holdDuration: TimeInterval = 5
+    static let word = "END"
+
+    private(set) var state: State = .idle
+    /// What the panel's field holds.
+    private(set) var typed = ""
+
+    /// The display whose panel is open; it takes the keyboard.
+    var confirmingDisplay: Display? {
+        if case .confirming(_, let display) = state { display } else { nil }
+    }
+
+    /// True once the word is typed, in any case and with any spaces around it.
+    var isTyped: Bool {
+        typed.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(Self.word) == .orderedSame
+    }
+
+    /// The occurrence to end, once its panel is open and the word is typed.
+    var confirmed: Stop? {
+        if case .confirming(let stop, _) = state, isTyped { stop } else { nil }
+    }
+
+    /// A press on another display replaces an open panel, so the exit is never stuck on a display nobody can see.
+    mutating func pressBegan(_ stop: Stop, on display: Display, by press: Press, at now: Date) {
+        self = HardStopEmergencyExit(state: .holding(stop, on: display, by: press, since: now))
+    }
+
+    /// The hold's time is up while it is still held. A key opens the panel only when it is released.
+    mutating func holdElapsed(at now: Date) {
+        guard case .holding(_, _, .pointer, _) = state else { return }
+        completeHold(at: now)
+    }
+
+    /// The pointer or key was released, or the pointer left the button.
+    mutating func pressEnded(at now: Date) {
+        guard case .holding = state else { return }
+        completeHold(at: now)
+        if case .holding = state { state = .idle }
+    }
+
+    /// The press was interrupted: it never opens the panel. An open panel is not a press and stays.
+    mutating func pressCancelled() {
+        if case .holding = state { state = .idle }
+    }
+
+    /// Opens the panel at once, as VoiceOver's action does.
+    mutating func open(_ stop: Stop, on display: Display) {
+        self = HardStopEmergencyExit(state: .confirming(stop, on: display))
+    }
+
+    mutating func type(_ text: String) {
+        if case .confirming = state { typed = text }
+    }
+
+    mutating func cancel() {
+        self = HardStopEmergencyExit()
+    }
+
+    /// Drops a hold or closes the panel when its occurrence is no longer the one on screen.
+    mutating func keep(only shown: Stop?) {
+        switch state {
+        case .idle: break
+        case .holding(let stop, _, _, _), .confirming(let stop, _): if stop != shown { cancel() }
+        }
+    }
+
+    /// What the button on `display` shows while it is held: the progress from 0 to 1 and its title. Nil when not held.
+    func hold(on display: Display, now: Date) -> (progress: Double, title: String)? {
+        guard case .holding(_, on: display, by: let press, since: let since) = state else { return nil }
+        // A view can draw with a time slightly before the press.
+        let left = Self.holdDuration - min(Self.holdDuration, max(0, now.timeIntervalSince(since)))
+        let title = left == 0 && press == .key ? "release to continue" : "keep holding, \(Int(left.rounded(.up))) s"
+        return (1 - left / Self.holdDuration, "Emergency exit: \(title)")
+    }
+
+    /// What ending the stop does. A long name is cut short, so the panel and its buttons always fit.
+    static func message(name: String) -> String {
+        let shown = name.count > 60 ? "\(name.prefix(60))…" : name
+        return "This ends \(shown) now. If it repeats, it comes back at its next scheduled time."
+    }
+
+    private mutating func completeHold(at now: Date) {
+        guard case .holding(let stop, let display, _, let since) = state,
+              now.timeIntervalSince(since) >= Self.holdDuration else { return }
+        open(stop, on: display)
+    }
+
+    init() {}
+
+    private init(state: State) { self.state = state }
+}
+
 /// The pointer side of a hold button: turns drag updates into a press that begins, ends or is cancelled. A press
 /// begins only when the first update is over the button. Leaving the button ends the press, and returning to it does
 /// not start another. The drag ending or being cancelled resets it, so the next drag is a new press.

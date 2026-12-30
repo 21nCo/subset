@@ -1,6 +1,9 @@
 # Regenerates Dictate.xcodeproj. Run from this directory: `ruby ProjectGenerator.rb`.
 # Requires the `xcodeproj` gem. Run scripts/setup-whispercpp.sh before building so that
 # .build/whisper.xcframework exists; the project references it but it is not committed.
+# Pin the gem CI installs: newer releases write a different preferredProjectObjectVersion, so a plain require would
+# make the committed project depend on whichever xcodeproj the host happens to have.
+gem "xcodeproj", "= 1.27.0"
 require "xcodeproj"
 
 project_path = File.join(__dir__, "Dictate.xcodeproj")
@@ -81,6 +84,7 @@ end
     WhisperModelDownloadService.swift
     WhisperModelManager.swift
     WhisperAudioProcessor.swift
+    WhisperContextCache.swift
     WhisperCppBackend.swift
     DictationManager.swift
     ActiveAppTextInjector.swift
@@ -130,6 +134,11 @@ project.files.each do |ref|
   ref.path = "System/Library/Frameworks/Cocoa.framework"
   ref.source_tree = "SDKROOT"
 end
+
+# Derive object IDs from their paths so regeneration is byte-for-byte reproducible.
+project.predictabilize_uuids
+# Target dependency proxies hash the targets' IDs, so a second pass settles them on the derived IDs.
+project.predictabilize_uuids
 
 project.save
 

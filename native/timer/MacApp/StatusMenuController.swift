@@ -72,7 +72,14 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
     }
 
-    private static func title(_ timer: StoredTimer, now: Int) -> String {
+    /// What stands above the timers while the daemon cannot be reached or read.
+    static func problemLines(_ controller: TimerController) -> [String] {
+        if controller.newerDataVersion != nil { return DaemonError.storeTooNewLines }
+        if let problem = controller.connectionProblem { return ["Reconnecting to the Timer daemon…", problem] }
+        return controller.stateProblem.map { [$0] } ?? []
+    }
+
+    static func title(_ timer: StoredTimer, now: Int) -> String {
         "\(timer.definition.name) — \(TimerFormat.state(timer, now: now))"
     }
 
@@ -107,14 +114,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             }
             menu.addItem(action("Check Again") { [controller] in controller.start() })
         case .ready:
-            if let problem = controller.connectionProblem {
-                menu.addItem(disabled("Reconnecting to the Timer daemon…"))
-                menu.addItem(disabled(problem))
-                menu.addItem(.separator())
-            } else if let problem = controller.stateProblem {
-                menu.addItem(disabled(problem))
-                menu.addItem(.separator())
-            }
+            let problem = Self.problemLines(controller)
+            for line in problem { menu.addItem(disabled(line)) }
+            if !problem.isEmpty { menu.addItem(.separator()) }
             let now = Self.now
             if controller.timers.isEmpty { menu.addItem(disabled("No timers")) }
             for timer in controller.timers {

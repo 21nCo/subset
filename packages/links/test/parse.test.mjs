@@ -165,6 +165,44 @@ test('title and description are capped by characters, not code units', () => {
   assert.equal(details.description.length, 2000);
 });
 
+test('every other field read from the document is capped: text is cut, URLs and tokens are omitted', () => {
+  const long = '😀'.repeat(600);
+  const details = parse(head(meta('property', 'og:site_name', long), meta('property', 'og:type', long), meta('name', 'author', long)));
+  for (const field of ['siteName', 'type', 'author']) assert.equal(details[field], '😀'.repeat(500), field);
+
+  // A cut URL or token would mean something else, so a longer one counts as absent and the next source is used.
+  const address = (length) => 'https://example.com/'.padEnd(length, 'a');
+  const urls = (length) => parse(head(
+    meta('property', 'og:image', address(length)),
+    meta('name', 'twitter:image', '/fallback.png'),
+    `<link rel="canonical" href="${address(length)}">`,
+    `<link rel="icon" href="${address(length)}">`
+  ));
+  const atLimit = urls(2048);
+  assert.deepEqual([atLimit.image, atLimit.canonicalUrl, atLimit.icons[0].url], Array(3).fill(address(2048)));
+  const over = urls(2049);
+  assert.equal(over.image, 'https://example.com/fallback.png');
+  assert.equal(over.canonicalUrl, undefined);
+  assert.deepEqual(over.icons, [{ url: 'https://example.com/favicon.ico', rel: 'icon' }]);
+
+  const token = 'a'.repeat(256);
+  assert.deepEqual(parse(head(`<link rel="icon" href="/i.png" sizes="${token}" type="${token}">`)).icons, [{ url: 'https://example.com/i.png', rel: 'icon' }]);
+  assert.equal(parse(`<html lang="en${'-abcdefgh'.repeat(40)}"><title>x</title></html>`).language, undefined);
+  assert.equal(parse(head(meta('property', 'article:published_time', `2024-03-05T10:20:30.${'1'.repeat(300)}Z`))).publishedTime, undefined);
+  // An oversized media type is treated as missing, like a malformed one.
+  assert.equal(parse('<title>x</title>', { contentType: `text/${token}` }).contentType, 'text/html');
+});
+
+test('credentials in the document URL or its links are removed from the record', () => {
+  const details = parse(head(meta('property', 'og:image', 'https://user:test-password@img.example/a.png'), '<link rel="icon" href="/i.png">', '<link rel="canonical" href="/a">'), {
+    url: 'https://user:test-password@example.com/page'
+  });
+  assert.equal(details.url, 'https://example.com/page');
+  assert.equal(details.image, 'https://img.example/a.png');
+  assert.equal(details.canonicalUrl, 'https://example.com/a');
+  assert.equal(details.icons[0].url, 'https://example.com/i.png');
+});
+
 test('only the first <title> counts, and an SVG title is not the document title', () => {
   assert.equal(parse('<body><svg><title>Icon</title></svg><title>Page</title></body>').title, 'Page');
   assert.equal(parse(head('<title> </title>', '<title>Second</title>')).title, undefined);

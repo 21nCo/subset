@@ -4,12 +4,11 @@ import process from 'node:process';
 
 /**
  * The JavaScript file of a resolved tool's bin, found through the PATH `npm exec` reported: the first
- * <folder>/node_modules/.bin entry whose <folder>/node_modules/<package> is that package (at the requested version when
- * it is exact) and declares the bin. Returns undefined when none does.
+ * <folder>/node_modules/.bin entry whose <folder>/node_modules/<package> is that package at exactly the tool's version and
+ * declares the bin. Returns undefined when none does, so another version is never run.
  */
 export function findToolBin(pathValue, tool, { platform = process.platform, readFile = readFileSync } = {}) {
   const paths = platform === 'win32' ? path.win32 : path.posix;
-  const exact = /^\d/.test(tool.version);
   for (const folder of pathValue.split(paths.delimiter)) {
     if (paths.basename(folder) !== '.bin' || paths.basename(paths.dirname(folder)) !== 'node_modules') continue;
     const packageDir = paths.join(paths.dirname(folder), ...tool.package.split('/'));
@@ -19,7 +18,7 @@ export function findToolBin(pathValue, tool, { platform = process.platform, read
     } catch {
       continue;
     }
-    if (manifest?.name !== tool.package || (exact && manifest.version !== tool.version)) continue;
+    if (manifest?.name !== tool.package || manifest.version !== tool.version) continue;
     const bin = typeof manifest.bin === 'string' ? { [tool.bin]: manifest.bin } : manifest.bin;
     const file = bin?.[tool.bin];
     if (typeof file !== 'string') continue;

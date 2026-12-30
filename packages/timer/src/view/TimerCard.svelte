@@ -102,7 +102,10 @@
     return true;
   }
 
-  async function destructive(control: 'reset' | 'remove') {
+  async function destructive(event: MouseEvent, control: 'reset' | 'remove') {
+    // The shared Menu closes on any chosen item. These need a second press in the same place, so the menu does not
+    // see the click and is closed below instead.
+    event.stopPropagation();
     const ran = await act(control);
     // An ignored press (the card is busy) and a first press, which only arms it, keep the menu open. Otherwise the
     // menu closes, and focus that was on its item moves to the card rather than to the page.
@@ -168,20 +171,17 @@
       <Menu icon={DotsThreeIcon} label="More actions for {definition.name}" placement="above" size="sm" bind:open={menuOpen}>
         <MenuItem
           icon={ArrowsOutSimpleIcon}
-          onclick={() => {
-            menuOpen = false;
-            onexpand();
-          }}
+          onclick={onexpand}
         >
           Expand
         </MenuItem>
         {#if table.reset !== 'hidden' && !inlineReset}
-          <MenuItem icon={ArrowCounterClockwiseIcon} tone={isArmed(armed, definition.id, 'reset', clock) ? 'danger' : 'neutral'} disabled={table.reset === 'disabled'} onclick={() => destructive('reset')}>
+          <MenuItem icon={ArrowCounterClockwiseIcon} tone={isArmed(armed, definition.id, 'reset', clock) ? 'danger' : 'neutral'} disabled={table.reset === 'disabled'} onclick={(event) => destructive(event, 'reset')}>
             {destructiveLabel('reset')}
           </MenuItem>
         {/if}
         {#if table.remove !== 'hidden'}
-          <MenuItem icon={TrashIcon} tone="danger" onclick={() => destructive('remove')}>{destructiveLabel('remove')}</MenuItem>
+          <MenuItem icon={TrashIcon} tone="danger" onclick={(event) => destructive(event, 'remove')}>{destructiveLabel('remove')}</MenuItem>
         {/if}
       </Menu>
   </div>

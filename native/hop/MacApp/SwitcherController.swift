@@ -26,7 +26,8 @@ import os
 ///
 /// With previews on and Screen Recording granted (`capturesThumbnails`, which never prompts), opening the switcher
 /// also captures a thumbnail of each listed window (`ThumbnailProvider`); a cell shows its app's icon until its window's
-/// image arrives, and keeps it if the window has no image. Otherwise every cell shows the icon and no image is kept.
+/// image arrives, and keeps it if the window has no image. Otherwise every cell shows the icon. No image is kept once the
+/// switcher hides.
 @MainActor
 final class SwitcherController {
     private static let log = Logger(subsystem: HopIdentity.bundleIdentifier, category: "switcher")
@@ -197,6 +198,7 @@ final class SwitcherController {
         guard pending == 0 else {
             wait(.commit(item))
             isReleased = true
+            thumbnails?.clear()
             panel.hide()
             return endSearch()
         }
@@ -319,7 +321,7 @@ final class SwitcherController {
         }
     }
 
-    /// Ends the current switcher or message: hides the panel and drops pending work.
+    /// Ends the current switcher or message: hides the panel and drops pending work and every thumbnail.
     private func reset() {
         generation += 1
         model = nil
@@ -328,7 +330,7 @@ final class SwitcherController {
         isReleased = false
         messageTask?.cancel()
         messageTask = nil
-        thumbnails?.cancel()
+        thumbnails?.clear()
         if let terminationObserver { NSWorkspace.shared.notificationCenter.removeObserver(terminationObserver) }
         terminationObserver = nil
         panel.hide()

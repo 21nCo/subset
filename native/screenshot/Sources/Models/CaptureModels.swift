@@ -6,12 +6,16 @@ enum CaptureKind: String, Codable, CaseIterable, Identifiable {
     case window
     case fullscreen
     case previousArea
+    /// Not offered in this version; kept so saved history entries of this kind still load.
     case scrolling
     case recording
     case gif
     case imported
 
     var id: String { rawValue }
+
+    /// The kinds the History type filter lists.
+    static let filterable = allCases.filter { $0 != .scrolling }
 
     var title: String {
         switch self {
@@ -32,7 +36,6 @@ struct CaptureRecord: Codable, Identifiable, Hashable {
     var kind: CaptureKind
     var createdAt: Date
     var fileURL: URL
-    var projectURL: URL?
     var thumbnailURL: URL?
     var width: Int
     var height: Int
@@ -199,20 +202,11 @@ struct AnnotationItem: Codable, Identifiable, Hashable {
     }
 }
 
-struct EditorProject: Codable {
-    var version = 1
-    var imageData: Data
-    var annotations: [AnnotationItem]
-    var background: BackgroundConfiguration
-    var canvasCrop: CodableRect?
-}
-
 struct BackgroundConfiguration: Codable, Hashable {
     enum Style: String, Codable, CaseIterable, Identifiable {
         case transparent
         case solid
         case gradient
-        case wallpaper
         var id: String { rawValue }
     }
 

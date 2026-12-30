@@ -7,10 +7,15 @@ enum SharedStore {
     static let recordsKey = "break.records"
     /// Hard-stop history, kept apart so `recordsKey` holds only kinds that earlier builds can decode.
     static let hardStopRecordsKey = "break.hard-stop-records"
+    /// The `BreakRepository.schemaVersion` the settings, snapshot, and history were last saved with. Missing in 0.1.0.
+    static let schemaVersionKey = "break.schema-version"
     static let selectionKey = "break.family-selection"
     static let commandKey = "break.pending-command"
     static let activeBreakEndKey = "break.active-end"
     static let notificationCategory = "BREAK_REMINDER"
+
+    /// Where the saved value of `key` is kept when this build cannot read it in full.
+    static func backupKey(for key: String) -> String { "\(key).backup" }
 
     /// iOS shares state with its extensions through the app group. The macOS app has no extensions and
     /// uses its own defaults, which avoids the macOS prompt for undeclared group containers.
@@ -50,7 +55,14 @@ enum AppGroupAssets {
     }
 }
 
+/// Loads and saves the settings, snapshot, and history. The hosts save soon after they load, so a value this build cannot
+/// read, or can read only in part because a newer build saved it, is first copied as it is to its backup key
+/// (`SharedStore.backupKey(for:)`), which holds the latest one.
 struct BreakRepository {
+    /// Raise it when a saved value changes in a way that builds with a lower version would lose. New keys that have a
+    /// default do not need it. 0.1.0 neither reads nor writes it, so data at this version can still lack newer keys.
+    static let schemaVersion = 1
+
     private let defaults: UserDefaults
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
@@ -82,6 +94,12 @@ struct BreakRepository {
         let kept = records.suffix(BreakRecord.historyLimit)
         encode(kept.filter { $0.kind != .hardStop }, key: SharedStore.recordsKey)
         encode(kept.filter { $0.kind == .hardStop }, key: SharedStore.hardStopRecordsKey)
+        defaults.set(NSNumber(value: Self.schemaVersion), forKey: SharedStore.schemaVersionKey)
+    }
+
+    /// The version the stored values were saved with; 0 for those of 0.1.0.
+    var storedSchemaVersion: Int {
+        (defaults.object(forKey: SharedStore.schemaVersionKey) as? NSNumber)?.intValue ?? 0
     }
 
     func setCommand(_ command: String) {
@@ -106,7 +124,11 @@ struct BreakRepository {
     }
 
     private func decode<T: Decodable>(_ type: T.Type, key: String) -> T? {
-        guard let data = defaults.data(forKey: key) else { return nil }
-        return try? decoder.decode(type, from: data)
+        guard let stored = defaults.object(forKey: key) else { return nil }
+        let value = (stored as? Data).flatMap { try? decoder.decode(type, from: $0) }
+        if value == nil || storedSchemaVersion > Self.schemaVersion {
+            defaults.set(stored, forKey: SharedStore.backupKey(for: key))
+        }
+        return value
     }
 }

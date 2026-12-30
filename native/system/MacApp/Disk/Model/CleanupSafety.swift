@@ -215,6 +215,10 @@ public enum CleanupSkipReason: Error, Equatable, Sendable {
     /// The scan did not read both its volume and its inode, so it cannot be checked.
     case notIdentified
     case unreadable(Int32)
+    /// It matched for its age, and it, or the project holding it, has been touched since.
+    case touched
+    /// It matched for its age, which could not be read again in full.
+    case ageUnknown
     /// The cleanup was stopped before this item.
     case stopped
 
@@ -232,6 +236,8 @@ public enum CleanupSkipReason: Error, Equatable, Sendable {
             "The folder holding it moved or became a link during the move, so it was put back from the Trash."
         case .notIdentified: "The scan could not read which file it was, so it cannot be checked."
         case let .unreadable(code): "It could not be checked: \(String(cString: strerror(code)))."
+        case .touched: "It, or the project it belongs to, is no longer old enough: something in it changed since the scan."
+        case .ageUnknown: "Its last change could not be read again in full, so System cannot tell whether it is still old."
         case .stopped: "The cleanup was stopped before this item."
         }
     }

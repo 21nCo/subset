@@ -128,8 +128,10 @@
             />
             {#if errors.duration}<span class="error" id="{uid}-duration-error">{errors.duration}</span>{/if}
           </label>
-          <label class="check"><input type="checkbox" bind:checked={countdown.lapsEnabled} />Laps</label>
-          <label class="check"><input type="checkbox" bind:checked={countdown.sound} />Sound</label>
+          <div class="options">
+            <label class="check"><input type="checkbox" bind:checked={countdown.lapsEnabled} />Laps</label>
+            <label class="check"><input type="checkbox" bind:checked={countdown.sound} />Sound</label>
+          </div>
         </div>
       {:else if mode === 'interval'}
         <IntervalEditor bind:draft={interval} {errors} />
@@ -142,6 +144,7 @@
 
 <style>
   .create {
+    container-type: inline-size;
     border-top: 1px solid var(--ui-color-border-default);
     padding-top: 8px;
   }
@@ -155,6 +158,7 @@
   }
   form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     margin-top: 8px;
   }
@@ -215,13 +219,43 @@
   }
   .field {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     color: var(--ui-color-text-secondary);
   }
   .row {
     display: flex;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: var(--ui-space-3, 12px);
     align-items: flex-end;
+  }
+  .row > .field {
+    flex-shrink: 0;
+  }
+  .options {
+    display: flex;
+    gap: var(--ui-space-3, 12px);
+  }
+  @container (max-width: 30rem) {
+    .modes {
+      gap: var(--ui-space-2, 8px) var(--ui-space-3, 12px);
+    }
+    /* Two per row while they fit, one per row when they don't; a label never shrinks below its text. */
+    .mode {
+      flex: 1 1 40%;
+    }
+    .row > .field {
+      flex-basis: 100%;
+      min-width: 0;
+    }
+    .row input[type='text'] {
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+    }
+  }
+  select {
+    max-width: 100%;
   }
   input[type='text'],
   select,

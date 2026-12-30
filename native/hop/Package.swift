@@ -19,15 +19,15 @@ let package = Package(
             name: "Hop",
             dependencies: ["HopCore"],
             path: "MacApp",
-            exclude: ["Info.plist", "Hop.entitlements"]
+            exclude: ["Assets.xcassets", "Info.plist", "Hop.entitlements"]
         ),
         .testTarget(
             name: "HopCoreTests",
             dependencies: ["HopCore"],
             path: "Tests/CoreTests"
         ),
-        // Inspects the app's views (the switcher panel's accessibility tree) without a window server session. SwiftPM
-        // only: the Xcode project's test bundle covers HopCore.
+        // Inspects the app's views (the switcher panel's accessibility tree and window level). SwiftPM only: the Xcode
+        // project's test bundle covers HopCore.
         .testTarget(
             name: "HopAppTests",
             dependencies: ["Hop", "HopCore"],

@@ -38,6 +38,8 @@
     if (found) suggestions = found.slice(0, 8);
   }
 
+  const busy = $derived(view.name === 'saving');
+
   // One status and one alert region stay in the page for its whole life: a screen reader announces a change to a live
   // region, not one inserted already filled.
   const status = $derived.by(() => {
@@ -89,20 +91,18 @@
   </div>
 
   {#if view.name === 'editing' || view.name === 'saving'}
-    {@const draft = view.draft}
-    {@const busy = view.name === 'saving'}
     <form onsubmit={submit} aria-busy={busy}>
       <p class="url" title={view.capture.url}>{view.capture.url}</p>
       <label for="{uid}-title">Title</label>
-      <input id="{uid}-title" value={draft.title} disabled={busy}
+      <input id="{uid}-title" value={view.draft.title} disabled={busy}
         oninput={(event) => controller.edit({ title: event.currentTarget.value })} />
 
       <label for="{uid}-notes">Notes</label>
-      <textarea id="{uid}-notes" rows="4" value={draft.notes} disabled={busy}
+      <textarea id="{uid}-notes" rows="4" value={view.draft.notes} disabled={busy}
         oninput={(event) => controller.edit({ notes: event.currentTarget.value })}></textarea>
 
       <label for="{uid}-tags">Tags</label>
-      <input id="{uid}-tags" value={draft.tags} disabled={busy} autocomplete="off" aria-describedby="{uid}-tags-hint"
+      <input id="{uid}-tags" value={view.draft.tags} disabled={busy} autocomplete="off" aria-describedby="{uid}-tags-hint"
         oninput={(event) => {
           controller.edit({ tags: event.currentTarget.value });
           void suggest(event.currentTarget.value);

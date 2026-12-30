@@ -83,6 +83,15 @@ test('keeps http and https distinct', () => {
   assert.equal(canonicalizeUrl('http://example.com/a'), 'http://example.com/a');
 });
 
+test('removes credentials, so they never reach a stored key', () => {
+  for (const userinfo of ['user:test-password@', 'user@', ':test-password@', '@']) {
+    assert.equal(canonicalizeUrl(`https://${userinfo}example.com/a?b=1`), 'https://example.com/a?b=1', userinfo);
+  }
+  assert.equal(canonicalizeUrl(new URL('http://user:test-password@example.com:8080/')), 'http://example.com:8080/');
+  // An @ outside the authority is part of the address.
+  assert.equal(canonicalizeUrl('https://example.com/@user:x@y'), 'https://example.com/@user:x@y');
+});
+
 test('accepts a URL object and is idempotent', () => {
   const inputs = ['HTTPS://Example.com:443?utm_source=a&b=1#x', 'http://bücher.example/#!/a', 'https://example.com/a?b&c=%20'];
   for (const input of inputs) {

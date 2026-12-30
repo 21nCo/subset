@@ -1,22 +1,46 @@
 import AppKit
 import Foundation
 
+/// The note being written. It outlives the panel and the app until it is saved or cleared.
+struct NoteDraft: Equatable {
+    var title = ""
+    var body = ""
+}
+
 @MainActor
 final class LauncherAppState: ObservableObject {
-    @Published var query = ""
+    @Published var query = "" {
+        didSet { if query != oldValue { updateResults() } }
+    }
     @Published var mode: LauncherMode = .search
-    @Published var selectedFilter: SearchFilter = .all
+    @Published var selectedFilter: SearchFilter = .all {
+        didSet { if selectedFilter != oldValue { updateResults() } }
+    }
+    /// What the panel lists for the current query, filter and loaded items. Stored, so a redraw
+    /// (such as moving the pointer over the results) does not search again.
+    @Published private(set) var results: [SearchResult] = []
     /// The floating launcher button is opt-in and remembered across launches.
     @Published var isAvatarVisible = UserDefaults.standard.bool(forKey: LauncherAppState.avatarVisibleKey)
     @Published private(set) var isLauncherOpen = false
-    @Published private(set) var apps: [SearchResult] = []
-    @Published private(set) var files: [SearchResult] = []
-    @Published private(set) var shortcuts: [SearchResult] = []
+    @Published private(set) var apps: [SearchResult] = [] {
+        didSet { catalogDidChange() }
+    }
+    @Published private(set) var files: [SearchResult] = [] {
+        didSet { catalogDidChange() }
+    }
+    @Published private(set) var shortcuts: [SearchResult] = [] {
+        didSet { catalogDidChange() }
+    }
     @Published private(set) var quickNotes: [QuickNote] = []
+    @Published var noteDraft: NoteDraft {
+        didSet { if noteDraft != oldValue { storeNoteDraft() } }
+    }
     /// Set when a note could not be written to the local store.
     @Published var noteSaveError: String?
 
     static let avatarVisibleKey = "dev.subset.launcher.floatingButtonVisible"
+    private static let draftTitleKey = "dev.subset.launcher.noteDraft.title"
+    private static let draftBodyKey = "dev.subset.launcher.noteDraft.body"
     /// The Quick Notes window and Launcher share one list, so every fetch uses the same limit.
     static let quickNotesLimit = 500
     let persistenceController = PersistenceController.shared
@@ -30,16 +54,52 @@ final class LauncherAppState: ObservableObject {
     private let shortcutSearchService = ShortcutSearchService()
     private let emojiSearchService = EmojiSearchService()
     private let windowManagementService = WindowManagementService()
+    private let makeFileSearchService: @Sendable () -> FileSearchService
+    private let draftDefaults: UserDefaults?
     private var fileSearchTask: Task<Void, Never>?
     private var initialFilesScan: Task<[SearchResult], Never>?
     private var appsTask: Task<Void, Never>?
     private var shortcutsTask: Task<Void, Never>?
 
-    init() {
+    /// Under XCTest the draft is not stored by default, so tests never touch the user's own draft.
+    init(
+        draftDefaults: UserDefaults? = PersistenceController.isRunningUnitTests ? nil : UserDefaults.standard,
+        makeFileSearchService: @escaping @Sendable () -> FileSearchService = { FileSearchService() }
+    ) {
+        self.draftDefaults = draftDefaults
+        self.makeFileSearchService = makeFileSearchService
+        noteDraft = NoteDraft(
+            title: draftDefaults?.string(forKey: Self.draftTitleKey) ?? "",
+            body: draftDefaults?.string(forKey: Self.draftBodyKey) ?? ""
+        )
         quickNotes = persistenceController.fetchRecentNotes(limit: Self.quickNotesLimit)
+        updateResults()
+    }
+
+    private func updateResults() {
+        results = filteredResults(for: query)
+    }
+
+    /// Apps, files and shortcuts are not part of the emoji or calculator results.
+    private func catalogDidChange() {
+        guard selectedFilter != .emoji, selectedFilter != .calculator else { return }
+        updateResults()
+    }
+
+    private func storeNoteDraft() {
+        guard let draftDefaults else { return }
+        if PersistenceController.isBlankNote(title: noteDraft.title, body: noteDraft.body) {
+            draftDefaults.removeObject(forKey: Self.draftTitleKey)
+            draftDefaults.removeObject(forKey: Self.draftBodyKey)
+        } else {
+            draftDefaults.set(noteDraft.title, forKey: Self.draftTitleKey)
+            draftDefaults.set(noteDraft.body, forKey: Self.draftBodyKey)
+        }
     }
 
     func refreshSearchData() {
+        // Build the emoji index before the picker first needs it.
+        Task.detached(priority: .utility) { EmojiSearchService.prepareIndex() }
         loadInitialFiles()
         refreshCatalogs()
     }
@@ -156,6 +216,13 @@ final class LauncherAppState: ObservableObject {
         return true
     }
 
+    /// Saves the draft as a note and clears it. A rejected note keeps its draft.
+    func saveNoteDraft() -> Bool {
+        guard saveQuickNote(title: noteDraft.title, body: noteDraft.body) else { return false }
+        noteDraft = NoteDraft()
+        return true
+    }
+
     func deleteQuickNote(_ note: QuickNote) {
         persistenceController.delete(note)
         reloadQuickNotes()
@@ -218,13 +285,20 @@ final class LauncherAppState: ObservableObject {
             return
         }
 
+        let makeFileSearchService = makeFileSearchService
         fileSearchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
 
-            let results = await Task.detached(priority: .userInitiated) {
-                FileSearchService().searchFiles(matching: normalizedQuery, filter: filter, limit: 35)
-            }.value
+            let search = Task.detached(priority: .userInitiated) {
+                makeFileSearchService().searchFiles(matching: normalizedQuery, filter: filter, limit: 35)
+            }
+            // A newer query or closing the panel also ends the running search.
+            let results = await withTaskCancellationHandler {
+                await search.value
+            } onCancel: {
+                search.cancel()
+            }
 
             guard !Task.isCancelled else { return }
             self?.files = results

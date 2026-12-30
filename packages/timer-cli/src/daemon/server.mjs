@@ -10,6 +10,7 @@ import { ensureDataDir, resolveDataDir } from './paths.mjs';
 import { createScheduler, systemClock } from './scheduler.mjs';
 import { systemProcesses } from './play-journal.mjs';
 import { ALERT_PART, createStateStore } from './store.mjs';
+import { DAEMON_VERSION } from './version.mjs';
 
 export const HEARTBEAT_MS = 15_000;
 export const IDLE_EXIT_MS = 10 * 60_000;
@@ -52,6 +53,15 @@ export function stderrLog(message) {
   process.stderr.write(`${new Date().toISOString()} ${message}\n`);
 }
 
+/**
+ * Has the daemon's process outlive its own log: a line that cannot be written, as on a full disk, is dropped
+ * instead of ending the process with the stream's unhandled `error`. Covers all output of the process, so
+ * `daemon run` calls it before it starts the daemon.
+ */
+export function dropUnwritableOutput() {
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
+}
+
 export class LockLostError extends Error {
   constructor() {
     super('daemon.lock is no longer held by this daemon.');
@@ -84,8 +94,10 @@ function listen(server, socketPath) {
  * handle whose `closed` promise settles with the exit code after `shutdown` or the idle exit.
  *
  * `startupHook(step)` runs, for tests, once the lock is taken (`locked`) and once the socket is
- * bound but not yet published (`bound`). Throws `LockLostError` when the lock is lost before then.
+ * bound but not yet published (`bound`). Throws `LockLostError` when the lock is lost before then,
+ * and `StoreTooNewError` when a newer Timer wrote `state.json`, which is left as it is.
  * `processes` tells, for the play journal, whether a sink process or the alert handler still runs.
+ * `version` is what `GET /v1/daemon` reports.
  */
 export async function startDaemon({
   dataDir = resolveDataDir(),
@@ -95,6 +107,7 @@ export async function startDaemon({
   idleExitMs = IDLE_EXIT_MS,
   heartbeatMs = HEARTBEAT_MS,
   processes = systemProcesses,
+  version = DAEMON_VERSION,
   startupHook = async () => {}
 } = {}) {
   const paths = ensureDataDir(dataDir);
@@ -572,7 +585,7 @@ export async function startDaemon({
     '/v1/alert-handlers': { POST: registerHandler },
     '/v1/daemon': {
       GET: (request, response) =>
-        reply(response, 200, { pid: process.pid, dataDir: paths.dataDir, socket: paths.socket, alerts: sink.name, alertHandler: alertHandlers.status, startedAt })
+        reply(response, 200, { version, pid: process.pid, dataDir: paths.dataDir, socket: paths.socket, alerts: sink.name, alertHandler: alertHandlers.status, startedAt })
     },
     '/v1/shutdown': {
       POST: (request, response) => {
@@ -747,6 +760,7 @@ export async function startDaemon({
  * and `already running (pid N)`.
  */
 export async function runDaemonCommand({ env = process.env, sink, log = stderrLog } = {}) {
+  dropUnwritableOutput();
   let daemon;
   try {
     daemon = await startDaemon({ dataDir: resolveDataDir(env), sink, log });

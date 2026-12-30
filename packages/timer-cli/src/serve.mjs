@@ -1,5 +1,11 @@
 // The local web host behind `subset-timer serve`: the built board (apps/timer, copied to web/) and a
 // guarded /api proxy to the daemon socket. It listens on 127.0.0.1 only and holds no timer state.
+//
+// Each run makes a random token, given only in the fragment of the board's URL, which a browser never
+// sends. The page posts it to /api/session for a cookie and a key, and every other /api route needs both,
+// so finding the port is not enough to read or change timers. The token stays valid for the whole run,
+// because the Timer app reopens the same URL, perhaps in another browser.
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
@@ -31,6 +37,17 @@ const SECURITY_HEADERS = {
   'referrer-policy': 'no-referrer',
   'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 };
+
+const NO_SESSION = 'This page has no session with Timer. Open the board again from the Timer menu, or with subset timer serve.';
+
+/** 256 random bits, safe in a URL and in a cookie. */
+const secret = () => randomBytes(32).toString('base64url');
+
+/** Whether `sent` is `expected`, compared in constant time whatever its length. */
+function matches(sent, expected) {
+  const digest = (value) => createHash('sha256').update(value).digest();
+  return typeof sent === 'string' && timingSafeEqual(digest(sent), digest(expected));
+}
 
 export class PortInUseError extends Error {
   constructor(port) {
@@ -103,16 +120,47 @@ function listenOnce(server, port) {
 /**
  * Starts the web host on 127.0.0.1. `strictPort` (from `--port`) requires `port` and throws
  * `PortInUseError` when it is taken; otherwise a taken port moves to the next one. Resolves
- * `{ port, url, server, close }`; `close` ends every event stream and connection.
+ * `{ port, url, server, close }`. `url` opens the board and carries this run's token, so only the person
+ * or process that started the server and the browser may have it. `close` ends every event stream and
+ * connection.
  *
  * @param {object} options
  * @param {ReturnType<import('./daemon/client.mjs').createClient>} options.client The daemon client the proxy uses.
+ * @param {() => void} [options.onSession] Called when a page has exchanged the token for a session.
  * @param {string} options.webDir The built board: `index.html` and its assets.
  */
-export async function startWebServer({ client, webDir, port = DEFAULT_PORT, strictPort = false }) {
+export async function startWebServer({ client, webDir, port = DEFAULT_PORT, strictPort = false, onSession }) {
   const web = resolve(webDir);
   /** Each open event stream, closed on shutdown. */
   const streams = new Set();
+  const token = secret();
+  const session = secret();
+  // A browser sends the cookie to every other server on this host too, whatever its port, so the page also sends
+  // this key, which it keeps in storage that belongs to its own origin.
+  const key = secret();
+  // A browser sends a host's cookies to every port, so each server names its own. `port` is final once listening.
+  const cookieName = () => `subset-timer-${port}`;
+
+  /** Needs the page's key. Checks every cookie of that name, since another local server could set one that is sent first. */
+  function hasSession(request) {
+    if (!matches(request.headers['x-subset-session'], key)) return false;
+    const prefix = `${cookieName()}=`;
+    return (request.headers.cookie ?? '').split(';').some((entry) => {
+      const cookie = entry.trim();
+      return cookie.startsWith(prefix) && matches(cookie.slice(prefix.length), session);
+    });
+  }
+
+  /** Gives a page that holds this run's token the session cookie and its key. */
+  async function openSession(request, response) {
+    if (request.method !== 'POST') return methodNotAllowed(response, ['POST']);
+    const body = await readInput(request, response);
+    if (!body) return;
+    if (!matches(body.input?.token, token)) return fail(response, 401, 'no_session', NO_SESSION);
+    response.writeHead(204, { 'set-cookie': `${cookieName()}=${session}; HttpOnly; SameSite=Strict; Path=/`, 'x-subset-session': key });
+    response.end();
+    onSession?.();
+  }
 
   async function proxy(response, reply) {
     let answer;
@@ -125,7 +173,8 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
     json(response, answer.status, answer.body);
   }
 
-  async function runOp(request, response, name) {
+  /** The request's JSON body as `{ input }` (undefined for an empty body), or null once it has been refused. */
+  async function readInput(request, response) {
     let text;
     try {
       text = await readBody(request);
@@ -133,18 +182,20 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
       response.setHeader('connection', 'close');
       response.on('finish', () => request.destroy());
       fail(response, error.status ?? 400, 'invalid_input', error.message);
-      return;
+      return null;
     }
-    let input;
-    if (text.trim() !== '') {
-      try {
-        input = JSON.parse(text);
-      } catch {
-        fail(response, 400, 'invalid_input', 'The request body is not JSON.');
-        return;
-      }
+    if (text.trim() === '') return { input: undefined };
+    try {
+      return { input: JSON.parse(text) };
+    } catch {
+      fail(response, 400, 'invalid_input', 'The request body is not JSON.');
+      return null;
     }
-    await proxy(response, client.op(name, input));
+  }
+
+  async function runOp(request, response, name) {
+    const body = await readInput(request, response);
+    if (body) await proxy(response, client.op(name, body.input));
   }
 
   /** Relays the daemon's state and heartbeat events; the stream ends when the daemon's does. */
@@ -265,6 +316,8 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
     const pathname = (request.url ?? '/').split('?')[0];
     if (pathname === '/api' || pathname.startsWith('/api/')) {
       if (!allowedApiRequest(request, origin)) return fail(response, 403, 'forbidden', 'Only the Timer page can use this API.');
+      if (pathname === '/api/session') return openSession(request, response);
+      if (!hasSession(request)) return fail(response, 401, 'no_session', NO_SESSION);
       return api(request, response, pathname);
     }
     return staticFile(request, response, pathname);
@@ -303,5 +356,5 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
     return closing;
   }
 
-  return { port, url: `http://${HOST}:${port}`, server, close };
+  return { port, url: `http://${HOST}:${port}/#token=${token}`, server, close };
 }

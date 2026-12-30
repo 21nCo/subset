@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "7C99B8DD96406F28F431331599458BF2"
+               BlueprintIdentifier = "C23C2C52220E740D5C6E71C907B238FA"
                BuildableName = "Hop.app"
                BlueprintName = "Hop"
                ReferencedContainer = "container:Hop.xcodeproj">
@@ -46,7 +46,7 @@
                <EnvironmentBuildable>
                   <BuildableReference
                      BuildableIdentifier = "primary"
-                     BlueprintIdentifier = "7C99B8DD96406F28F431331599458BF2"
+                     BlueprintIdentifier = "C23C2C52220E740D5C6E71C907B238FA"
                      BuildableName = "Hop.app"
                      BlueprintName = "Hop"
                      ReferencedContainer = "container:Hop.xcodeproj">
@@ -64,7 +64,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "7C99B8DD96406F28F431331599458BF2"
+            BlueprintIdentifier = "C23C2C52220E740D5C6E71C907B238FA"
             BuildableName = "Hop.app"
             BlueprintName = "Hop"
             ReferencedContainer = "container:Hop.xcodeproj">
@@ -97,7 +97,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "7C99B8DD96406F28F431331599458BF2"
+            BlueprintIdentifier = "C23C2C52220E740D5C6E71C907B238FA"
             BuildableName = "Hop.app"
             BlueprintName = "Hop"
             ReferencedContainer = "container:Hop.xcodeproj">
@@ -114,7 +114,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "7C99B8DD96406F28F431331599458BF2"
+            BlueprintIdentifier = "C23C2C52220E740D5C6E71C907B238FA"
             BuildableName = "Hop.app"
             BlueprintName = "Hop"
             ReferencedContainer = "container:Hop.xcodeproj">

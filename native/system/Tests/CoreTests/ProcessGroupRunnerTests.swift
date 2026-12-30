@@ -235,6 +235,53 @@ final class ProcessGroupRunnerTests: XCTestCase {
         assertGone(pids.child, "its child")
     }
 
+    /// macOS holds the command responsible for itself and for what it starts, not the app that started it.
+    func testACommandIsResponsibleForItselfAndWhatItStarts() async throws {
+        let stub = try await warmedStub(stubborn)
+        let run = Task {
+            await ProcessGroupRunner(grace: .milliseconds(300)).run(stub, arguments: [], environment: [:], timeout: .seconds(30))
+        }
+        let pids = try await waitForPIDs()
+        let reader = LiveResponsibleProcessReader()
+        let command = reader.responsibleProcess(of: pids.command)
+        let child = reader.responsibleProcess(of: pids.child)
+        run.cancel()
+        _ = await run.value
+
+        XCTAssertEqual(command, .value(pids.command, source: .responsibility))
+        XCTAssertEqual(child, .value(pids.command, source: .responsibility))
+    }
+
+    func testACommandThatCannotBeMadeResponsibleForItselfIsNotStarted() async throws {
+        let marker = folder.appendingPathComponent("marker").path
+        let stub = try await warmedStub("echo ran > '\(marker)'")
+        let failing: @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32 = { _, _ in EINVAL }
+        let address = Int(bitPattern: unsafeBitCast(failing, to: UnsafeMutableRawPointer.self))
+        for (resolver, code) in [(SymbolResolver { _ in nil }, ENOTSUP),
+                                 (SymbolResolver { _ in UnsafeMutableRawPointer(bitPattern: address) }, EINVAL)] {
+            var runner = ProcessGroupRunner()
+            runner.resolver = resolver
+            let result = await runner.run(stub, arguments: [], environment: [:], workingDirectory: "/", timeout: .seconds(5))
+            XCTAssertEqual(result, GroupCommandResult(ending: .failure(.launchFailed(String(cString: strerror(code)))),
+                                                      launched: false))
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker), "nothing was started")
+    }
+
+    /// By hand on a Mac: `SUBSET_TEST_WAITING_PROGRAM` opens the folder `SUBSET_TEST_ASKED_FOLDER`, on an external disk
+    /// or a disk image, and macOS asks about it. Nobody answers; the command still ends at its timeout.
+    func testACommandWaitingForAQuestionFromMacOSEndsAtItsTimeout() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let program = environment["SUBSET_TEST_WAITING_PROGRAM"],
+              let asked = environment["SUBSET_TEST_ASKED_FOLDER"] else { throw XCTSkip("needs a person's Mac") }
+        let started = ContinuousClock.now
+        let result = await ProcessGroupRunner(grace: .seconds(1)).run(program, arguments: [asked], environment: [:],
+                                                                     timeout: .seconds(5))
+        XCTAssertEqual(result, .failure(.timedOut))
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(12))
+    }
+
     func testTheCommandRunsInTheWorkingDirectoryGiven() async throws {
         let inside = folder.appendingPathComponent("inside").path
         try FileManager.default.createDirectory(atPath: inside, withIntermediateDirectories: true)
