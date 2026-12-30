@@ -51,6 +51,8 @@
   const expanded = $derived(expandedId === null ? null : (projected.find((timer) => timer.definition.id === expandedId) ?? null));
   let createOpen = $state(false);
   let appearanceOpen = $state(false);
+  let appearanceByPointer = $state(false);
+  let appearanceTrigger: HTMLButtonElement | undefined;
   let helpOpen = $state(false);
   // Only the fields the person changed here override the host's appearance, so a host that changes another
   // field later (the MCP App's theme) still takes effect. Every change goes to the host to keep.
@@ -287,11 +289,13 @@
 <section
   bind:this={boardElement}
   class="board ui-root"
+  class:appearance-by-pointer={appearanceByPointer}
   class:compact={density === 'compact'}
   {...appearanceAttributes(appearance)}
   data-timer-style={appearance.timerStyle}
   aria-labelledby={titleId}
   onkeydown={(event) => {
+    appearanceByPointer = false;
     if (cancelsRepeat(event)) event.preventDefault();
   }}
 >
@@ -304,7 +308,11 @@
     </div>
     <div class="actions">
       <IconButton icon={QuestionIcon} label="Help" variant="ghost" onclick={() => (helpOpen = true)} />
-      <IconButton icon={PaletteIcon} label="Appearance" variant="ghost" onclick={() => (appearanceOpen = true)} />
+      <IconButton icon={PaletteIcon} label="Appearance" variant="ghost" class="appearance-trigger" onclick={(event) => {
+        appearanceTrigger = event.currentTarget;
+        appearanceByPointer = event.detail > 0;
+        appearanceOpen = true;
+      }} />
       {#if capabilities.create && read.ok && density === 'full'}
         <Button variant="primary" icon={PlusIcon} onclick={() => (createOpen = true)}>New timer</Button>
       {/if}
@@ -422,6 +430,8 @@
 
   <AppearancePanel
     bind:open={appearanceOpen}
+    openedByPointer={appearanceByPointer}
+    onclose={() => appearanceTrigger?.focus({ preventScroll: true })}
     appearance={{ family: appearance.family, mode: appearance.mode }}
     onchange={(next) => changeAppearance(next.family !== appearance.family ? { family: next.family } : { mode: next.mode })}
   >
@@ -441,6 +451,7 @@
 </section>
 
 <style>
+  .appearance-by-pointer :global(.appearance-trigger:focus) { outline: none; box-shadow: none; }
   .board {
     display: flex;
     flex-direction: column;
