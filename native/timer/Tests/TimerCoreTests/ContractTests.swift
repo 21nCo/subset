@@ -67,7 +67,7 @@ private func roundTrips<T: Codable>(_ type: T.Type, _ value: Any) throws -> Bool
         #expect(ok, "\(testCase["name"]!)")
         #expect(try roundTrips(OperationInput.self, testCase["input"]!), "\(testCase["name"]!) input")
     }
-    #expect(seen.count == 13)
+    #expect(seen.count == 14)
 
     // The valid inputs survive the app's encoding unchanged.
     let inputs = try JSONSerialization.jsonObject(with: fixture("inputs.json")) as! [String: Any]

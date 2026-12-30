@@ -84,7 +84,7 @@ final class TimerController {
     init(paths: DaemonPaths = .resolve(), services: Services? = nil, alertDaemon: AlertHandlerDaemon? = nil,
          notifications: UserNotifying = SystemUserNotifications(), sounds: SoundPlaying = SystemSoundPlayer(),
          browserPrompt: BrowserPrompting? = nil, boardLimits: BoardServer.Limits = .init(),
-         openURL: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+         openURL: @escaping (URL) -> Bool = TimerController.openInBrowser) {
         self.paths = paths
         self.services = services ?? .live(paths)
         self.alertDaemon = alertDaemon ?? DaemonClient(paths: paths)
@@ -267,6 +267,17 @@ final class TimerController {
     }
 
     private(set) var board: BoardServer?
+
+    nonisolated static func openInBrowser(_ url: URL) -> Bool {
+        // Debug builds only: SUBSET_TIMER_BROWSER names a program that gets the link instead of the default browser, so a
+        // check leaves the person's own browser alone.
+        #if DEBUG
+        if let program = ProcessInfo.processInfo.environment["SUBSET_TIMER_BROWSER"], !program.isEmpty {
+            return (try? Process.run(URL(fileURLWithPath: program), arguments: [url.absoluteString])) != nil
+        }
+        #endif
+        return NSWorkspace.shared.open(url)
+    }
 
     /// Stops the board server this app started, whether it is still starting or serving. The daemon keeps running.
     func stopBoard() {
