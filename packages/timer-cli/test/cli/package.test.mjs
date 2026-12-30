@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
@@ -63,7 +63,7 @@ const stage = (nodeArgs = []) => spawnSync(process.execPath, [...nodeArgs, join(
 const KILL_AT_PUBLISH = ['--import', `data:text/javascript,${encodeURIComponent('import fs from "node:fs/promises"; import { syncBuiltinESMExports } from "node:module"; const { rename } = fs; fs.rename = (from, to) => (String(to).endsWith("app-runtime") ? process.kill(process.pid, "SIGKILL") : rename(from, to)); syncBuiltinESMExports();')}`];
 const assertComplete = (runtime) => {
   const listing = (folder) => readdirSync(folder, { recursive: true }).sort();
-  assert.deepEqual(readdirSync(runtime).sort(), ['dist', 'mcp-app', 'skills', 'web']);
+  assert.deepEqual(readdirSync(runtime).sort(), ['dist', 'mcp-app', 'node_modules', 'skills', 'web']);
   for (const folder of ['dist', 'web', 'mcp-app', 'skills']) assert.deepEqual(listing(join(runtime, folder)), listing(join(PACKAGE_ROOT, folder)), folder);
   assert.equal(readFileSync(join(runtime, 'dist/cli.mjs'), 'utf8'), readFileSync(CLI, 'utf8'));
 };
@@ -75,6 +75,24 @@ test('the build stages app-runtime, a link to the generation the macOS app embed
   // The embedded CLI finds its skill inside the runtime, as it does inside an installed package.
   assert.equal(execFileSync(process.execPath, [join(RUNTIME, 'dist/cli.mjs'), 'skill', 'path'], { encoding: 'utf8' }), `${join(PACKAGE_ROOT, generation, 'skills', 'subset-timer')}\n`);
   assert.deepEqual(readdirSync(GENERATIONS), [basename(generation)]);
+});
+
+test('app-runtime brings the pinned Devroll with what it needs, so the embedded CLI finds it without any other folder', (t) => {
+  // Away from the repository, whose node_modules would answer in its place.
+  const folder = mkdtempSync(join(tmpdir(), 'timer-runtime-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  cpSync(realpathSync(RUNTIME), join(folder, 'timer-cli'), { recursive: true });
+  const packages = join(folder, 'timer-cli/node_modules');
+  assert.equal(JSON.parse(readFileSync(join(packages, '@devroll/dev/package.json'), 'utf8')).version, manifest.optionalDependencies['@devroll/dev']);
+  const entries = readdirSync(packages, { recursive: true, withFileTypes: true });
+  assert.deepEqual(entries.filter((entry) => entry.isSymbolicLink()), []);
+  // Nothing inside needs a signature of its own: no Mach-O file, no Node.js add-on.
+  for (const entry of entries.filter((entry) => entry.isFile())) {
+    const start = readFileSync(join(entry.parentPath, entry.name)).subarray(0, 4).toString('hex');
+    assert.ok(!['cffaedfe', 'cefaedfe', 'feedfacf', 'feedface', 'cafebabe'].includes(start) && !entry.name.endsWith('.node'), entry.name);
+  }
+  writeFileSync(join(folder, 'timer-cli/dist/load.mjs'), "const { attach, ensurePlainNames } = await import('@devroll/dev/proxy/attach'); console.log(typeof attach, typeof ensurePlainNames);");
+  assert.equal(execFileSync(process.execPath, [join(folder, 'timer-cli/dist/load.mjs')], { cwd: folder, encoding: 'utf8' }), 'function function\n');
 });
 
 test('staging app-runtime removes what interrupted builds left behind, and keeps a running build\'s generation', (t) => {

@@ -88,7 +88,7 @@ app_target.frameworks_build_phase.add_file_reference(core_target.product_referen
   app_target.frameworks_build_phase.add_file_reference(file_ref)
 end
 
-# Copies the generation packages/timer-cli/app-runtime links to (dist, web, mcp-app and skills, staged by
+# Copies the generation packages/timer-cli/app-runtime links to (dist, web, mcp-app, skills and node_modules, staged by
 # `npm run build` at the repository root) into Timer.app/Contents/Resources/timer-cli. A build that publishes a newer
 # generation meanwhile may remove that one, so the copy counts only if the generation still exists afterwards. A Release
 # build fails without a staged runtime; a Debug build warns, and that app then needs SUBSET_TIMER_CLI_PATH.
@@ -105,7 +105,7 @@ embed.shell_script = <<~'SH'
     rm -rf "${DEST}"
     GENERATION=$(readlink "${RUNTIME}" || true)
     SRC="${RUNTIME%/*}/${GENERATION}"
-    for part in dist/cli.mjs web/index.html mcp-app/board.html skills/subset-timer/SKILL.md; do
+    for part in dist/cli.mjs web/index.html mcp-app/board.html skills/subset-timer/SKILL.md node_modules/@devroll/dev/package.json; do
       if [ -z "${GENERATION}" ] || [ ! -f "${SRC}/${part}" ]; then
         if [ -n "${GENERATION}" ] && [ "$(readlink "${RUNTIME}" || true)" != "${GENERATION}" ]; then continue 2; fi
         if [ "${CONFIGURATION}" = "Release" ]; then

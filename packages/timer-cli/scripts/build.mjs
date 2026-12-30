@@ -3,14 +3,15 @@
 // for `serve`. The apps/timer build writes the MCP App view to mcp-app/board.html itself. The MCP server and @mcpfn/core, which `subset-timer mcp` alone loads, go to
 // dist/mcp-server.mjs, and code both use to dist/common.mjs. Devroll stays an optional dependency because it launches programs from its own files.
 // The dist/THIRD_PARTY_NOTICES.md carries the licences of the packages bundled into it. The build also stages
-// app-runtime, the copy the Timer macOS app embeds (dist, web, mcp-app and skills); it is not part of the npm package.
+// app-runtime, the copy the Timer macOS app embeds (dist, web, mcp-app, skills and the published Devroll package with
+// what it needs, in node_modules, for the board's name without a port); it is not part of the npm package.
 import { builtinModules } from 'node:module';
 import { chmod, cp, lstat, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'rolldown';
 import { pidAlive } from '../src/daemon/lock.mjs';
-import { notices } from './notices.mjs';
+import { dependencyDir, notices } from './notices.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const webSource = fileURLToPath(new URL('../../../apps/timer/dist/', import.meta.url));
@@ -63,7 +64,26 @@ await cp(webSource, path.join(root, 'web'), { recursive: true });
 
 await stageAppRuntime();
 
-// Stages the macOS app runtime from the built dist, web, mcp-app and skills. Each build assembles its own generation,
+/**
+ * The packages `npm install` puts beside the published CLI: its optional dependencies and theirs, by name, each with the
+ * folder it is installed in. They are copied as published, because Devroll starts programs from its own files.
+ */
+async function optionalPackages() {
+  const found = new Map();
+  const add = async (from, names) => {
+    for (const name of Object.keys(names ?? {})) {
+      const dir = await dependencyDir(from, name);
+      if (found.has(name) && found.get(name) !== dir) throw new Error(`The app runtime would need two copies of ${name}.`);
+      if (found.has(name)) continue;
+      found.set(name, dir);
+      await add(dir, JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8')).dependencies);
+    }
+  };
+  await add(root, JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).optionalDependencies);
+  return found;
+}
+
+// Stages the macOS app runtime from the built dist, web, mcp-app and skills, and the optional packages. Each build assembles its own generation,
 // .app-runtime/<pid>-<time>, which is never changed once complete, and publishes it by renaming a symlink over
 // app-runtime, so app-runtime always names a complete generation, even across overlapping or interrupted builds. The
 // Embed Timer CLI phase copies the generation the link names and copies again if it was removed meanwhile. A
@@ -76,6 +96,7 @@ async function stageAppRuntime() {
   const link = path.join(generations, `${name}.link`);
   try {
     for (const folder of ['dist', 'web', 'mcp-app', 'skills']) await cp(path.join(root, folder), path.join(generations, name, folder), { recursive: true });
+    for (const [dependency, dir] of await optionalPackages()) await cp(dir, path.join(generations, name, 'node_modules', dependency), { recursive: true, dereference: true });
     await symlink(path.join('.app-runtime', name), link);
     // A build before generations left app-runtime as a folder, which a link cannot replace.
     if (!(await lstat(runtime).then((entry) => entry.isSymbolicLink(), () => true))) await rm(runtime, { recursive: true, force: true });

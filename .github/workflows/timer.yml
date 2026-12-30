@@ -85,6 +85,6 @@ jobs:
             -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/derived" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= build
           resources="$RUNNER_TEMP/derived/Build/Products/Release/Timer.app/Contents/Resources/timer-cli"
-          for file in dist/cli.mjs web/index.html mcp-app/board.html skills/subset-timer/SKILL.md; do
+          for file in dist/cli.mjs web/index.html mcp-app/board.html skills/subset-timer/SKILL.md node_modules/@devroll/dev/package.json; do
             test -f "$resources/$file" || { echo "Timer.app is missing timer-cli/$file" >&2; exit 1; }
           done
