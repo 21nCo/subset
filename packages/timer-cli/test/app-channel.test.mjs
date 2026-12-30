@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { request } from 'node:http';
-import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { freePort } from '../../../scripts/fixtures/serve-on-free-port.mjs';
 import { createAppChannel } from '../src/app-channel.mjs';
 import { createClient } from '../src/daemon/index.mjs';
 import { PACKAGE_ROOT, refuseSpawn, runCli } from './cli/helpers.mjs';
@@ -102,14 +102,6 @@ test('an app that cannot be written to, or that sends no end of a line, has gone
   assert.equal(endless.answer, 'no');
 });
 
-async function freePort() {
-  const probe = createServer();
-  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const { port } = probe.address();
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
-}
-
 /** A request as the board's page sends it. */
 function page(port, { method = 'POST', path, headers = {}, body }) {
   return new Promise((resolve, reject) => {
@@ -125,13 +117,13 @@ function page(port, { method = 'POST', path, headers = {}, body }) {
 }
 const nonceOf = (url) => /^http:\/\/127\.0\.0\.1:\d+\/#session=([\w-]{43})$/.exec(url)[1];
 
-/** `serve --app-channel` with a test daemon, and the app's end of its pipes. */
-async function served(t) {
-  const { dataDir } = await startTestDaemon(t);
+/** `serve --app-channel` with a test daemon or the given client, and the app's end of its pipes. */
+async function served(t, client) {
+  client ??= createClient({ dataDir: (await startTestDaemon(t)).dataDir, spawn: refuseSpawn });
   const app = appEnd();
   const port = await freePort();
   const running = runCli(['serve', '--json', '--app-channel', '--port', String(port)], {
-    client: createClient({ dataDir, spawn: refuseSpawn }), appPipes: app, untilStopped: () => new Promise(() => {}),
+    client, appPipes: app, untilStopped: () => new Promise(() => {}),
     openUrl: () => assert.fail('the app opens the browser')
   });
   t.after(async () => { app.input.end(); await running; });
@@ -185,6 +177,37 @@ test('only the app\'s Allow lets a browser in; a refusal does not, and the serve
   const result = await within(app.running, 5_000, 'the server to stop');
   assert.equal(result.code, 0, result.stderr);
   await assert.rejects(page(app.port, { path: '/api/browser-request', body: {} }), { code: 'ECONNREFUSED' });
+});
+
+test('a browser the app allowed and that was removed while the daemon starts never reaches it', async (t) => {
+  const dataDir = tempDataDir(t);
+  const starting = Promise.withResolvers();
+  const app = await served(t, createClient({ dataDir, spawn() { starting.resolve(); return { on() {}, unref() {} }; } }));
+  app.write({ open: true });
+  await eventually(() => app.lines.length === 2);
+  const enter = ({ headers, json }) => ({ cookie: headers['set-cookie'][0].split(';')[0], 'x-subset-session': json.session });
+  const owner = enter(await page(app.port, { path: '/api/session', body: { nonce: nonceOf(app.lines[1].url) } }));
+  const asked = (await page(app.port, { path: '/api/browser-request', body: {} })).json;
+  await eventually(() => app.lines.length === 3);
+  app.write({ answer: 'yes', id: app.lines[2].confirm.id });
+  let reply;
+  do reply = await page(app.port, { method: 'GET', path: `/api/browser-request/${asked.id}`, headers: { 'x-subset-browser-request': asked.secret } });
+  while (reply.json.state === 'waiting');
+  assert.equal(reply.json.state, 'yes');
+  const guest = enter(reply);
+  const { id } = (await page(app.port, { method: 'GET', path: '/api/browsers', headers: guest })).json.browsers.find(({ current }) => current);
+
+  const pending = Promise.all([
+    page(app.port, { path: '/api/ops/start', headers: guest, body: { timer: { kind: 'stopwatch', name: 'Waiting timer' } } }),
+    ...['/api/timers', '/api/presets', '/api/events'].map((path) => page(app.port, { method: 'GET', path, headers: guest }))
+  ]);
+  void pending.catch(() => {}); // Stopping the server also settles this if an earlier assertion fails.
+  await within(starting.promise, 5_000, 'the daemon startup attempt');
+  assert.deepEqual((await page(app.port, { method: 'DELETE', path: `/api/browsers/${id}`, headers: owner })).json.removed, [id]);
+
+  const daemon = await startTestDaemon(t, { dataDir });
+  assert.deepEqual((await within(pending, 10_000, 'the waiting requests')).map(({ status }) => status), [401, 401, 401, 401]);
+  assert.deepEqual((await daemon.call('GET', '/v1/timers')).body.structuredContent.timers, []);
 });
 
 test('the built CLI stops when the app that started it is gone, and writes no link by itself', async (t) => {
