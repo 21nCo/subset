@@ -24,7 +24,7 @@
   .same { display: flex; align-items: center; gap: var(--ui-space-3); font-size: var(--ui-font-size-xs); color: var(--ui-color-text-secondary); } .low { flex-wrap: wrap; } .low .same { order: 1; flex: 1 0 100%; justify-content: space-between; } .low .same > :global(.ui-segmented) { flex: 1; } .bare { padding: var(--ui-space-3) var(--ui-space-4) 0; font-size: var(--ui-font-size-xs); color: var(--ui-color-text-muted); }
   .brief h3 :global(.ui-text-link) { white-space: normal; } .small h3 { min-width: 0; } .small h3 :global(.ui-text-link) { white-space: normal; overflow-wrap: anywhere; }
   .acts { display: contents; } .small { flex-wrap: wrap; } .small h3 { flex: 1 0 auto; max-width: calc(100% - 2.5rem); } .small .acts { display: flex; margin-left: auto; }
-  .small.brief h3 { flex: 1 1 0; font-size: var(--ui-font-size-sm); } .small.brief .acts { box-sizing: border-box; flex: 1 0 100%; margin: calc(var(--ui-space-1) * -1) 0; padding-left: 1.875rem; }
+  .small.brief { column-gap: var(--ui-space-1); } .small.brief h3 { flex: 1 1 0; max-width: none; font-size: var(--ui-font-size-sm); } .small.brief .acts { box-sizing: border-box; flex: 1 0 100%; margin: calc(var(--ui-space-1) * -1) 0; padding-left: 1.875rem; }
   /* Each account is exactly as wide as a card of one column. The columns stand as far apart as the cards do; the two pixels are the borders of the cards. */
   .cols { --between: calc(var(--ui-space-3) + 2px); flex: 1; display: grid; grid-template-columns: repeat(var(--per), minmax(0, 1fr)); column-gap: var(--between); overflow-x: clip; }
   /* The lines run through the middle of the space between two accounts, and what lights up reaches them. */
