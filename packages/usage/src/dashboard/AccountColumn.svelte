@@ -9,7 +9,7 @@
   const tabs = $derived(quotaGroups(account)); const tab = $derived(tabs.includes(store.tabs[account.provider]) ? store.tabs[account.provider] : tabs[0]);
   const trends = $derived(look.trends && !store.offOf(account.provider).includes('trend')); const trend = $derived(trends && !unread(account) ? cardTrend(account, coding, look.percent, tab) : null);
   const line = $derived([account.sameAs ? `Same account as ${account.sameAs}` : account.plan ?? (account.who ? '' : account.source.value)].filter(Boolean)); const setup = $derived(!!account.collector && account.collector.state !== 'installed');
-  const message = $derived(unread(account) && account.collector ? collectorHint(account, store.visible) : account.problem);
+  const message = $derived(account.waitsFor ? `Waiting for ${account.waitsFor}. ${account.problem}` : unread(account) && account.collector ? collectorHint(account, store.visible) : account.problem);
 </script>
 
 <div class="col" class:flash={store.flash === account.id} id={`account-${account.id}`}>
@@ -17,7 +17,7 @@
   <div class="chead"><div><h4><span class="cut" data-ui-tip={nameOf(account)}>{nameOf(account)}</span>{#if account.tag}<span class="tag">{account.tag}</span>{/if}</h4>
       <p class="line">{#if account.who && account.who !== nameOf(account)}<span class="cut" data-ui-tip={account.who}>{account.who}</span>{/if}{#if account.alsoIn?.length}<span class="also"><AlsoIn ids={account.alsoIn} /></span>{/if}{#each line as text (text)}<span class="cut plan" data-ui-tip={text}><Text {text} /></span>{/each}</p></div>
     <IconButton icon={DotsThreeIcon} size="sm" variant="ghost" weight="bold" label={`Details of ${name}`} onclick={() => store.open(account.id)} /></div>
-  {#if unread(account) && message}<div class={`callout t-${setup ? 'muted' : STATE[account.state].tone}`}><Icon icon={setup ? InfoIcon : WarningIcon} size={16} weight="bold" /><div><p><Text text={message} /></p>{#if !agent && !store.readonly}<TextLink variant="accent" icon={ArrowRightIcon} iconSize={14} class="act" onclick={() => store.open(account.id)}>{setup ? 'Set up' : 'Fix'}</TextLink>{/if}</div></div>{/if}
+  {#if unread(account) && message}<div class={`callout t-${setup ? 'muted' : STATE[account.state].tone}`}><Icon icon={setup || account.waitsFor ? InfoIcon : WarningIcon} size={16} weight="bold" /><div><p><Text text={message} /></p>{#if !agent && !store.readonly}<TextLink variant="accent" icon={ArrowRightIcon} iconSize={14} class="act" onclick={() => store.open(account.id)}>{setup ? 'Set up' : account.waitsFor ? 'Details' : 'Fix'}</TextLink>{/if}</div></div>{/if}
   {#snippet chart()}{#if trend}<TrendBlock {trend} {name} open={() => { store.trendId = account.id; }} />{:else if trends && trendLater(account)}<p class="na">{trendLater(account)}</p>{/if}{/snippet}
   {#if !unread(account)}<Measures {account} group={tab} percent={look.percent} money={store.money} resets={(label) => store.resets(account.id, label)} chart={trend?.kind === 'percent' ? chart : undefined} />{#if trend?.kind !== 'percent'}{@render chart()}{/if}{/if}
   <div class="foot"><span class="start">{#if account.pinned}<span class="pin" data-ui-tip="Pinned"><Icon icon={PushPinIcon} size={14} weight="fill" label="Pinned" /></span>{/if}{#if account.state !== 'ok'}<Status {account} why={!(unread(account) && account.state === 'key-refused')} times={false} />{/if}{#if account.banked}<TextLink onclick={() => store.resets(account.id)}>{bankedText(account)}</TextLink>{/if}</span>

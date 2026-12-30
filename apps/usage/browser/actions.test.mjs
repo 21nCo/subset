@@ -23,6 +23,23 @@ async function paste(input, text) {
   }, text);
 }
 
+for (const viewport of sizes) test(`${viewport.width}px: a Claude account whose collector was just installed says on its page what to do next`, { timeout: 20000 }, async () => {
+  await scenario(browser, { viewport }, async ({ page, server }) => {
+    await open(page, server);
+    await page.evaluate(() => { location.hash = '/coding/claude-code'; });
+    await heading(page, /^Claude/).waitFor();
+    const sentence = page.locator('.problem').filter({ hasText: 'Field notes: waiting for Claude Code' }).filter({ hasText: 'Restart it and send one message; the numbers then appear here.' });
+    assert.equal(await sentence.count(), 0);
+    const panel = await detail(page, 'Claude Field notes');
+    await button(panel, 'Install collector').click();
+    await button(panel, 'Uninstall').waitFor();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { location.hash = '/coding/claude-code'; });
+    await sentence.waitFor();
+    await fits(page, 'the next step');
+  });
+});
+
 test('the dashboard explains why local sign-in history is hidden', { timeout: 15000 }, async () => {
   await scenario(browser, {}, async ({ page, server }) => {
     const history = server.snapshot().history;

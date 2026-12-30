@@ -159,7 +159,7 @@ export interface PlanAmount extends Figure {
 }
 export interface Account {
   id: string; provider: UsageProvider; name: string; who?: string; plan?: string; state: AccountState;
-  problem?: string; why?: string; nextReadAt?: string; readMinAgo: number | null;
+  problem?: string; why?: string; /** The program that has to run once before there is anything to read. */ waitsFor?: string; nextReadAt?: string; readMinAgo: number | null;
   observedAt: string | null; staleAfterMs: number; stale: boolean;
   tag?: 'Default'; alsoIn?: string[]; collector?: ConnectedProfile['collector']; profile?: ConnectedProfile;
   credentials?: Record<string, string>; /** The keys this computer keeps for it, by slot: since when, never a key or a part of one. */ keys?: Record<string, StoredKey>;
@@ -205,7 +205,7 @@ export function gap(account: Account, measure: Measure) {
 export const absent = (account: Account, measure: Measure) => gap(account, measure)?.short ??
   (['signed-out', 'sign-in-refused', 'sign-in-ran-out', 'key-refused', 'down', 'key-missing', 'key-locked', 'key-unread', 'id-not-found'].includes(account.state) ? 'Not read' : 'Not reported');
 export const nextTry = (account: Account, now = clock.now) => account.nextReadAt ? `Next try ${dayStamp(Date.parse(account.nextReadAt), now)}` : '';
-const PROGRAMS: Record<string, string> = { 'claude-code': 'Claude Code', 'factory-droid': 'Droid' };
+const PROGRAMS: Record<string, string> = { 'claude-code': 'Claude Code', 'factory-droid': 'Droid', antigravity: 'Antigravity CLI' };
 /** The program a person opens to renew its sign-in. */
 export const programOf = (id: string) => PROGRAMS[id] ?? toolName(id);
 export const nameOf = (account: Account) => account.name || account.who || provider(account.provider).name;
@@ -361,8 +361,10 @@ export const undated = (accounts: Account[]) => accounts.flatMap((account) => {
   return credits?.length ? [{ ...account, credits }] : [];
 });
 
+/** The state in a few words, with the program an account still waits for. */
+export const stateText = (account: Account) => account.waitsFor ? `Waiting for ${account.waitsFor}` : STATE[account.state].label;
 /** All of it, for a tooltip: what is wrong, how old the values are, and the next try. */
-export const problemText = (account: Account) => ['ok', 'loading'].includes(account.state) ? '' : [`${STATE[account.state].label}.`, account.problem?.replaceAll('`', ''), aged(account) ? `Values from ${ago(account.readMinAgo)}.` : '', account.nextReadAt ? `${nextTry(account)}.` : ''].filter(Boolean).join(' ');
+export const problemText = (account: Account) => ['ok', 'loading'].includes(account.state) ? '' : [`${stateText(account)}.`, account.problem?.replaceAll('`', ''), aged(account) ? `Values from ${ago(account.readMinAgo)}.` : '', account.nextReadAt ? `${nextTry(account)}.` : ''].filter(Boolean).join(' ');
 /** Values from before a sign-in or key stopped working: shown with their time, never counted as current. */
 export const outdated = (account: Account) => ['signed-out', 'sign-in-refused', 'sign-in-ran-out', 'key-refused'].includes(account.state);
 const ORDER: AccountState[] = ['blocked', 'signed-out', 'sign-in-refused', 'sign-in-ran-out', 'key-missing', 'key-refused', 'not-allowed', 'id-not-found', 'key-unread', 'key-locked', 'down', 'waiting', 'older', 'partly', 'newer', 'other-plan'];

@@ -375,6 +375,22 @@ test('recent order finds the latest increase even when that window is absent fro
   assert.deepEqual(sorted([second, first], 'recent', history, now).map(({ id }) => id), [first.id, second.id]);
 });
 
+test('an account whose collector has not run yet waits for its program, and only a real missing answer says so', () => {
+  const missing = { code: 'snapshot_read_failed', kind: 'bad_answer', message: 'Could not read the configured snapshot file.' };
+  const shown = (error, collector, provider = 'claude-code', patch = {}) => liveAccount({ id: 'one', provider, label: 'Work', source: 'Claude Code status-line snapshot', plan: null, observedAt: null,
+    state: 'unavailable', windows: [], resetCredits: null, errors: [error], ...patch }, undefined, now, undefined, { id: 'one', provider, label: 'Work', collector });
+  const fresh = { state: 'installed', settingsFile: '~/example/settings.json', chained: false, lastRun: null };
+  for (const [provider, name] of [['claude-code', 'Claude Code'], ['antigravity', 'Antigravity CLI']]) for (const error of [missing, { code: 'claude_awaiting_snapshot', message: 'Signed in.' }]) {
+    const account = shown(error, fresh, provider);
+    assert.deepEqual([account.state, account.waitsFor, m.stateText(account), account.why], ['waiting', name, `Waiting for ${name}`, undefined]);
+    assert.equal(m.problemText(account), `Waiting for ${name}. Restart it and send one message; the numbers then appear here.`);
+  }
+  for (const account of [shown({ ...missing, code: 'invalid_snapshot' }, fresh), shown(missing, { ...fresh, lastRun: { at: new Date(now).toISOString(), result: 'saved' } }),
+    shown({ code: 'claude_request_failed', kind: 'provider_down', message: 'Could not read.' }, fresh), shown(missing, { ...fresh, state: 'replaced' })]) {
+    assert.deepEqual([account.state, account.waitsFor, m.stateText(account)], ['down', undefined, 'No answer']);
+  }
+});
+
 test('an account that reads a sign-in says that the sign-in was refused, never that a key is to be made', () => {
   const tools = Object.values(catalog).filter(({ signIn }) => signIn !== 'env-key');
   assert.equal(tools.length, 11);

@@ -210,6 +210,11 @@ function figures(account: UsageAccount, measures: Measure[], history: MeasureHis
     caps: caps.length ? caps : undefined, includes: includes.length ? includes : undefined };
 }
 
+/** The collector is in place, but its program has not run since: nothing is wrong, and there is nothing to read yet. */
+const firstRun = (account: UsageAccount, collector: ConnectedProfile['collector']) => account.state === 'unavailable' && !account.observedAt
+  && collector?.state === 'installed' && !collector.lastRun && account.errors.length > 0
+  && account.errors.every(({ code }) => ['claude_awaiting_snapshot', 'snapshot_read_failed'].includes(code));
+
 export function liveAccount(account: UsageAccount, history: UsageHistory | undefined, now: number,
   measures?: MeasureHistory, profile?: ConnectedProfile): Account {
   const elapsed = account.observedAt ? Math.max(0, now - Date.parse(account.observedAt)) : null;
@@ -224,7 +229,8 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
   const refusedAt = variables.length ? here.refused.get(account.id) : undefined;
   const uncopied = refusedAt !== undefined && !(account.observedAt && Date.parse(account.observedAt) > refusedAt);
   const env = variables.length > 0 || kept || account.errors.some(({ message }) => message?.endsWith(RESTART)) || profile?.apiKeyConfigured || provider(account.provider).signIn === 'env-key';
-  const state = uncopied ? 'key-refused' : stateOf(account, elapsed !== null && elapsed >= Math.max(3_600_000, staleAfterMs), env);
+  const waitsFor = firstRun(account, profile?.collector) ? programOf(account.provider) : undefined;
+  const state = uncopied ? 'key-refused' : waitsFor ? 'waiting' : stateOf(account, elapsed !== null && elapsed >= Math.max(3_600_000, staleAfterMs), env);
   const newer = state === 'newer';
   const id = newer ? 'unknown' : account.service ?? loginService.get(profile?.login ?? '') ?? account.provider;
   const name = cleanLabel(accountName(account));
@@ -240,7 +246,8 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
   }
   const failed = account.errors.find((error) => error.kind)?.kind;
   const says = uncopied ? `${provider(id).name} no longer accepts this key, so it wasn’t copied. Paste a new one.` : failed && !kept && state === errors[failed][0] && variables.length === 1 ? keyText(failed, provider(id).name, variables[0], !!account.observedAt) : undefined;
-  if (says) reasons.splice(0, reasons.length, says);
+  if (waitsFor) reasons.splice(0, reasons.length, 'Restart it and send one message; the numbers then appear here.');
+  else if (says) reasons.splice(0, reasons.length, says);
   else if (state === 'older' && account.state !== 'ok') reasons.push('These are its last values.');
   const quota = newer ? [] : quotas(account, history, now);
   const readings = newer ? [] : measuresOf(account);
@@ -269,7 +276,7 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
     credentials: !newer && variables.length ? credentials : undefined,
     keys: !newer && slots.length ? profile?.storedKeys : undefined, scope: newer ? undefined : profile?.scope,
     problem: state === 'ok' || newer ? undefined : problem || undefined,
-    why: state === 'ok' || newer ? undefined : shortWhy(account, state, id, missing, profile),
+    waitsFor, why: state === 'ok' || newer ? undefined : shortWhy(account, state, id, missing, profile),
     banked: banked?.availableCount || undefined, bankedUntil: banked?.earliestExpiry ? day(banked.earliestExpiry) : undefined,
     bankedList: banked?.credits?.map((credit, index) => ({ name: cleanLabel(credit.title || `Reset ${index + 1}`),
       granted: credit.grantedAt ? day(credit.grantedAt) : undefined, expires: credit.expiresAt ? day(credit.expiresAt) : undefined,
