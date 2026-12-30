@@ -103,7 +103,7 @@ npx -y subset.dev timer serve --json             # opens the board and gives its
 npx -y subset.dev timer serve --json --no-open   # prints a private one-time link for the user
 ```
 
-Both commands print `{ "url", "port", "address" }` and keep running until stopped. Give the user the plain `address` after asking Timer to open the board. If you mean to hand the user a one-time link, start with `--no-open` and give them the `url` privately, including its `#session=` part. It is spent when opened. The address is `https://timer.localhost` when available, `https://subset-timer.localhost` when the first name is taken and the second is available, or the loopback address with the port. Timers keep running after `serve` stops.
+Both commands print `{ "url", "port", "address" }` and keep running until stopped. Give the user the plain `address` after asking Timer to open the board. If you mean to hand the user a one-time link, start with `--no-open` and give them the `url` privately, including its `#session=` part. It is spent when opened. Use the address exactly as printed. It contains the available local name or the loopback address with its port. Timers keep running after `serve` stops.
 
 ## Errors
 
