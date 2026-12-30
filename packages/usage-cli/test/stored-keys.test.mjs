@@ -214,6 +214,17 @@ test('two profiles files in one folder never delete the keys of each other', { t
   assert.deepEqual((await json('usage-key-changes-profiles.json')).names, names);
 });
 
+test('a copy of a list is not taken for the list of another profiles file', { timeout: 20_000 }, async (t) => {
+  const { root, memory, accounts } = await fixture(t);
+  await accounts.addProvider(kinds.cursor.input('test-key-one'));
+  const text = JSON.stringify({ schemaVersion: 1, names: [...memory.entries.keys()] });
+  // As after a stop between writing the list and putting it in place, and as after a list was set aside.
+  for (const copy of ['00000000-0000-4000-8000-000000000001.tmp', 'unreadable-2026-12-30T10-00-00.000Z-00000000']) await writeFile(join(root, `usage-key-changes-profiles.json.${copy}`), text);
+  const second = createAccounts({ profilesFile: join(root, 'work.json'), snapshotRoot: join(root, 'snapshots'), readClaudeAuth: async () => null, keyStore: memory });
+  await second.sweepKeys();
+  assert.deepEqual([...memory.entries.values()], ['test-key-one']);
+});
+
 test('a key that could not be deleted is deleted at the next start with another profiles file of the folder', { timeout: 20_000 }, async (t) => {
   let refuse = false;
   const { root, memory, accounts, json } = await fixture(t, { fail: (operation) => refuse && operation === 'remove' ? 'locked' : undefined });

@@ -13,7 +13,7 @@ import { withConsent } from '@subset.dev/usage-core/local-auth';
 import { sanitizeSnapshot, normalizeSnapshot } from '@subset.dev/usage-core/snapshots';
 import { accountsFile, busy, edited, full, keyAccounts, marksOf, maxAccounts, validAccounts, withAccountLock } from './key-accounts.mjs';
 import { createKeyStore, reasonOf } from './key-store.mjs';
-import { valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
+import { isStateCopy, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
 import { accountKeyLeft, cleanKey, copiedOf, createKeyChanges, credentialsOf, isKey, keyKind, keyLeft, namesIn, oldKeyLeft, oneKeyEach,
   referencesOf, removedName, storedName, storedNamesIn, storedSince } from './stored-keys.mjs';
 
@@ -179,12 +179,12 @@ export function createAccounts({
       };
       // Accounts that read variables never come near the key store.
       if (fresh?.size || old?.length) await keyChanges.change({ fresh, old, left, save, still });
-      else await save();
+      else { still?.(); await save(); }
       return result;
     });
   }
 
-  /** `still` throws when the browser that asked was removed meanwhile. A new key is then not stored. */
+  /** `still` throws when the browser that asked was removed meanwhile. Nothing is saved then. */
   const mutate = (change, still) => enqueue(() => changeSettings(change, still));
   /** Ends when every change that has begun is saved or given up. */
   const settled = () => enqueue(() => {});
@@ -240,7 +240,7 @@ export function createAccounts({
       ...(profile.login ? { login: profile.login } : {}), ...(profile.entryId ? { entryId: profile.entryId } : {}) }));
   }
 
-  async function addCurrent() {
+  async function addCurrent(still) {
     const profile = { id: 'current', label: '', provider: 'codex-chatgpt', codexHome: currentHome, managed: false };
     const account = await withConsent(requireLocal, () => readCodexProfile(profile, { codexBinary }));
     if (!['ok', 'partial'].includes(account.state)) throw new Error('Codex on this computer is not signed in with a ChatGPT account.');
@@ -254,7 +254,7 @@ export function createAccounts({
       const id = taken(existing, keys, profile.id) ? `current_${randomUUID().slice(0, 8)}` : profile.id;
       const added = { ...profile, id };
       return { next: [...existing, added], result: { id, label: added.label } };
-    });
+    }, still);
   }
 
   const renameProfile = (id, label) => patchProfile(id, { label });
@@ -550,7 +550,8 @@ export function createAccounts({
   const sweepKeys = () => enqueue(async () => {
     if (await keyChanges.waiting()) await withAccountLock(directory, () => keyChanges.sweep());
     // The accounts with keys are shared by all profiles files of the folder, so a key that another one left is deleted too.
-    const others = (await readdir(directory).catch(() => [])).filter((name) => name.startsWith(listName) && name !== listName + basename(profilesFile));
+    // A copy of a list is no list: its name does not say which accounts the keys belong to.
+    const others = (await readdir(directory).catch(() => [])).filter((name) => name.startsWith(listName) && !isStateCopy(name) && name !== listName + basename(profilesFile));
     for (const name of others) {
       const changes = changesOf(name.slice(listName.length));
       if (await changes.waiting()) await withAccountLock(directory, () => changes.sweep({ keepList: true }));
@@ -588,7 +589,7 @@ export function createAccounts({
   }
 
   // Shows the default Claude Code sign-in without setup unless the user removed it.
-  async function ensureDefaultClaude({ force = false } = {}) {
+  async function ensureDefaultClaude({ force = false, still } = {}) {
     if (!await canReadLocal()) { if (force) throw new Error(localSignInsOff); return null; }
     if (!force && (await preferences()).defaultClaudeDismissed === true) return null;
     const configured = await profiles();
@@ -612,7 +613,7 @@ export function createAccounts({
       const id = taken(existing, keys, 'claude_default') ? `claude_default_${randomUUID().slice(0, 8)}` : 'claude_default';
       const added = { id, label: '', provider: 'claude-code', managed: true, snapshotFile: join(snapshotRoot, `${id}.json`), claudeConfigDir: defaultClaudeConfigDir };
       return { next: [...existing, added], result: { id, label: added.label, provider: added.provider } };
-    });
+    }, still);
     if (force && result) await setDefaultClaudeDismissed(false);
     return result;
   }

@@ -135,6 +135,26 @@ test('a store that is not usable is refused before anything is written', { timeo
   }
 });
 
+test('whether a key may be stored is asked again when the turn of the key store has come', { timeout: 5_000 }, async (t) => {
+  let allowed = true;
+  let earlier;
+  // Another call stands before this one in the line, and the browser is removed while that one waits.
+  const { file, memory, listed, accountFile } = await changesFixture(t, { entries: new Map([[second, 'test-key-two']]),
+    fail: (operation) => { if (operation === 'get') allowed = false; return operation === 'remove' ? 'locked' : undefined; } });
+  const store = createKeyStore({ load: async () => ({ openKeyStore: async () => memory }) });
+  const changes = createKeyChanges({ file, keyStore: store, accountFiles: [[accountFile, Array.isArray]] });
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, names: [second] }));
+  const still = () => {
+    if (!allowed) throw new Error('The browser was removed.');
+    earlier ??= store.get(second);
+  };
+  await assert.rejects(changes.change({ fresh: new Map([[first, 'test-key-one']]), save: () => assert.fail('saved'), still }), { message: 'The browser was removed.' });
+  assert.equal(await earlier, 'test-key-two');
+  assert.deepEqual([...memory.entries.keys()], [second]);
+  assert.equal(memory.calls.some(([operation]) => operation === 'set'), false);
+  assert.deepEqual(await listed(), [second]);
+});
+
 test('after a plain refusal the person is not asked again, and a doubtful write stays listed until the next start', { timeout: 5_000 }, async (t) => {
   for (const [given, removals] of [['refused', 0], ['failed', 1]]) {
     const { open, changes, memory, listed } = await changesFixture(t, { fail: (operation) => operation === 'set' ? given : undefined });

@@ -83,7 +83,8 @@ export function createKeyStore({ service = 'Subset Usage', load = () => import('
       if (key !== null && typeof key !== 'string') throw new KeyStoreError('failed');
       return key;
     }),
-    set: (name, key) => call(async (store) => { await store.set(name, key); }),
+    /** `still` is called when the turn of this call has come, and stops it by throwing. */
+    set: (name, key, still) => call(async (store) => { still?.(); await store.set(name, key); }),
     /** @returns {Promise<boolean>} false when there was no such key */
     remove: (name) => call(async (store) => await store.remove(name) === true),
   };

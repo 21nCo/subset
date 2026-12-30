@@ -124,7 +124,8 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
   /**
    * @param {{ fresh?: Map<string, string>, old?: string[], left: string, save: () => Promise<void>, still?: () => void }} change
    * `fresh`: keys to store. `old`: references the saved accounts no longer name. `left`: the message when an old key stays.
-   * `still` throws when whoever asked may not change anything any more. It is the last thing before the keys are stored.
+   * `still` throws when whoever asked may not change anything any more. It is asked again when the key store's turn has come,
+   * because the calls before it can take minutes: the last thing before the first key is stored.
    */
   async function change({ fresh = new Map(), old = [], left: message, save, still }) {
     if (fresh.size) {
@@ -142,13 +143,17 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
     const names = read.state === 'ok' ? read.value.names : [];
     await write([...new Set([...names, ...old, ...fresh.keys()])]);
     let stored = false;
-    if (fresh.size) {
+    let ended;
+    // The store hides every error but its own reasons, so this one is kept here.
+    const asked = () => {
       try { still?.(); }
-      catch (error) { await write(names).catch(() => {}); throw error; }
-    }
+      catch (error) { ended = { error }; throw error; }
+    };
     try {
-      for (const [name, key] of fresh) { await keyStore.set(name, key); stored = true; }
+      if (fresh.size) asked();
+      for (const [name, key] of fresh) { await keyStore.set(name, key, stored ? undefined : asked); stored = true; }
     } catch (error) {
+      if (ended) { await write(names).catch(() => {}); throw ended.error; }
       const reason = reasonOf(error);
       // A call that ran out of time may still finish, so its names stay listed until the next start.
       // After a plain refusal there is nothing to delete, and no reason to ask the person again.

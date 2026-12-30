@@ -15,7 +15,7 @@ const other = 'test-key-two';
 const own = { 'X-Subset-Request': '1' };
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-async function start(t, { provider = 'export const answer = () => ({ status: 503, body: {} });' } = {}) {
+async function start(t, { provider = 'export const answer = () => ({ status: 503, body: {} });', tools = {} } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'su-access-'));
   const at = join(root, 'stand-in');
   await mkdir(at);
@@ -27,6 +27,10 @@ async function start(t, { provider = 'export const answer = () => ({ status: 503
     NODE_OPTIONS: `${noDevFn} --import=${new URL('stand-ins.mjs', import.meta.url).href}` };
   delete env.SUBSET_COMMAND;
   await mkdir(env.HOME);
+  // Stand-ins for programs of this computer, found before the real ones.
+  await mkdir(join(root, 'bin'));
+  for (const [name, code] of Object.entries(tools)) await writeFile(join(root, 'bin', name), `#!/usr/bin/env node\n${code}`, { mode: 0o700 });
+  env.PATH = `${join(root, 'bin')}:${env.PATH}`;
   const server = await startServe(env);
   t.after(async () => { await server.stop(); await rm(root, { recursive: true, force: true }); });
   const json = async (...args) => { const response = await server.request(...args); return { status: response.status, body: await response.json().catch(() => null), response }; };
@@ -195,6 +199,45 @@ test('a removal and the last step of saving a key take turns', { timeout: 30_000
   // The key was being stored already, so it stays.
   assert.match((await removedDuring('set')).storedKeys.key.since, /^\d{4}-\d\d-\d\d$/);
   assert.deepEqual(Object.values(JSON.parse(await readFile(join(at, 'keys.json'), 'utf8'))), [key]);
+});
+
+test('a browser that is removed while its request asks Codex or Claude Code adds no account', { timeout: 30_000 }, async (t) => {
+  const held = (name) => `import { existsSync, writeFileSync } from 'node:fs'; import readline from 'node:readline';
+const go = async () => { writeFileSync(process.env.STAND_IN + '/asked-${name}', ''); while (!existsSync(process.env.STAND_IN + '/go')) await new Promise((resolve) => setTimeout(resolve, 20)); };
+`;
+  const { root, at, server, json } = await start(t, { tools: {
+    claude: `${held('claude')}await go(); process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'pro' }));`,
+    codex: `${held('codex')}for await (const line of readline.createInterface({ input: process.stdin })) {
+  const message = JSON.parse(line); if (!message.id) continue; let result = {};
+  if (message.method === 'account/read') { await go(); result = { account: { type: 'chatgpt', planType: 'plus', email: 'person@example.test' } }; }
+  if (message.method === 'account/rateLimits/read') result = { rateLimits: { primary: { usedPercent: 20 } } };
+  process.stdout.write(JSON.stringify({ id: message.id, result }) + '\\n');
+}`,
+  } });
+  await mkdir(join(root, 'claude'));
+  await mkdir(join(root, 'home/.codex'));
+  await server.signIn();
+  assert.equal((await json('/api/preferences', 'PUT', { localCredentials: true })).status, 200);
+  await writeFile(join(at, 'confirm'), 'yes');
+  const there = (file) => access(join(at, file)).then(() => true, () => false);
+  const saved = async () => JSON.parse(await readFile(join(root, 'config/profiles.json'), 'utf8').catch(() => '[]')).map((item) => item.id);
+  const calls = { claude: '/api/profiles/claude-default', codex: '/api/profiles/current' };
+  for (const [name, path] of Object.entries(calls)) {
+    const asked = (await json('/api/browser-request', 'POST', {}, server.base, own)).body;
+    let given;
+    do { await wait(20); given = await json(`/api/browser-request/${asked.id}`, 'GET', undefined, server.base, { ...own, 'X-Subset-Browser-Request': asked.secret }); } while (given.body.state === 'waiting');
+    const adding = json(path, 'POST', undefined, server.base, { ...own, Cookie: cookieOf(given.response), 'X-Subset-Session': given.body.session });
+    while (!await there(`asked-${name}`)) await wait(20);
+    assert.equal((await json('/api/browsers', 'DELETE', { confirmation: 'others' })).body.removed.length, 1);
+    await writeFile(join(at, 'go'), '');
+    assert.equal((await adding).status, 401);
+    assert.deepEqual(await saved(), [], name);
+    await rm(join(at, 'go'));
+  }
+  // The same two requests of a browser that is still allowed.
+  await writeFile(join(at, 'go'), '');
+  for (const path of Object.values(calls)) assert.equal((await json(path, 'POST')).status, 201);
+  assert.deepEqual(await saved(), ['claude_default', 'current']);
 });
 
 test('a service worker of an earlier program is cleared, and nothing else is', { timeout: 30_000 }, async (t) => {

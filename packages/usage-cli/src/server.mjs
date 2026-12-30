@@ -794,8 +794,8 @@ if (flag('--help') || flag('-h')) {
           await accounts.endLoginStartOffer();
           json(response, 200, await loginStartState()); return;
         }
-        if (path === '/api/profiles/current' && request.method === 'POST') { json(response, 201, await accounts.addCurrent()); return; }
-        if (path === '/api/profiles/claude-default' && request.method === 'POST') { json(response, 201, await accounts.ensureDefaultClaude({ force: true })); return; }
+        if (path === '/api/profiles/current' && request.method === 'POST') { json(response, 201, await accounts.addCurrent(stillIn)); return; }
+        if (path === '/api/profiles/claude-default' && request.method === 'POST') { json(response, 201, await accounts.ensureDefaultClaude({ force: true, still: stillIn })); return; }
         if (path === '/api/preferences' && request.method === 'PUT') { json(response, 200, await accounts.setUsagePreferences(await readBody())); return; }
         if (path === '/api/history' && request.method === 'DELETE') {
           recording.clear();
