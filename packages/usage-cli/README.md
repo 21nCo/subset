@@ -255,4 +255,4 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 
 ## Superfunctions packages
 
-Usage uses `@devroll/dev@0.1.1` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain`, which is bundled and loads the optional `@napi-rs/keyring`.
+Usage uses `@devroll/dev@0.1.1` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain@0.1.0`, which is bundled and loads the optional `@napi-rs/keyring`.

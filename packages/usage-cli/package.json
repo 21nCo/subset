@@ -43,6 +43,7 @@
   "devDependencies": {
     "@mcpfn/core": "0.0.7",
     "@mcpfn/testing": "0.0.5",
+    "@secfn/keychain": "0.1.0",
     "@subset.dev/local-access": "*",
     "@subset.dev/usage-core": "*",
     "rolldown": "1.2.11",
