@@ -389,6 +389,13 @@
   .style-ring .meta:empty { display: none; }
   .style-ring .next { font-size: var(--ui-font-size-sm); }
   .style-ring .controls { padding-top: var(--ui-space-1); }
+  @container (max-width: 25rem) {
+    .ring-layout { gap: var(--ui-space-2); }
+    .dial { width: clamp(4rem, 24cqi, 6.5rem); }
+    .style-ring .controls { column-gap: var(--ui-space-1); }
+    .style-ring .spacer { display: none; }
+    .style-ring .controls > :global(.ui-menu) { margin-inline-start: auto; }
+  }
 
   .error { margin: 0; color: var(--ui-color-danger-text); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

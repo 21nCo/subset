@@ -16,6 +16,7 @@
     "build:minutes": "npm run build --workspace=@subset.dev/minutes-core && npm run build --workspace=@subset.dev/minutes",
     "test:usage": "npm test --workspace=@subset.dev/local-access && npm test --workspace=@subset.dev/usage-core --if-present && npm run build:usage && npm test --workspace=@subset.dev/usage",
     "test:timer-serve": "npm run build:timer && node --test --test-timeout=60000 packages/timer-cli/test/serve.test.mjs",
+    "test:browsers": "node scripts/test-local-browsers.mjs",
     "test:packed": "node --test scripts/packed-packages.test.mjs",
     "test": "npm test --workspace=subset.dev && npm run test:usage && npm test --workspace=@subset.dev/minutes-core && npm run build --workspace=@subset.dev/minutes && npm test --workspace=@subset.dev/minutes && npm run build --workspace=@subset.dev/timer-core && npm run build --workspace=@subset.dev/timer-web && npm test --workspace=@subset.dev/timer"
   },

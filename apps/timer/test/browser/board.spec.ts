@@ -80,3 +80,19 @@ test('a browser without a link can ask to open the board', async ({ page, board 
   await expect(page.getByRole('button', { name: 'Use this browser' })).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(0);
 });
+
+test('the narrow Ring card keeps the workout menu on the controls row', async ({ page, board }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id } = board.run(...WORKOUT).timer.definition;
+  board.run('pause', id);
+  await page.addInitScript(() => {
+    localStorage.setItem('subset-timer-appearance', JSON.stringify({ family: 'default', mode: 'dark', timerStyle: 'ring' }));
+  });
+  await page.goto(board.url);
+  const card = page.getByRole('article', { name: 'Rowing' });
+  await expect(card).toBeVisible();
+  const resume = await card.getByRole('button', { name: 'Resume' }).boundingBox();
+  const menu = await card.getByRole('button', { name: 'More actions for Rowing' }).boundingBox();
+  expect(resume && menu && Math.abs(resume.y + resume.height / 2 - menu.y - menu.height / 2)).toBeLessThan(1);
+  expect(menu!.x).toBeGreaterThan(resume!.x);
+});

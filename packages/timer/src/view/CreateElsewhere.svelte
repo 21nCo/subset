@@ -1,5 +1,5 @@
 <!--
-  How to create timers without this board: the `subset-timer` command, and agents using its skill or MCP server.
+  How to create timers without this board: the `subset timer` command, and agents using its skill or MCP server.
   Shown in the New timer dialog and on an empty board. Each command can be copied; where the clipboard is not
   available (some agent hosts), the command's text is selected for copying by hand.
 -->
@@ -12,15 +12,15 @@
   let { variant = 'collapsible' }: { variant?: 'collapsible' | 'plain' } = $props();
 
   const COMMANDS = [
-    { label: 'A countdown', command: 'subset-timer start 25m --name "Tea"' },
-    { label: 'A preset (tabata, emom, hiit, pomodoro, amrap)', command: 'subset-timer start tabata' },
-    { label: 'A workout of named steps, with rests between them', command: 'subset-timer start interval --step "Squats:40s" --step "Lunges:40s" --rest 20s' },
-    { label: 'A workout from a JSON file (or - for stdin)', command: 'subset-timer start --file workout.json' },
-    { label: 'Your timers', command: 'subset-timer list' }
+    { label: 'A countdown', command: 'subset timer start 25m --name "Tea"' },
+    { label: 'A preset (tabata, emom, hiit, pomodoro, amrap)', command: 'subset timer start tabata' },
+    { label: 'A workout of named steps, with rests between them', command: 'subset timer start interval --step "Squats:40s" --step "Lunges:40s" --rest 20s' },
+    { label: 'A workout from a JSON file (or - for stdin)', command: 'subset timer start --file workout.json' },
+    { label: 'Your timers', command: 'subset timer list' }
   ];
   const AGENT_SETUP = [
-    { label: 'Agents that run shell commands: add the bundled skill to their skills folder', command: 'subset-timer skill path' },
-    { label: 'Agents that use MCP: add this server to the host', command: 'subset-timer mcp' }
+    { label: 'Agents that run shell commands: add the bundled skill to their skills folder', command: 'subset timer skill path' },
+    { label: 'Agents that use MCP: add this server to the host', command: 'subset timer mcp' }
   ];
 
   let copied = $state<string | null>(null);
@@ -63,7 +63,7 @@
 
 {#snippet content()}
   <div class="body">
-    <p>Timers made anywhere show here: the board, the <code>subset-timer</code> command and agents all use the same timers on this computer, and they keep running after a command or an agent's turn ends.</p>
+    <p>Timers made anywhere show here: the board, the <code>subset timer</code> command and agents all use the same timers on this computer, and they keep running after a command or an agent's turn ends.</p>
     <ul>
       {#each COMMANDS as item (item.command)}{@render commandRow(item)}{/each}
     </ul>
@@ -72,7 +72,7 @@
     <ul>
       {#each AGENT_SETUP as item (item.command)}{@render commandRow(item)}{/each}
     </ul>
-    <p class="hint">Run <code>subset-timer --help</code> for every command and option.</p>
+    <p class="hint">Run <code>subset timer --help</code> for every command and option.</p>
   </div>
 {/snippet}
 
