@@ -1,4 +1,4 @@
-import { credentialEnvAllowed, readUsageStatus, type UsageAccount, type UsageStatus } from '../index.js';
+import { credentialEnvAllowed, ranOut, readUsageStatus, type UsageAccount, type UsageStatus } from '../index.js';
 import { cleanLabel, isDay, measuresOf, missingMakesPartial, type ErrorKind, type Measure, type MissingMeasure } from '../measures.js';
 import type { MeasureHistory } from '../measure-history.js';
 import type { ConnectedProfile } from './client.js';
@@ -7,7 +7,7 @@ import { historyWindowKey, type UsageHistory } from '../history.js';
 import { accountName, accountService, isSnapshotAccount, planName, seriesOf, usedOf, windowGroups, windowTitle } from '../present.js';
 import { stopText } from './keys.js';
 import { here } from './place.js';
-import { ago, DAY, hasPage, loginService, measureKind, MEASURES, missingText, outdated, provider, spendZone, unread, upper, usd, type Credit, type Spend, type Cap, type PlanAmount, type Account, type AccountState, type Quota } from './model.js';
+import { ago, DAY, hasPage, loginService, measureKind, MEASURES, missingText, outdated, programOf, provider, spendZone, unread, upper, usd, type Credit, type Spend, type Cap, type PlanAmount, type Account, type AccountState, type Quota } from './model.js';
 
 const STATES: Record<UsageAccount['state'], AccountState> = { ok: 'ok', partial: 'partly', blocked: 'blocked', unauthorized: 'signed-out', unavailable: 'down', unsupported: 'other-plan' };
 /** The provider's reasons in a few words; the whole sentences stay in the account's details. */
@@ -27,6 +27,7 @@ function shortWhy(account: UsageAccount, state: AccountState, id: string, missin
   if (state === 'blocked') return STOPPED[id];
   if (state === 'key-refused') return 'make a new key';
   if (state === 'key-missing' && account.errors.some((error) => error.code === 'key_removed')) return 'no key';
+  if (state === 'sign-in-ran-out') return `open ${programOf(account.provider)}${ranOut(account) === 'maybe' ? ' or sign in again' : ''}`;
   if (state === 'signed-out' || state === 'sign-in-refused') return 'sign in again';
   if (state === 'older' && account.state !== 'ok') return account.errors.some((error) => error.kind === 'bad_answer') ? 'answer not readable' : `${provider(id).name} doesn’t answer`;
   if (state === 'waiting' && profile?.collector?.state === 'not-installed') return 'collector not installed';
@@ -138,7 +139,7 @@ function stateOf(account: UsageAccount, older: boolean, env: boolean): AccountSt
   if (account.state === 'unauthorized') {
     // An account without a key of its own reads a sign-in, so there is no key to make: the person signs in again.
     if (!env && (kinds.includes('missing_key') || account.errors.some(({ code }) => NOBODY_IN.includes(code)))) return 'signed-out';
-    if (!env && kinds.includes('key_rejected')) return 'sign-in-refused';
+    if (!env && kinds.includes('key_rejected')) return ranOut(account) ? 'sign-in-ran-out' : 'sign-in-refused';
     if (kinds.includes('missing_key')) return 'key-missing';
     if (kinds.includes('key_rejected')) return 'key-refused';
     if (kinds.includes('no_permission')) return 'not-allowed';
@@ -229,7 +230,7 @@ export function liveAccount(account: UsageAccount, history: UsageHistory | undef
   const name = cleanLabel(accountName(account));
   const reasons = [...new Set(account.errors.map((error) => {
     if (Object.hasOwn(KEY_CODES, error.code)) return profile ? lostText(error.code) : error.message;
-    if (!error.kind || state === 'signed-out' || state === 'sign-in-refused') return error.message;
+    if (!error.kind || ['signed-out', 'sign-in-refused', 'sign-in-ran-out'].includes(state)) return error.message;
     return kept && keptText(error.kind, id, account, !!profile) || errorText(error.kind, id, error.message);
   }))];
   if (state === 'blocked' && blocked[id]) reasons.unshift(blocked[id]);

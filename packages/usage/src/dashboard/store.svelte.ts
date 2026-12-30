@@ -7,7 +7,7 @@ import { AccountKeys } from './account-keys.svelte.js';
 import { DashboardError, type UsageClient, type Connection, type ConnectedProfile, type Preferences, type Snapshot, type StoredLogins, type Variables } from './client.js';
 import { liveAccount, liveAccounts } from './live.js';
 import { LoginStartState } from './login-start.svelte.js';
-import { CATEGORIES, clock, nameOf, provider, without, type Account, type Category, type Group } from './model.js';
+import { CATEGORIES, clock, nameOf, programOf, provider, without, type Account, type Category, type Group } from './model.js';
 import { oldPins, read, recall, refreshMinutes, remember, saveDensity, write, type Density } from './look.js';
 import { here } from './place.js';
 import type { BarStyle, CardLook } from './bars.js';
@@ -334,6 +334,7 @@ export class UsageStore {
     const item = this.find(id);
     if (!this.error && !this.stopped && item?.state === 'signed-out') this.say(`${provider(item.provider).name} is still signed out.`);
     if (!this.error && !this.stopped && item?.state === 'sign-in-refused') this.say(`${provider(item.provider).name} still refuses this sign-in.`);
+    if (!this.error && !this.stopped && item?.state === 'sign-in-ran-out') this.say(`This sign-in isn’t renewed yet. Open ${programOf(item.usage.provider)} first.`);
   }
 
   private async run(action: () => Promise<void>, fallback: string, onError: (text: string) => void | Promise<void> = (text) => this.say(text, true)) {

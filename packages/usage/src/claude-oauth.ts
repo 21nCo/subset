@@ -138,16 +138,17 @@ export async function readClaudeOAuthUsage(profile: ClaudeOAuthProfile, options:
   if (stored.expiresAt !== null && stored.expiresAt <= now) {
     return { kind: 'error', code: 'claude_token_expired', state: 'unauthorized', message: 'The local Claude Code sign-in has expired. Open Claude Code with this account to refresh it.' };
   }
-  return fetchClaudeUsage(profile, stored.accessToken, { plan: claudePlanName(stored.subscriptionType, stored.rateLimitTier), fetch: options.fetch });
+  return fetchClaudeUsage(profile, stored.accessToken, { plan: claudePlanName(stored.subscriptionType, stored.rateLimitTier), fetch: options.fetch, undated: stored.expiresAt === null });
 }
 
 /** Reads Claude subscription usage with an access token another local tool already holds. */
-export async function fetchClaudeUsage(profile: ClaudeOAuthProfile, accessToken: string, options: { plan?: string | null; fetch?: typeof globalThis.fetch; app?: string } = {}): Promise<ClaudeOAuthResult> {
+export async function fetchClaudeUsage(profile: ClaudeOAuthProfile, accessToken: string, options: { plan?: string | null; fetch?: typeof globalThis.fetch; app?: string; /** The saved access has no end date, so a refusal can also mean that it ran out. */ undated?: boolean } = {}): Promise<ClaudeOAuthResult> {
   const app = options.app ?? 'Claude Code';
   try {
     const response = await fetchJson(USAGE_URL, { headers: {
       Authorization: `Bearer ${accessToken}`, Accept: 'application/json', 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'subset-usage/0.0.0',
     } }, { fetch: options.fetch });
+    if ((response.status === 401 || response.status === 403) && options.undated) return { kind: 'error', code: 'claude_sign_in_unclear', state: 'unauthorized', message: `Claude did not accept the local sign-in. It may have run out. Open ${app} with this account, or sign in again there.` };
     if (response.status === 401 || response.status === 403) return { kind: 'error', code: 'claude_unauthorized', state: 'unauthorized', message: `Claude rejected the local sign-in. Open ${app} with this account to sign in again.` };
     if (response.status === 429) return { kind: 'error', code: 'claude_rate_limited', state: 'unavailable', message: 'Claude is rate-limiting usage checks. Subset will try again in a few minutes.', retryAfterMs: response.retryAfterMs };
     if (response.status < 200 || response.status >= 300 || !object(response.json)) return { kind: 'error', code: 'claude_request_failed', state: 'unavailable', message: 'Could not read Claude usage for this sign-in.' };

@@ -9,7 +9,7 @@ export const adapter: PresentAdapter<CursorLocalProfile> = {
   sourceKey: toolSource,
   cacheKey: (p, ctx) => String(ctx.localCredentials),
   read: (p, ctx) => !ctx.localCredentials ? Promise.resolve(needsLocal(p, info.name)) : withHints((fetch) => readCursorLocalProfile(p, { fetch }), {
-    cursor_signed_out: 'missing_key', cursor_token_expired: 'key_rejected', cursor_unauthorized: 'key_rejected',
+    cursor_signed_out: 'missing_key', cursor_token_expired: 'key_rejected', cursor_unauthorized: 'key_rejected', cursor_sign_in_unclear: 'key_rejected',
     cursor_request_failed: 'provider_down', cursor_rate_limited: 'rate_limited', cursor_state_unreadable: 'bad_answer',
     cursor_unsupported_platform: 'plan_required', missing_limits: 'bad_answer',
   }),

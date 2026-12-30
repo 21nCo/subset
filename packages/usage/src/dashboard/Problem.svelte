@@ -14,7 +14,7 @@
   <div class={`problem ${tone}`}>
     <span class="icon"><Icon {icon} size={16} weight="bold" /></span>
     <p><b>{named ? `${nameOf(account)}: ${STATE[account.state].label.toLowerCase()}` : STATE[account.state].label}</b><Text text={account.problem} />{#if times}<small>{times}</small>{/if}</p>
-    {#if retry && ['signed-out', 'sign-in-refused', 'key-locked', 'key-unread'].includes(account.state)}<Button size="sm" onclick={() => retry(account.id)}>{account.state.startsWith('key-') ? 'Try again' : 'Check again'}</Button>{/if}
+    {#if retry && ['signed-out', 'sign-in-refused', 'sign-in-ran-out', 'key-locked', 'key-unread'].includes(account.state)}<Button size="sm" onclick={() => retry(account.id)}>{account.state.startsWith('key-') ? 'Try again' : 'Check again'}</Button>{/if}
     {#if paste && (needsKey(account) || account.gaps?.spend === 'no_permission')}<Button size="sm" variant={needsKey(account) ? 'primary' : 'secondary'} onclick={paste}>{account.state === 'key-missing' ? 'Paste the key' : 'Paste a new key'}</Button>{/if}
   </div>
 {/if}

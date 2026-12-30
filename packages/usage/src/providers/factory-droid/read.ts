@@ -17,7 +17,7 @@ export const adapter: PresentAdapter<FactoryProfile> = {
   cacheKey: (p, ctx) => String(ctx.localCredentials),
   read: (p, ctx) => withHints((fetch) => readFactoryProfile(p, { localCredentials: ctx.localCredentials, fetch, env: ctx.env, now: ctx.now }), {
     factory_signed_out: 'missing_key', factory_missing_key: 'missing_key', factory_refused_variable: 'missing_key',
-    factory_token_expired: 'key_rejected', factory_unauthorized: 'key_rejected', factory_rate_limited: 'rate_limited',
+    factory_token_expired: 'key_rejected', factory_unauthorized: 'key_rejected', factory_sign_in_unclear: 'key_rejected', factory_rate_limited: 'rate_limited',
     factory_request_failed: 'provider_down', factory_identity_failed: 'provider_down', factory_local_unreadable: 'bad_answer',
     factory_no_rate_limits: 'plan_required', missing_limits: 'bad_answer',
   }),

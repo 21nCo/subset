@@ -370,6 +370,13 @@ function amountsText(account: UsageAccount): string[] {
 const readBySignIn = ({ provider, errors }: UsageAccount) => provider !== 'unknown' && catalog[provider].signIn !== 'env-key'
   && !errors.some(({ message }) => /Check the key and (?:restart Subset|replace it here)\.$/.test(message));
 
+/** The saved access of a sign-in ran out, and its tool renews it when it is opened. `maybe`: it was not accepted, and nothing here says whether it ran out or was refused. */
+export function ranOut({ errors }: Pick<UsageAccount, 'errors'>): 'yes' | 'maybe' | null {
+  const codes = errors.map(({ code }) => code);
+  if (codes.some((code) => /^(?:(?:claude|cursor|factory)_token|stored_login)_expired$/.test(code))) return 'yes';
+  return codes.some((code) => /^(?:(?:claude|cursor|factory)_sign_in|stored_login)_unclear$/.test(code)) ? 'maybe' : null;
+}
+
 export function usageText(status: UsageStatus, now = new Date()): string {
   if (status.accounts.length === 0) return 'No usage accounts are configured.';
   const visible = status.accounts.filter((account) => !account.hidden);
@@ -379,7 +386,7 @@ export function usageText(status: UsageStatus, now = new Date()): string {
     const permission = account.ordinaryUsageAllowed === undefined ? '' : `ordinary included usage ${account.ordinaryUsageAllowed === null ? 'permission unavailable' : account.ordinaryUsageAllowed ? 'allowed by provider' : 'blocked by provider (quota percentages do not override this denial)'}`;
     const limits = (account.limitAccess ?? []).map((limit) => `${limit.label}: reached-limit reason ${limit.rateLimitReachedType ?? 'unavailable'}; spend control ${limit.spendControlReached === null ? 'unavailable' : limit.spendControlReached ? 'reached' : 'not reached'}`);
     const freshness = account.observedAt && account.state === 'unauthorized'
-      ? account.errors.some(({ code, kind }) => code === 'key_rejected' || kind === 'key_rejected') ? readBySignIn(account) ? 'Sign-in refused' : 'Key refused' : 'Last known'
+      ? account.errors.some(({ code, kind }) => code === 'key_rejected' || kind === 'key_rejected') ? readBySignIn(account) ? ranOut(account) ? 'Sign-in ran out' : 'Sign-in refused' : 'Key refused' : 'Last known'
       : usageFreshness(account.observedAt, now.getTime(), account.staleAfterMs);
     const stale = freshness === 'Stale' ? ` (older than ${ageText(account.staleAfterMs)})` : '';
     const snapshot = /status-line snapshot/.test(account.source) ? '; last collected CLI snapshot, not a live provider read' : '';
