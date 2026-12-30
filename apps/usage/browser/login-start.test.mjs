@@ -97,7 +97,7 @@ test('a locked Keychain is said once, above the page', { timeout: 20000 }, async
     server.lockKey('router');
     await open(page, server);
     const box = page.getByRole('alert').filter({ hasText: 'Your Mac’s Keychain is locked' });
-    await box.getByText('1 account can’t be read until it is open. Try again, and enter your Mac password when your Mac asks for it.').waitFor();
+    await box.getByText('1 account can’t be read until it is open. If a window of your Mac is still waiting, answer or close it first. Then try again, and enter your Mac password when it asks.').waitFor();
     await button(box, 'Try again').click();
     await fits(page, 'the locked Keychain');
   });
