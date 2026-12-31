@@ -457,9 +457,10 @@ export function createAccounts({
     const { scope, ...source } = input;
     if (Object.keys(source).length !== 1) throw new Error(invalid);
     const profile = accountIn(await profiles(), id);
-    // An ID comes only with a pasted key that needs one, for an account that has none yet.
-    if (scope !== undefined && (!object(source.keys) || !profile.credentials || profile.scope !== undefined)) throw new Error(invalid);
     const adapter = adapterFor(profile.provider);
+    // An ID comes only with a pasted second key, which cannot be tried without one, for an account that has none yet.
+    if (scope !== undefined && (!object(source.keys) || !profile.credentials || profile.scope !== undefined
+      || !adapter?.info.credentials.some(({ slot, required }) => !required && Object.hasOwn(source.keys, slot)))) throw new Error(invalid);
     const current = credentialsOf(profile);
     // Without a credential the account reads a local sign-in, which may be another account's.
     if (!adapter || !Object.keys(current).length) throw new Error(invalid);
@@ -485,7 +486,7 @@ export function createAccounts({
     if (!parsed) throw new Error(invalid);
     const candidate = withSecrets({ ...parsed, ...(Object.keys(copiedFrom).length ? { copiedFrom } : {}) }, change.secrets);
     requireOwnKeys(candidate, (await keysFor(candidate)).env);
-    origins.set(candidate, { id, credentials: JSON.stringify(current) });
+    origins.set(candidate, { id, credentials: JSON.stringify(current), scope: profile.scope });
     return candidate;
   }
 
@@ -504,7 +505,8 @@ export function createAccounts({
     if (origin?.id !== id) throw new Error(invalid);
     return mutate(async (existing, keys) => {
       const profile = accountIn([...existing, ...keys.profiles], id);
-      if (profile.provider !== candidate.provider || JSON.stringify(credentialsOf(profile)) !== origin.credentials) throw new Error(busy);
+      if (profile.provider !== candidate.provider || JSON.stringify(credentialsOf(profile)) !== origin.credentials
+        || profile.scope !== origin.scope) throw new Error(busy);
       return { ...rekeyed(existing, keys, profile, credentialsOf(candidate), candidate.copiedFrom, candidate.scope), fresh: secretsOf(candidate) };
     }, still);
   }

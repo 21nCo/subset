@@ -614,7 +614,7 @@ test('a team ID comes with the token of an account that has none, and only then'
   const { accounts, settled } = await fixture(t);
   const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });
   const team = { team: 'test-key-two' };
-  for (const input of [{ keys: team, scope: 'other' }, { keys: team, scope: 1 }, { keys: team, more: true }, { fromVariables: true, scope: 'team_example' }, { scope: 'team_example' }]) {
+  for (const input of [{ keys: team, scope: 'other' }, { keys: team, scope: 1 }, { keys: team, more: true }, { fromVariables: true, scope: 'team_example' }, { scope: 'team_example' }, { keys: { gateway: 'test-key-four' }, scope: 'team_example' }]) {
     await assert.rejects(accounts.keysCandidate(id, input), { message: 'Invalid usage account configuration.' });
   }
   await accounts.saveKeys(id, await accounts.keysCandidate(id, { keys: team, scope: 'team_example' }));
@@ -624,6 +624,18 @@ test('a team ID comes with the token of an account that has none, and only then'
   await assert.rejects(accounts.keysCandidate(id, { keys: team, scope: 'team_other' }), { message: 'Invalid usage account configuration.' });
   await accounts.saveKeys(id, await accounts.keysCandidate(id, { keys: { team: 'test-key-three' } }));
   assert.equal((await accounts.list())[0].scope, 'team_example');
+});
+
+for (const scope of ['team_example', undefined]) test(`an ID that an account got after the check is not replaced (sent: ${scope})`, { timeout: 20_000 }, async (t) => {
+  const { root, accounts, json, memory } = await fixture(t);
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });
+  const candidate = await accounts.keysCandidate(id, scope ? { keys: { team: 'test-key-two' }, scope } : { keys: { gateway: 'test-key-two' } });
+  const file = await json('usage-accounts.json');
+  file.accounts[0].scope = 'team_other';
+  await writeFile(join(root, 'usage-accounts.json'), JSON.stringify(file));
+  await assert.rejects(accounts.saveKeys(id, candidate), /Another process is updating/);
+  assert.equal((await json('usage-accounts.json')).accounts[0].scope, 'team_other');
+  assert.equal(memory.entries.size, 1);
 });
 
 test('a file that only has the name of the list of key changes is left alone', async (t) => {
