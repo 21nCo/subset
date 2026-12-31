@@ -13,7 +13,7 @@ Screenshot is a native macOS menu-bar app for capturing, annotating, and sharing
 | Operation | Kind | Entry points |
 | --- | --- | --- |
 | Capture area, window, fullscreen, previous area, self-timer | read (screen) + local write | menu bar, global shortcuts for area (⌃⌥S), window (⌃⌥⇧S), and fullscreen (⌃⌥⇧F), rebindable in Settings > Shortcuts, and `subset-screenshot://` URLs (see [URL commands](#url-commands)) |
-| Record screen (MP4) or GIF | read (screen, optional mic/camera) + local write | menu bar, ⌃⌥⇧R by default, URLs |
+| Record screen (MP4) or GIF | read (screen, optional mic/camera) + local write | menu bar, ⌃⌥⇧R by default, URLs. While it records, the menu bar shows the recording icon with the recorded time beside it, also with the recording controls turned off |
 | Capture text (OCR via Vision) | read + clipboard write | ⌃⌥⇧O by default, URL |
 | Annotate (arrow, line, rectangle, ellipse, pencil, highlighter, text, pixelate, blur, spotlight, counter, crop, background) | local edit | Quick Access, History, menu |
 | Copy, save, export, pin, restore last capture | local write | Quick Access, editor, History |
