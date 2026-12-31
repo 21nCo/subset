@@ -363,7 +363,7 @@ test('a write whose later read fails says the change was made, so it is not repe
   const error = assertError(result, 'daemon_unavailable');
   const [timer] = (await op('list', {})).body.timers;
   assert.equal(error.affectedTimerId, timer.definition.id);
-  assert.match(error.message, new RegExp(`^Started Tea \\(${timer.definition.id}\\)\\. Ends at .+ Reading the timers afterwards failed: The Timer daemon could not be reached or started\\.`));
+  assert.match(error.message, new RegExp(`^Started Tea \\(${timer.definition.id}\\)\\. Ends at .+ Reading the timers afterwards failed: Timer is not answering\\.`));
   assert.doesNotMatch(JSON.stringify(result), /somewhere/);
   assert.ok(logs.some((line) => line.includes('/somewhere/daemon.sock')));
 });

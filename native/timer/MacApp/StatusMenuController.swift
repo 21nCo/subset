@@ -75,7 +75,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// What stands above the timers while the daemon cannot be reached or read.
     static func problemLines(_ controller: TimerController) -> [String] {
         if controller.newerDataVersion != nil { return DaemonError.storeTooNewLines }
-        if let problem = controller.connectionProblem { return ["Reconnecting to the Timer daemon…", problem] }
+        if let problem = controller.connectionProblem { return ["Timer is not answering. Trying again…", problem] }
         return controller.stateProblem.map { [$0] } ?? []
     }
 
@@ -221,8 +221,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             """
             Node.js \(runtime.nodeVersion) at \(runtime.node)
             Timer CLI (\(runtime.cliSource.rawValue)) at \(runtime.cli)
-            Daemon socket: \(controller.paths.socket)
-            \(controller.connectionProblem.map { "Connection: \($0)" } ?? "Connected to the daemon.")
+            Timer service socket: \(controller.paths.socket)
+            \(controller.connectionProblem.map { "Connection: \($0)" } ?? "Connected to the timer service.")
             \(Self.alertsLine(controller.alerts.registration))
             """ + (controller.stateProblem.map { "\nTimer state: \($0)" } ?? "")
         }
@@ -233,8 +233,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private static func alertsLine(_ registration: AlertHandler.Registration) -> String {
         switch registration {
         case .registered: "Alerts: played by this app."
-        case .inactive: "Alerts: played by the daemon (notifications are off for Timer, or it is not connected)."
-        case .refused(let reason): "Alerts: played by the daemon or another app (\(reason))."
+        case .inactive: "Alerts: played by the timer service (notifications are off for Timer, or it is not connected)."
+        case .refused(let reason): "Alerts: played by the timer service or another app (\(reason))."
         }
     }
 

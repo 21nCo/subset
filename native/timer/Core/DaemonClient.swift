@@ -61,13 +61,13 @@ public enum DaemonError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .notListening: "The Timer daemon is not running."
-        case .connectionFailed(let reason): "Could not reach the Timer daemon: \(reason)"
-        case .timedOut: "The Timer daemon did not answer in time."
-        case .malformedReply(let reason): "The Timer daemon sent a reply this app cannot read: \(reason)"
-        case .shuttingDown: "The Timer daemon is shutting down."
+        case .notListening: "Timer is not running."
+        case .connectionFailed(let reason): "Could not reach the timer service (\(reason))."
+        case .timedOut: "Timer did not answer in time."
+        case .malformedReply(let reason): "The timer service sent a reply this app cannot read: \(reason)"
+        case .shuttingDown: "Timer is shutting down."
         case .rejected(_, let error): error.message
-        case .unsupportedSchema(let version): "The Timer daemon uses schema version \(version); this app reads version \(supportedSchemaVersion). Update the app and the CLI together."
+        case .unsupportedSchema(let version): "The timer service uses schema version \(version); this app reads version \(supportedSchemaVersion). Update the app and the CLI together."
         // The sentence of client.mjs `explainOlderDaemon`.
         case .olderDaemon(let operation): "An older version of Timer is still running and cannot do \"\(operation)\". The update takes effect when no timer runs: pause the running timers or let them finish, then try again."
         case .storeTooNew: Self.storeTooNewLines.joined(separator: " ")

@@ -275,7 +275,7 @@
     <div class="meter-body">
       <div class="readout-panel">
         <p class="label" class:step={model.isStep}>{model.label}</p>
-        <p class="time" role="timer">{model.time}</p>
+        <p class="time" style:--time-length={model.time.length} role="timer">{model.time}</p>
         {#if model.detail}<p class="detail">{model.detail}</p>{/if}
         <div class="bottom">
           {@render strip()}
@@ -290,7 +290,7 @@
         <!-- The phase above the step's own name, unless the name is just the phase ("Rest"). -->
         {#if model.isStep && model.label.toLowerCase() !== model.phase}<p class="label">{model.phase}</p>{/if}
         <p class="step-name">{model.label}</p>
-        <p class="time" role="timer">{model.time}</p>
+        <p class="time" style:--time-length={model.time.length} role="timer">{model.time}</p>
         {#if model.detail}<p class="detail">{model.detail}</p>{/if}
       </div>
       <div class="display-foot">
@@ -387,9 +387,9 @@
 
   /* Meter: readout panel beside the whole step list. */
   .meter-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: var(--ui-space-5); min-height: 0; }
-  .readout-panel { display: flex; flex-direction: column; gap: var(--ui-space-2); padding: var(--ui-space-6); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); }
+  .readout-panel { container-type: inline-size; display: flex; flex-direction: column; gap: var(--ui-space-2); padding: var(--ui-space-6); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); }
   .style-meter .label { font-size: clamp(1.75rem, 4.5vw, 3.5rem); }
-  .style-meter .time { font-size: clamp(5rem, 16vw, 13rem); font-weight: var(--ui-font-weight-light); letter-spacing: -0.04em; }
+  .style-meter .time { font-size: min(clamp(5rem, 16vw, 13rem), calc(155cqi / var(--time-length))); font-weight: var(--ui-font-weight-light); }
   .readout-panel .bottom { margin-top: auto; display: flex; flex-direction: column; gap: var(--ui-space-5); }
   .style-meter .steps { padding: var(--ui-space-3); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); max-height: calc(100dvh - 14rem); }
 
@@ -409,10 +409,10 @@
   .style-display :global(.ui-icon-button) { background: color-mix(in srgb, currentColor 14%, transparent); border-color: transparent; color: inherit; }
   .style-display .controls :global(.phase-button) { background: var(--on-phase); color: var(--phase); }
   .display-body { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: var(--ui-space-5); }
-  .display-readout { display: flex; flex-direction: column; gap: var(--ui-space-1); }
+  .display-readout { container-type: inline-size; display: flex; flex-direction: column; gap: var(--ui-space-1); }
   .style-display .label { color: inherit; font-size: var(--ui-font-size-xl); letter-spacing: 0.16em; text-transform: uppercase; }
   .step-name { font-size: clamp(2.5rem, 7vw, 5.5rem); font-weight: var(--ui-font-weight-bold); line-height: 1; overflow-wrap: anywhere; }
-  .style-display .time { font-size: clamp(6rem, 22vw, 17rem); font-weight: var(--ui-font-weight-medium); letter-spacing: -0.05em; margin-top: var(--ui-space-3); }
+  .style-display .time { font-size: min(clamp(6rem, 22vw, 17rem), calc(155cqi / var(--time-length))); font-weight: var(--ui-font-weight-medium); margin-top: var(--ui-space-3); }
   .display-foot { display: flex; align-items: center; gap: var(--ui-space-5); flex-wrap: wrap; }
   .display-foot .grow { flex: 1; min-width: 12rem; }
   .style-display .strip span { background: color-mix(in srgb, currentColor 22%, transparent); }
@@ -434,7 +434,7 @@
   .arc { stroke: var(--phase); stroke-linecap: round; transition: stroke-dashoffset 250ms linear; }
   .dial-text { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-2); text-align: center; max-width: 75%; }
   .style-ring .label { font-size: clamp(1.25rem, 3.5vw, 2.25rem); }
-  .style-ring .time { font-size: clamp(3.5rem, 11vmin, 7.5rem); font-weight: var(--ui-font-weight-light); letter-spacing: -0.04em; }
+  .style-ring .time { font-size: clamp(3.5rem, 11vmin, 7.5rem); font-weight: var(--ui-font-weight-light); }
   .style-ring .long-time { font-size: min(clamp(3.5rem, 11vmin, 7.5rem), calc(120cqi / var(--time-length))); }
   .style-ring .steps { align-self: stretch; padding: var(--ui-space-3); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); max-height: calc(100dvh - 14rem); }
 

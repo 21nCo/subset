@@ -42,6 +42,8 @@ export interface TimerBoardProps {
   /** The agent result's `structuredContent`, or the `list` result. A new value replaces the board's timers. */
   result: TimerBoardResult;
   actions: TimerBoardActions;
+  /** The host could not refresh the result it last supplied. */
+  stale?: boolean;
   /** Epoch milliseconds. Defaults to `Date.now`. */
   now?: () => number;
   capabilities: TimerBoardCapabilities;

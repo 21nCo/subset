@@ -425,7 +425,7 @@ export async function startDaemon({
         return false;
       }
       log(`could not save state.json: ${error.message}`);
-      fail(response, 500, 'storage_failed', 'The daemon could not save the change.');
+      fail(response, 500, 'storage_failed', 'Timer could not save the change.');
       return false;
     }
     scheduler.run(now);
@@ -653,7 +653,7 @@ export async function startDaemon({
   const server = createServer((request, response) => {
     handle(request, response).catch((error) => {
       log(`request failed: ${error.stack ?? error.message}`);
-      if (!response.headersSent) fail(response, 500, 'internal', 'The daemon failed to handle the request.');
+      if (!response.headersSent) fail(response, 500, 'internal', 'Timer could not complete the request.');
       else response.destroy();
     });
   });

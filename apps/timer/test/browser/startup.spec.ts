@@ -69,13 +69,13 @@ test('two streams without state offer a way to try again', async ({ page, board 
 });
 
 for (const failure of ['unavailable', 'refused'] as const) {
-  test(`the ${failure} retry returns to normal daemon recovery`, async ({ page, board }) => {
+  test(`the ${failure} retry returns to normal connection recovery`, async ({ page, board }) => {
     board.run('start', '25m', '--name', 'Tea');
     await firstStreams(page, ['no-state', failure]);
     await page.goto(board.url);
     await expect.poll(() => streamAttempts(page)).toBe(1);
     await page.clock.runFor(6_100);
-    await expect(page.getByRole('status')).toHaveText('Daemon unavailable — retrying…');
+    await expect(page.getByRole('status')).toHaveText('Timer is not answering. Trying again…');
     expect(await streamAttempts(page)).toBe(2);
     await page.clock.runFor(1_100);
     await expect(page.getByRole('article', { name: 'Tea' })).toBeVisible();

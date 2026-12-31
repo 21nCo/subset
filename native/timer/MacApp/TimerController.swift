@@ -169,7 +169,7 @@ final class TimerController {
         case .event:
             return
         case .disconnected(let error, _):
-            connectionProblem = error?.localizedDescription ?? "The Timer daemon closed the connection."
+            connectionProblem = error?.localizedDescription ?? "The timer service closed the connection."
             let newer: Int? = if case DaemonError.storeTooNew(let version)? = error { version } else { nil }
             if let newer, newer != newerDataVersion {
                 Self.log.error("The data was saved by a newer version of Timer: schema version \(newer, privacy: .public), this version reads \(supportedSchemaVersion, privacy: .public)")

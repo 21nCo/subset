@@ -136,7 +136,7 @@ export function toolError(error, log, applied = '') {
   if (!(error instanceof CliError)) log(`tool call failed: ${error?.stack ?? error}`);
   if (failure.code === 'daemon_unavailable') {
     log(`daemon unavailable: ${failure.message}`);
-    failure = new CliError('daemon_unavailable', 'The Timer daemon could not be reached or started. Run subset-timer daemon status in a terminal for details.', failure.details);
+    failure = new CliError('daemon_unavailable', 'Timer is not answering. Run subset timer daemon status in a terminal for details.', failure.details);
   }
   // A change the daemon made before a later read failed is reported, so the model does not repeat it.
   const message = applied ? `${applied} Reading the timers afterwards failed: ${failure.message}` : failure.message;

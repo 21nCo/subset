@@ -30,7 +30,7 @@
     type ActionFailure, type AnnouncedStates, type Armed, type ControlName, type TimerBoardAppearance, type TimerBoardProps
   } from './view-model.js';
 
-  let { result, actions, now = Date.now, capabilities, density, appearance: hostAppearance, onappearancechange, onexpandedchange, pageKeys = false, settings }: TimerBoardProps & { settings?: Snippet } = $props();
+  let { result, actions, stale = false, now = Date.now, capabilities, density, appearance: hostAppearance, onappearancechange, onexpandedchange, pageKeys = false, settings }: TimerBoardProps & { settings?: Snippet } = $props();
   const uid = $props.id();
   const titleId = `${uid}-title`;
 
@@ -306,7 +306,9 @@
     <div class="title">
       <h2 id={titleId}>Timers</h2>
       {#if board}
-        <p class="observed">Observed <time datetime={new Date(board.observedAt).toISOString()}>{formatClockTime(board.observedAt)}</time></p>
+        {#if stale || failure?.operation === 'list'}
+          <p class="observed">Last updated <time datetime={new Date(board.observedAt).toISOString()}>{formatClockTime(board.observedAt)}</time></p>
+        {/if}
       {/if}
     </div>
     <div class="actions">

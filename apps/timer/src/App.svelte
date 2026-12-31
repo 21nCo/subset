@@ -72,13 +72,13 @@
   {:else}
   <main>
     <p class="status" class:unavailable={connection === 'unavailable' || connection === 'stalled'} role="status">
-      {#if connection === 'unavailable'}Daemon unavailable — retrying…{:else if connection === 'connecting'}Connecting to the Timer daemon…{:else if connection === 'stalled'}Timer didn’t receive a state update.{/if}
+      {#if connection === 'unavailable'}Timer is not answering. Trying again…{:else if connection === 'connecting'}Connecting to Timer…{:else if connection === 'stalled'}Timer didn’t receive a state update.{/if}
     </p>
     {#if connection === 'stalled'}
       <div class="startup-retry"><Button size="sm" onclick={follow}>Try again</Button></div>
     {/if}
     {#if result && connection !== 'no-session'}
-      <TimerBoard {result} {actions} capabilities={{ create: true, destructive: true }} density="full" {appearance} onappearancechange={keepAppearance} pageKeys>
+      <TimerBoard {result} {actions} stale={connection !== 'live'} capabilities={{ create: true, destructive: true }} density="full" {appearance} onappearancechange={keepAppearance} pageKeys>
         {#snippet settings()}
           <AllowedBrowsers {access} {now} product="Subset Timer" />
         {/snippet}

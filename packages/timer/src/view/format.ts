@@ -14,9 +14,9 @@ export function stepTitle(step: Pick<IntervalStep, 'label' | 'phase'>): string {
   return step.label.toLowerCase() === step.phase ? step.label : `${step.label} (${step.phase})`;
 }
 
-/** A clock time such as `14:03:12` in the reader's locale, for `observedAt`. */
+/** A clock time such as `14:03` in the reader's locale, for `observedAt`. */
 export function formatClockTime(epochMs: number, locale?: string): string {
-  return new Date(epochMs).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return new Date(epochMs).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 }
 
 /**

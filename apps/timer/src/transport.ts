@@ -39,19 +39,22 @@ function errorMessage(body: unknown): string | null {
   return typeof error?.message === 'string' ? error.message : null;
 }
 
+const notAnswering = 'Timer is not answering.';
+
 export const actions: TimerBoardActions = {
   async invoke(operation, input) {
     const response = await fetch(`/api/ops/${encodeURIComponent(operation)}`, {
       method: 'POST',
       headers: { ...apiHeaders(), 'content-type': 'application/json' },
       body: JSON.stringify(input)
-    });
+    }).catch(() => { throw new Error(notAnswering); });
     const body: unknown = await response.json().catch(() => null);
     // A 503 means the daemon did not run the operation (unreachable or shutting down), and a 401 that the
     // server refused this page. Throwing tells the board the change may never have reached the daemon, so
     // it does not read the board after it.
     if (response.status === 503 || response.status === 401 || !body || typeof body !== 'object') {
-      throw new Error(errorMessage(body) ?? `The Timer daemon is unavailable (HTTP ${response.status}).`);
+      const message = errorMessage(body);
+      throw new Error(message && !/\bdaemon\b/i.test(message) ? message : notAnswering);
     }
     return body as TimerActionOutcome;
   }

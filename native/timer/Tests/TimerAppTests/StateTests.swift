@@ -33,9 +33,9 @@ struct StateTests {
     @Test func aDisconnectIsAConnectionProblemUntilTheStreamReconnects() {
         let controller = TimerController()
         controller.handle(.disconnected(error: nil, retryIn: 1))
-        #expect(controller.connectionProblem == "The Timer daemon closed the connection.")
+        #expect(controller.connectionProblem == "The timer service closed the connection.")
         #expect(controller.stateProblem == nil)
-        #expect(StatusMenuController.problemLines(controller) == ["Reconnecting to the Timer daemon…", "The Timer daemon closed the connection."])
+        #expect(StatusMenuController.problemLines(controller) == ["Timer is not answering. Trying again…", "The timer service closed the connection."])
         controller.handle(.connected)
         #expect(controller.connectionProblem == nil)
         #expect(StatusMenuController.problemLines(controller).isEmpty)
@@ -61,7 +61,7 @@ struct StateTests {
         // Any other failure is about the connection again.
         controller.handle(.disconnected(error: DaemonError.timedOut, retryIn: 1))
         #expect(controller.newerDataVersion == nil)
-        #expect(StatusMenuController.problemLines(controller).first == "Reconnecting to the Timer daemon…")
+        #expect(StatusMenuController.problemLines(controller).first == "Timer is not answering. Trying again…")
         controller.handle(.disconnected(error: DaemonError.storeTooNew(2), retryIn: 1))
         controller.handle(.connected)
         #expect(controller.newerDataVersion == nil)

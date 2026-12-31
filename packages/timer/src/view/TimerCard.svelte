@@ -329,7 +329,7 @@
     .card::after { display: none; }
   }
   h3 { flex: 1; margin: 0; font-size: var(--ui-font-size-md); font-weight: var(--ui-font-weight-medium); overflow-wrap: anywhere; }
-  .time { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+  .time { font-variant-numeric: tabular-nums; line-height: 1; }
   .label { font-weight: var(--ui-font-weight-medium); color: var(--ui-color-text-secondary); overflow-wrap: anywhere; }
   .label.step { color: var(--phase-text); }
   .next { display: inline-flex; align-items: center; gap: var(--ui-space-1); color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
@@ -364,7 +364,7 @@
   }
   .display-readout { display: grid; gap: var(--ui-space-1); }
   .style-display .label { font-size: var(--ui-font-size-xs); font-weight: var(--ui-font-weight-bold); letter-spacing: 0.12em; text-transform: uppercase; }
-  .style-display .time { font-size: 4rem; font-weight: var(--ui-font-weight-medium); letter-spacing: -0.04em; }
+  .style-display .time { font-size: 4rem; font-weight: var(--ui-font-weight-medium); }
   .compact.style-display .time { font-size: 3rem; }
   .style-display .meta { font-size: var(--ui-font-size-sm); color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
   .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; overflow: hidden; border-radius: 0 0 var(--ui-radius-panel) var(--ui-radius-panel); background: var(--ui-color-surface-sunken); }
