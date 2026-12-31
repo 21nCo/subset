@@ -51,7 +51,7 @@ func showsBrokenRecording() async -> Bool {
     }
     print("broken recording:", controller.phase, "file:", controller.recordingPath ?? "nil")
     return controller.phase == .failed("The disk is full, so the recording stopped there. What was recorded until then is kept in the file below.")
-        && controller.recordingPath == "/tmp/out/kept.webm"
+        && controller.recordingPath == "/made-up/out/kept.webm"
 }
 
 Task { await runHarness() }
