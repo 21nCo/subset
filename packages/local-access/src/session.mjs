@@ -88,7 +88,7 @@ export function createSession({ directory, file, pagePrefix, product, cookie: co
       if (request.method !== (again ? 'POST' : 'GET')) { response.writeHead(405).end(); return true; }
       const answer = again ? requests.show(id, sent) : requests.answer(id, sent);
       if (!answer) { json(response, 404, { error: 'The request was not found.' }); return true; }
-      json(response, 200, answer.state === 'yes' ? { state: 'yes', session: await letBrowserIn() } : answer); return true;
+      json(response, 200, !again && answer.state === 'yes' ? { state: 'yes', session: await letBrowserIn() } : answer); return true;
     }
     return false;
   }
