@@ -229,6 +229,16 @@ final class ReleaseSafetyTests: XCTestCase {
         assertNothingCaptured(unplugged, message: URLCaptureFlow.displaysChangedMessage)
     }
 
+    func testTheQuestionComesForwardByOpeningTheRunningCopyOnceMore() throws {
+        var opened: [(app: URL, configuration: NSWorkspace.OpenConfiguration)] = []
+        AppDelegate.openOnceMore { opened.append(($0, $1)) }
+        XCTAssertEqual(opened.map(\.app), [Bundle.main.bundleURL])
+        let configuration = try XCTUnwrap(opened.first).configuration
+        XCTAssertTrue(configuration.activates)
+        XCTAssertFalse(configuration.createsNewApplicationInstance)
+        XCTAssertTrue(configuration.allowsRunningApplicationSubstitution)
+    }
+
     func testALinkCapturesThePreviousAreaItWasOpenedWith() async throws {
         let mac = FakeMac()
         let area = mac.previousArea
