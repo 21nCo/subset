@@ -358,11 +358,17 @@ final class MinutesController: ObservableObject {
             recordingPath = event.path
             let reason = event.reason ?? "ended"
             if reason == "failed" {
-                phase = .failed(lastErrorMessage ?? "The bot stopped with an error. See Details for its log.")
+                // The status card shows this text, and the file card below it shows the kept file.
+                let message = lastErrorMessage ?? "The bot stopped with an error. See Details for its log."
+                // A path with 0 bytes is a file the CLI could not check; its error message says so.
+                phase = .failed(event.path == nil || event.bytes == 0 ? message : message + " What was recorded until then is kept in the file below.")
             } else {
                 phase = .ended(reason)
             }
-            appendLog("Session ended (\(reason))\(event.bytes.map { ", \($0) bytes of audio" } ?? "").")
+            // As above: 0 bytes with a path means the file could not be checked, so no size is claimed.
+            let unchecked = reason == "failed" && event.path != nil && event.bytes == 0
+            let size = unchecked ? nil : event.bytes
+            appendLog("Session ended (\(reason))\(size.map { ", \($0) bytes of audio" } ?? "").")
         }
     }
 

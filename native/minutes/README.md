@@ -37,7 +37,7 @@ The app decodes the `@subset.dev/minutes-core` event contract (`MinutesCLI.swift
 - `state` drives the status card: `launching`/`joining` show as Joining, `in_meeting` starts the timer, and `stopping` shows as Leaving.
 - `recording` sets the file card.
 - `error` shows its `code` and `message` (for example, `[invalid_link] This Google Meet link has no meeting code…`).
-- `ended` sets Finished (`meeting_ended`, `stopped`, `page_closed`, or `time_limit`) or keeps Failed.
+- `ended` sets Finished (`meeting_ended`, `stopped`, `page_closed`, or `time_limit`) or Failed. When a failed session left a file (for example because the meeting page reloaded or the disk filled up), the status card says so and the file card shows it.
 
 `scripts/check-workspaces.mjs` fails if the Swift and TypeScript contract versions differ.
 
@@ -82,7 +82,7 @@ Controller smoke test. It uses the real controller and the real CLI, and joins n
 ```sh
 cd native/minutes/MacApp
 xcrun swiftc -swift-version 6 -o /tmp/minutes-controller-smoke MinutesCLI.swift MinutesController.swift ../Tests/ControllerSmoke/main.swift
-SUBSET_MINUTES_DATA_DIR=/tmp/minutes-smoke-data /tmp/minutes-controller-smoke   # exits 0 when invalid_link reaches the controller
+SUBSET_MINUTES_DATA_DIR=/tmp/minutes-smoke-data /tmp/minutes-controller-smoke   # exits 0 when invalid_link, and then a broken recording, reach the controller
 ```
 
 The app logs which CLI it uses and the `doctor` result to the unified log (subsystem `dev.subset.minutes`, category `cli`). It never logs the meeting link.

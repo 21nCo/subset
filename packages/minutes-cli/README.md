@@ -32,6 +32,8 @@ node packages/minutes-cli/dist/cli.mjs doctor
 
 Exit status: `0` on success (including a stopped session), `1` when a session or required check fails, and `2` for an invalid command or meeting link.
 
+If the meeting page reloads after the bot joined, or the file can no longer be written (for example on a full disk), the session ends as failed with code `capture_failed` instead of recording nothing until the meeting ends. The command prints the reason and where the part recorded until then is, `status` lists the reason, and the exit status is `1`.
+
 ### Stopping
 
 The first Ctrl-C (SIGINT), SIGTERM, or SIGHUP makes the bot finalize the file: it stops the recorder, writes the last audio slice, closes the file, leaves the meeting, and closes Chrome. Then it exits `0` with `ended` reason `stopped`. A second signal exits immediately with status 130, which can cut the recording short. With `--stop-on-stdin-close`, closing stdin has the same effect as the first signal. The macOS app uses this, so quitting the app also finalizes the recording.

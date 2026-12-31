@@ -8,7 +8,7 @@ import {
   type SessionRecord,
   type SessionState,
 } from './contract.js';
-import { MinutesError, type MeetingDriver, type MeetingPage } from './driver.js';
+import { FileNotClosedError, MinutesError, type MeetingDriver, type MeetingPage } from './driver.js';
 import { redactUrlsInText, type MeetingLink } from './link.js';
 import { createSessionId, reserveRecordingPath } from './paths.js';
 
@@ -105,7 +105,12 @@ function settlesWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
   ]).finally(() => clearTimeout(timer));
 }
 
-const fileSize = (file: string) => stat(file).then((info) => info.size, () => 0);
+/** The file's size, or null when it cannot be read within `ms` (missing, or on a drive that dropped out or hangs). */
+async function fileSize(file: string, ms = 10_000): Promise<number | null> {
+  let size: number | null = null;
+  await settlesWithin(stat(file).then((info) => { size = info.size; }), ms);
+  return size;
+}
 
 /** Runs one bot session from launch to a finalized recording. Never throws; the result and events describe failures. */
 export async function runMeetingSession(options: RunSessionOptions): Promise<SessionResult> {
@@ -230,10 +235,25 @@ export async function runMeetingSession(options: RunSessionOptions): Promise<Ses
       bytes = await page.stopCapture();
       if (bytes > 0) status(`Saved ${bytes} bytes of audio.`);
     } catch (error) {
-      // A recording that could not be flushed is not a success; report what is on disk.
-      bytes = await fileSize(record.outputPath);
+      // A recording that could not be flushed is not a success; report what is on disk. A session that already
+      // failed (for example because the recording broke during the meeting) has reported its cause; the same cause is
+      // not reported again. Another one is, together with the first, because `status` and the app show the last error.
+      bytes = error instanceof FileNotClosedError ? null : await fileSize(record.outputPath);
       const details = errorDetails(error);
-      reportFailure({ code: 'capture_failed', message: `The recording may be incomplete (${bytes} bytes saved): ${details.message}` });
+      const first = failure as { code: ErrorCode; message: string } | null;
+      const sameCause = first?.message === details.message;
+      if (bytes === null) {
+        // Nobody knows what the file holds, so it is neither removed below nor called empty.
+        const unchecked = 'The recording\'s file could not be checked, so it may be incomplete';
+        reportFailure({
+          code: first?.code ?? 'capture_failed',
+          message: `${first ? `${first.message.slice(0, 1_000)} ` : ''}${unchecked}${sameCause ? '.' : `: ${details.message}`}`,
+        });
+      } else if (!first) {
+        reportFailure({ code: 'capture_failed', message: `The recording may be incomplete (${bytes} bytes saved): ${details.message}` });
+      } else if (!sameCause) {
+        reportFailure({ code: first.code, message: `${first.message.slice(0, 1_000)} The recording may also be incomplete (${bytes} bytes saved): ${details.message}` });
+      }
     }
   }
   if (page) {
@@ -241,7 +261,8 @@ export async function runMeetingSession(options: RunSessionOptions): Promise<Ses
     await page.close().catch(() => {});
   }
 
-  // No audio was captured (stopped or failed before recording began): remove the empty reserved file.
+  // No audio was captured (stopped or failed before recording began, or the file's size was read as 0): remove the
+  // empty reserved file. An unknown size (null) keeps the file and its path; `ended` then reports 0 bytes.
   if (record.outputPath && (!capturing || bytes === 0)) {
     await rm(record.outputPath, { force: true }).catch(() => {});
     record.outputPath = null;
