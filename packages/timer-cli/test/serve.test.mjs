@@ -862,6 +862,38 @@ test('the desktop grants one browser, revocation closes its stream, and a restar
   assert.ok(!existsSync(join(dataDir, 'timer-browsers.json')));
 });
 
+test('showing an approved request again never lets the browser in, only its poll does', async (t) => {
+  const { dataDir } = await startTestDaemon(t);
+  const client = createClient({ dataDir, spawn: refuseSpawn });
+  let allow;
+  const answer = new Promise((resolve) => { allow = resolve; });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort(), confirm: () => answer });
+  t.after(() => host.close());
+  const { port } = host;
+  const headers = { ...PAGE, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' };
+  const first = await signIn(port, host.openingUrl());
+  const browsers = async () => (await send(port, { headers: first, path: '/api/browsers' })).json.browsers;
+  const asked = (await send(port, { headers, method: 'POST', path: '/api/browser-request', body: {} })).json;
+  const path = `/api/browser-request/${asked.id}`;
+  const own = { ...headers, 'x-subset-browser-request': asked.secret };
+  const show = () => send(port, { method: 'POST', path: `${path}/show`, headers: own, body: {} });
+  allow('yes');
+  let shown = await show();
+  for (let attempt = 0; attempt < 100 && shown.json.state !== 'yes'; attempt++) shown = await show();
+  for (const reply of [shown, await show(), await show()]) {
+    assert.deepEqual(reply.json, { state: 'yes' });
+    assert.equal(reply.headers['set-cookie'], undefined);
+  }
+  assert.equal((await browsers()).length, 1);
+  const polled = await send(port, { path, headers: own });
+  assert.equal(polled.json.state, 'yes');
+  assert.ok(polled.json.session && polled.headers['set-cookie']);
+  assert.equal((await browsers()).length, 2);
+  assert.equal((await show()).status, 404);
+  assert.equal((await send(port, { path, headers: own })).status, 404);
+  assert.equal((await browsers()).length, 2);
+});
+
 test('Timer uses the first plain name Devroll assigns and accepts only that plain name', async (t) => {
   const { port, host } = await servedDaemon(t);
   const called = [];
