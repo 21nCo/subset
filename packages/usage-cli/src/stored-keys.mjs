@@ -84,30 +84,33 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
     return read.state === 'ok' ? read.value.names : read.state === 'missing' ? [] : null;
   }
 
-  /** The text of all accounts, or null when one of the files cannot be read and nothing is known about it. */
-  async function accountsText() {
-    let text = '';
+  /** References in the account files, or null when one of the files cannot be read. */
+  async function accountReferences() {
+    const references = new Set();
     for (const [accountFile, isValid] of accountFiles) {
       const read = await readStateFile(accountFile, isValid);
-      if (read.state === 'ok') text += JSON.stringify(read.value);
-      else if (read.state !== 'missing') return null;
+      if (read.state === 'ok') {
+        const rows = Array.isArray(read.value) ? read.value : read.value.accounts;
+        for (const name of storedNamesIn(rows.map((row) => isRecord(row) ? { ...row, label: undefined } : row))) references.add(name);
+      } else if (read.state !== 'missing') return null;
     }
-    return text;
+    return references;
   }
 
   /**
-   * Deletes the listed keys that no account names. It never throws. `keepList` leaves the list to the program it belongs to.
+   * Deletes the listed keys that no account names. Only a failed `still` check throws. `keepList` leaves the list to the program it belongs to.
    * @returns {Promise<string[] | null>} the names whose key may still be there, or null when that is not known
    */
-  async function sweep({ keepList = false } = {}) {
+  async function sweep({ keepList = false, still } = {}) {
     const names = await listed();
     if (!names?.length) return names;
-    const text = await accountsText();
-    if (text === null) return names;
+    const references = await accountReferences();
+    if (references === null) return names;
+    still?.();
     const left = [];
     let down = false;
     for (const name of names) {
-      if (text.includes(name)) continue;
+      if (references.has(name)) continue;
       if (!down) {
         try { await keyStore.remove(name); continue; }
         // A store that is locked or refuses would ask the person again for each key.

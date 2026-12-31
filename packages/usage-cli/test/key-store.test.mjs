@@ -65,6 +65,15 @@ test('a hanging library ends in time, and the next call still gets its turn', { 
   assert.equal(await store.get('NAME'), 'test-key-one');
 });
 
+test('a removal whose store opens after the deadline never runs', { timeout: 5_000 }, async () => {
+  const memory = createMemoryKeyStore({ entries: new Map([['NAME', 'test-key-one']]) });
+  const pending = Promise.withResolvers();
+  const store = createKeyStore({ timeoutMs: 20, load: async () => ({ openKeyStore: () => pending.promise }) });
+  await assert.rejects(store.remove('NAME'), reason('failed'));
+  pending.resolve(memory);
+  assert.equal(await store.get('NAME'), 'test-key-one');
+});
+
 test('calls run one after the other', { timeout: 5_000 }, async () => {
   let active = 0;
   let most = 0;

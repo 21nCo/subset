@@ -26,6 +26,7 @@ async function start(t, { provider = 'export const answer = () => ({ status: 503
     SUBSET_USAGE_PROFILES_FILE: join(root, 'config/profiles.json'), CLAUDE_CONFIG_DIR: join(root, 'claude'), WORK_OPENROUTER_KEY: other,
     NODE_OPTIONS: `${noDevFn} --import=${new URL('stand-ins.mjs', import.meta.url).href}` };
   delete env.SUBSET_COMMAND;
+  env.CODEX_HOME = join(env.HOME, '.codex');
   await mkdir(env.HOME);
   // Stand-ins for programs of this computer, found before the real ones.
   await mkdir(join(root, 'bin'));
@@ -210,6 +211,96 @@ async function letIn({ at, server, json }) {
   return { ...own, Cookie: cookieOf(given.response), 'X-Subset-Session': given.body.session };
 }
 async function until(done) { while (!await done()) await wait(20); }
+
+async function reached(path) {
+  for (let attempt = 0; attempt < 250; attempt++) {
+    if (await access(path).then(() => true, () => false)) return;
+    await wait(20);
+  }
+  assert.fail(`Did not reach ${path}`);
+}
+
+test('reopening an approved request leaves its one session for the poll', { timeout: 30_000 }, async (t) => {
+  const { at, server, json } = await start(t);
+  await server.signIn();
+  const asked = (await json('/api/browser-request', 'POST', {}, server.base, own)).body;
+  await writeFile(join(at, 'confirm'), 'yes');
+  const headers = { ...own, 'X-Subset-Browser-Request': asked.secret };
+  const path = `/api/browser-request/${asked.id}`;
+  let shown;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    shown = await json(path + '/show', 'POST', {}, server.base, headers);
+    if (shown.body.state === 'yes') break;
+    await wait(20);
+  }
+  assert.deepEqual(shown.body, { state: 'yes' });
+  assert.equal(shown.response.headers.get('set-cookie'), null);
+  const polled = await json(path, 'GET', undefined, server.base, headers);
+  assert.equal(polled.body.state, 'yes');
+  assert.ok(polled.body.session);
+  assert.equal((await json(path, 'GET', undefined, server.base, headers)).status, 404);
+  assert.equal((await json('/api/browsers')).body.browsers.length, 2);
+});
+
+test('a revoked browser cannot change consent after reading preferences', { timeout: 30_000 }, async (t) => {
+  const used = await start(t, { provider: `import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const { readFile } = fs.promises;
+    const at = process.env.STAND_IN;
+    fs.promises.readFile = async (path, ...args) => {
+      if (String(path).endsWith('usage-preferences.json') && fs.existsSync(at + '/hold')) {
+        fs.writeFileSync(at + '/held', '');
+        while (fs.existsSync(at + '/hold')) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return readFile(path, ...args);
+    };
+    syncBuiltinESMExports();
+    export const answer = () => ({ status: 503, body: {} });` });
+  const { at, server, json } = used;
+  await server.signIn();
+  const session = await letIn(used);
+  await writeFile(join(at, 'hold'), '');
+  const editing = json('/api/preferences', 'PUT', { localCredentials: true }, server.base, session);
+  try {
+    await reached(join(at, 'held'));
+    assert.equal((await json('/api/browsers', 'DELETE', { confirmation: 'others' })).body.removed.length, 1);
+  } finally { await rm(join(at, 'hold')); }
+  assert.equal((await editing).status, 401);
+  assert.deepEqual((await json('/api/preferences')).body, { localCredentials: false, localCredentialsChosen: false });
+});
+
+test('a revoked browser cannot spend a reset after Codex has read its credits', { timeout: 30_000, skip: process.platform === 'win32' }, async (t) => {
+  const used = await start(t, { tools: { codex: `import { existsSync, writeFileSync } from 'node:fs';
+    import { createInterface } from 'node:readline';
+    const at = process.env.STAND_IN;
+    for await (const line of createInterface({ input: process.stdin })) {
+      const { id, method } = JSON.parse(line);
+      if (id === undefined) continue;
+      if (method === 'account/rateLimits/read') {
+        writeFileSync(at + '/held', '');
+        while (!existsSync(at + '/go')) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      if (method === 'account/rateLimitResetCredit/consume') writeFileSync(at + '/spent', '');
+      console.log(JSON.stringify({ id, result: { outcome: 'reset' } }));
+    }` } });
+  const { at, env, server, json } = used;
+  await mkdir(env.CODEX_HOME);
+  await mkdir(join(used.root, 'config'), { recursive: true });
+  await writeFile(env.SUBSET_USAGE_PROFILES_FILE, JSON.stringify([{ id: 'chat', codexHome: env.CODEX_HOME }]));
+  await server.signIn();
+  assert.equal((await json('/api/preferences', 'PUT', { localCredentials: true })).status, 200);
+  const session = await letIn(used);
+  const idempotencyKey = '00000000-0000-4000-8000-000000000001';
+  const resetting = json('/api/profiles/chat/reset', 'POST', { idempotencyKey }, server.base, session);
+  try {
+    await reached(join(at, 'held'));
+    assert.equal((await json('/api/browsers', 'DELETE', { confirmation: 'others' })).body.removed.length, 1);
+  } finally { await writeFile(join(at, 'go'), ''); }
+  assert.equal((await resetting).status, 401);
+  await assert.rejects(access(join(at, 'spent')), { code: 'ENOENT' });
+  assert.deepEqual((await json('/api/profiles/chat/reset', 'POST', { idempotencyKey })).body, { outcome: 'reset' });
+  await access(join(at, 'spent'));
+});
 
 test('a browser that is removed while its removal of an account waits removes nothing', { timeout: 30_000 }, async (t) => {
   const used = await start(t);
@@ -407,6 +498,30 @@ test('a pasted key goes to the key store only, and never comes back', { timeout:
 
   const everything = [...answers.map((text, index) => [`answer ${index}`, text]), ['stdout', server.stdout()], ['stderr', server.stderr()], ['status', run.stdout + run.stderr], ...await texts(root, at)];
   for (const [name, text] of everything) for (const secret of [key, other, 'test-key-refused', '_STORED_'].slice(0, name.includes('usage-accounts.json') ? 3 : 4)) assert.ok(!text.includes(secret), `${name} holds ${secret}`);
+});
+
+for (const scoped of [false, true]) test(`checked Vercel key save requires its own budget answer (scope: ${scoped})`, { timeout: 30_000 }, async (t) => {
+  const { at, server, json } = await start(t, { provider: `export const answer = (url, headers) => {
+    if (url === 'https://ai-gateway.vercel.sh/v1/credits') return { body: { balance: '12' } };
+    if (url.startsWith('https://api.vercel.com/ai-gateway/budgets/list')) {
+      return ['Bearer test-key-good-team', 'Bearer test-key-two'].includes(headers.Authorization) ? { body: { budgets: [] } } : { status: 401, body: {} };
+    }
+    throw new Error('Unexpected provider request');
+  };` });
+  await server.signIn();
+  const added = await json('/api/profiles', 'POST', { provider: 'vercel-ai-gateway', keys: { gateway: key, ...(scoped ? { team: other } : {}) },
+    ...(scoped ? { scope: 'team_example' } : {}) });
+  assert.equal(added.status, 201);
+  const path = `/api/profiles/${added.body.id}/keys`;
+  const stored = () => readFile(join(at, 'keys.json'), 'utf8');
+  const before = await stored();
+  const response = await json(path, 'PUT', { keys: { team: 'test-key-refused' } });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.saved, false);
+  assert.ok(response.body.check.errors.some(({ kind }) => kind === 'wrong_scope'));
+  assert.equal(await stored(), before);
+  if (scoped) assert.equal((await json(path, 'PUT', { keys: { team: 'test-key-good-team' } })).body.saved, true);
+  assert.equal((await json(path, 'PUT', { keys: { team: 'test-key-refused' }, unchecked: true })).body.saved, true);
 });
 
 test('a check that nobody answered is made again, an answered one is not', { timeout: 30_000 }, async (t) => {

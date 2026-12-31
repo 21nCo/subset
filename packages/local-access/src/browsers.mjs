@@ -82,14 +82,22 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
     },
     /** Lets a browser in. The cookie's value and the page's key are given out here only. */
     async add({ name, https, lasting }) {
-      while (records.size >= MAX_BROWSERS) records.delete([...records.values()].sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0].id);
+      let evictedLasting = false;
+      while (records.size >= MAX_BROWSERS) {
+        const oldest = [...records.values()].sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
+        evictedLasting ||= oldest.lasting;
+        records.delete(oldest.id);
+      }
       const id = randomUUID();
       const cookie = secret();
       const key = secret();
       const record = { id, name, https, lasting, addedAt: now(), lastUsedAt: now(), cookieDigest: digest(cookie), keyDigest: digest(key) };
       records.set(id, record);
       // One that cannot be written is let in all the same, until the program stops.
-      if (lasting) await save().catch(() => { record.lasting = false; });
+      if (lasting || evictedLasting) await save().catch(async () => {
+        record.lasting = false;
+        if (evictedLasting) await rm(file, { force: true });
+      });
       return { id, cookie, key, lasting: record.lasting };
     },
     /** The id of the browser whose cookie AND page key a request carries, or null. `name` is what it calls itself now. */

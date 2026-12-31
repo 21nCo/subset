@@ -58,10 +58,16 @@ export function createKeyStore({ service = 'Subset Usage', load = () => import('
   function call(run) {
     const next = tail.then(async () => {
       let timer;
+      const limit = timeoutMs + Math.min(timeoutMs, 5_000);
+      const deadline = performance.now() + limit;
       const late = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new KeyStoreError('failed')), timeoutMs + Math.min(timeoutMs, 5_000));
+        timer = setTimeout(() => reject(new KeyStoreError('failed')), limit);
       });
-      try { return await Promise.race([open().then(run), late]); }
+      const ready = open().then((store) => {
+        if (performance.now() >= deadline) throw new KeyStoreError('failed');
+        return run(store);
+      });
+      try { return await Promise.race([ready, late]); }
       catch (error) { throw new KeyStoreError(reasonOf(error)); }
       finally { clearTimeout(timer); }
     });

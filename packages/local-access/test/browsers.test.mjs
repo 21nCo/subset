@@ -19,6 +19,21 @@ async function fixture(t) {
   return { file, clock, make: () => createBrowsers({ file, cookie: 'test_page', now: () => clock.at }) };
 }
 
+test('evicting a lasting browser to admit a temporary one survives a restart', async (t) => {
+  const { clock, make } = await fixture(t);
+  const browsers = make();
+  const oldest = await browsers.add({ name: 'Safari', https: true, lasting: true });
+  clock.at++;
+  for (let index = 0; index < 19; index++) await browsers.add({ name: null, https: true, lasting: true });
+  const temporary = await browsers.add({ name: 'Firefox', https: true, lasting: false });
+  assert.equal(browsers.accepts(header(oldest.cookie, named), oldest.key, named), null);
+  const restarted = make();
+  await restarted.settle(true);
+  assert.equal(restarted.accepts(header(oldest.cookie, named), oldest.key, named), null);
+  assert.equal(restarted.accepts(header(temporary.cookie, named), temporary.key, named), null);
+  assert.equal(restarted.list().length, 19);
+});
+
 test('a browser needs its own cookie and its own page key together, on the address it was allowed for', async (t) => {
   const { file, clock, make } = await fixture(t);
   const browsers = make();

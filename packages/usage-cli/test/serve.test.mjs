@@ -227,6 +227,13 @@ for (const platform of ['darwin', 'linux']) test(`the program that opens the bro
   assert.equal((await exchange(link)).status, 200);
 });
 
+test('the README describes the printed-link behavior on Linux and Windows', async () => {
+  const docs = await readFile(join(hostDirectory, 'README.md'), 'utf8');
+  const browsers = docs.split('## Browsers\n')[1].split('## ')[0];
+  assert.match(browsers, /On Linux, Usage tries to open the browser and also prints a one-time link/);
+  assert.match(browsers, /On Windows, open the printed link/);
+});
+
 test('no page is written where the server gives files out, nor on Windows, and the link is printed', async (t) => {
   const { root, bin, data, env } = await sandbox(t);
   const calls = join(root, 'calls');

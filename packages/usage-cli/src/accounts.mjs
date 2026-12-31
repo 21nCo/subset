@@ -103,8 +103,12 @@ export function createAccounts({
   // Preference writes are read-modify-write too; they get their own queue because profile
   // mutations (account removal) also update preferences.
   let preferenceQueue = Promise.resolve();
-  function updatePreferences(change) {
-    const operation = preferenceQueue.then(async () => writePreferences(change(await valueToReplace(preferencesFile) ?? {})));
+  function updatePreferences(change, still) {
+    const operation = preferenceQueue.then(async () => {
+      const next = change(await valueToReplace(preferencesFile, undefined, still) ?? {});
+      still?.();
+      await writePreferences(next);
+    });
     preferenceQueue = operation.catch(() => {});
     return operation;
   }
@@ -147,6 +151,11 @@ export function createAccounts({
   const changesOf = (name) => createKeyChanges({ file: join(directory, listName + name), keyStore,
     accountFiles: [...new Set([join(directory, name), profilesFile])].map((file) => [file, Array.isArray]).concat([[accountsFile(directory), validAccounts]]) });
   const keyChanges = changesOf(basename(profilesFile));
+  async function otherKeyChanges() {
+    const names = await readdir(directory);
+    return names.filter((name) => name.startsWith(listName) && !isStateCopy(name) && name !== listName + basename(profilesFile))
+      .map((name) => changesOf(name.slice(listName.length)));
+  }
   async function profiles() {
     const present = await presentProfiles();
     for (const profile of present) if (profile.provider === 'codex-chatgpt') {
@@ -259,7 +268,7 @@ export function createAccounts({
 
   const renameProfile = (id, label) => patchProfile(id, { label });
 
-  async function patchProfile(id, input) {
+  async function patchProfile(id, input, still) {
     if (typeof id !== 'string' || !validId.test(id)) throw new Error('Invalid account ID.');
     if (!object(input) || Object.keys(input).some((key) => key !== 'label'
       && (!['hidden', 'pinned'].includes(key) || typeof input[key] !== 'boolean'))) {
@@ -273,10 +282,11 @@ export function createAccounts({
     }
     return mutate(async (existing, keys) => {
       const index = existing.findIndex((item) => item.id === id);
+      still?.();
       const updated = index < 0 ? await keys.change(id, changes) : edited(existing[index], changes);
       if (index >= 0) existing[index] = updated;
       return { next: index >= 0 ? existing : null, result: { id, label: updated.label, ...marksOf(updated) } };
-    });
+    }, still);
   }
 
   async function removeProfile(id, still) {
@@ -505,8 +515,11 @@ export function createAccounts({
       const fields = adapter.info.credentials.filter(({ slot }) => keyKind(credentials[slot]) === 'stored');
       if (!fields.length) {
         // Asked again after the store did not delete the key: only its answer says that the key is gone.
-        const left = await keyChanges.sweep();
-        if (!left || left.length) throw keyLeft(oldKeyLeft);
+        const others = keys.profiles.includes(profile) ? await otherKeyChanges() : [];
+        for (const changes of [keyChanges, ...others]) {
+          const left = await changes.sweep({ keepList: changes !== keyChanges, still });
+          if (!left || left.length) throw keyLeft(oldKeyLeft);
+        }
         return { result: { id } };
       }
       for (const { slot, suggestedEnv, required } of fields) {
@@ -559,9 +572,7 @@ export function createAccounts({
     if (await keyChanges.waiting()) await withAccountLock(directory, () => keyChanges.sweep());
     // The accounts with keys are shared by all profiles files of the folder, so a key that another one left is deleted too.
     // A copy of a list is no list: its name does not say which accounts the keys belong to.
-    const others = (await readdir(directory).catch(() => [])).filter((name) => name.startsWith(listName) && !isStateCopy(name) && name !== listName + basename(profilesFile));
-    for (const name of others) {
-      const changes = changesOf(name.slice(listName.length));
+    for (const changes of await otherKeyChanges()) {
       if (await changes.waiting()) await withAccountLock(directory, () => changes.sweep({ keepList: true }));
     }
   });
@@ -572,7 +583,7 @@ export function createAccounts({
   }
 
   const loginStartOffered = async () => (await preferences()).loginStartOffered === true;
-  const endLoginStartOffer = () => updatePreferences((current) => ({ ...current, loginStartOffered: true }));
+  const endLoginStartOffer = (still) => updatePreferences((current) => ({ ...current, loginStartOffered: true }), still);
 
   async function setDefaultClaudeDismissed(dismissed) {
     await updatePreferences((current) => ({ ...current, defaultClaudeDismissed: dismissed }));
@@ -637,9 +648,9 @@ export function createAccounts({
   const canReadLocal = async (profile) => independentUsage(profile) || (await usagePreferences()).localCredentials;
   const requireLocal = async (profile) => { if (!await canReadLocal(profile)) throw new Error(localSignInsOff); };
 
-  async function setUsagePreferences(input) {
+  async function setUsagePreferences(input, still) {
     if (!object(input) || Object.keys(input).some((key) => key !== 'localCredentials') || typeof input.localCredentials !== 'boolean') throw new Error('Invalid settings.');
-    await updatePreferences((current) => ({ ...current, localCredentials: input.localCredentials }));
+    await updatePreferences((current) => ({ ...current, localCredentials: input.localCredentials }), still);
     return usagePreferences();
   }
 
@@ -754,7 +765,7 @@ export function createAccounts({
     return { state: chain ? 'replaced' : 'not-installed', settingsFile, chained: false, existing: !!current };
   }
 
-  async function installCollector(id, command) {
+  async function installCollector(id, command, still) {
     if (typeof id !== 'string' || !validId.test(id)) throw new Error('Invalid account ID.');
     const profile = (await profiles()).find((item) => item.id === id);
     if (!profile) throw new Error('Account was not found.');
@@ -773,12 +784,17 @@ export function createAccounts({
     const previous = current && typeof current.command === 'string' && !replacedId ? current
       : (replacedId ? (await readChain(replacedId))?.previous : null) ?? (await readChain(id))?.previous ?? null;
     // The first backup holds the settings from before any collector; later installs keep it.
-    try { await writeFile(`${settingsFile}.subset-backup`, await readFile(settingsFile), { mode: 0o600, flag: 'wx' }); }
+    try {
+      const backup = await readFile(settingsFile);
+      still?.();
+      await writeFile(`${settingsFile}.subset-backup`, backup, { mode: 0o600, flag: 'wx' });
+    }
     catch (error) { if (error?.code !== 'ENOENT' && error?.code !== 'EEXIST') throw new Error('Could not back up the CLI settings file.', { cause: error }); }
     const { command: _command, type: _type, ...rest } = current ?? {};
     // The record of the previous line comes first, so the collector always finds it. Without the
     // settings change there is no collector, so a failure puts the earlier record back.
-    const recorded = await valueToReplace(chainFile(id));
+    const recorded = await valueToReplace(chainFile(id), undefined, still);
+    still?.();
     await writeChain(id, { command, settingsFile, previous, installedAt: new Date().toISOString() });
     try { await writeSettings(settingsFile, { ...settings, statusLine: { ...rest, type: 'command', command } }); }
     catch (error) {
@@ -789,11 +805,12 @@ export function createAccounts({
     return { id, state: 'installed' };
   }
 
-  async function uninstallCollector(id) {
+  async function uninstallCollector(id, still) {
     if (typeof id !== 'string' || !validId.test(id)) throw new Error('Invalid account ID.');
     const chain = await readChain(id);
     if (!chain) return { id, state: 'not-installed' };
     const settings = await readSettings(chain.settingsFile);
+    still?.();
     // Leave settings alone when another tool has since replaced the collector.
     if (object(settings.statusLine)?.command === chain.command) {
       const next = { ...settings };
@@ -910,7 +927,7 @@ export function createAccounts({
     return swept;
   }
 
-  async function startLogin(rawLabel) {
+  async function startLogin(rawLabel, still) {
     const label = labelOf(rawLabel);
     if (label === null) throw new Error('Enter an account name of at most 80 characters.');
     if ([...connections.values()].some((item) => item.state === 'starting' || item.state === 'pending' || item.state === 'validating')) throw new Error('Finish or cancel the current sign-in first.');
@@ -968,6 +985,7 @@ export function createAccounts({
       await record.client.request('initialize', { clientInfo: { name: 'subset_usage', title: 'Subset Usage', version: '0.0.0' } });
       ensureStarting();
       record.client.notify('initialized');
+      still?.();
       const response = object(await record.client.request('account/login/start', { type: 'chatgpt', useHostedLoginSuccessPage: true, appBrand: 'chatgpt' }));
       ensureStarting();
       const url = new URL(response?.authUrl ?? '');

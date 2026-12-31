@@ -216,8 +216,13 @@ export function createReader({ now = Date.now, clock = now, env = process.env, f
           const lost = missing.find(({ slot }) => adapter.info.credentials.find((field) => field.slot === slot)?.required !== false);
           if (lost) return withoutKey(profile, lost.reason, previous);
           const { invalid: kind, context: requests } = stored.length ? prepareRequests(adapter, profile, { now, env: own, fetch, paused }) : prepared;
+          const probe = context.probe && { ...requests, async request(id, args) {
+            const answer = await requests.request(id, args);
+            context.probe.set(id, answer.ok);
+            return answer;
+          } };
           const answer = kind ? { parts: [{ callId: '', measures: [], error: { kind, message: invalidMessage[kind], retryAfterMs: null } }] }
-            : await adapter.read(profile, requests);
+            : await adapter.read(profile, probe || requests);
           if (!stored.length) return buildAccount(adapter, profile, answer, now(), previous);
           const result = withLastParts(adapter, answer, missing, previous);
           return withStoredTexts(adapter, buildAccount(adapter, profile, result, now(), previous), result, stored, missing);

@@ -29,12 +29,13 @@ export const setAsidePrefix = (file) => `${file}.unreadable-`;
 export const isStateCopy = (name) => /\.unreadable-\d{4}-\d\d-\d\dT[\d.-]+Z-[\da-f]{8}$|\.[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.tmp$/.test(name);
 
 /** The file's value to change and write back, or undefined when there is none. An unreadable file is renamed aside first. */
-export async function valueToReplace(file, isValid) {
+export async function valueToReplace(file, isValid, still) {
   const read = await readStateFile(file, isValid);
   if (read.state === 'ok') return read.value;
   if (read.state === 'failed') throw read.error;
   if (read.state === 'unreadable') {
     const aside = `${setAsidePrefix(file)}${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
+    still?.();
     await rename(file, aside);
     process.stderr.write(`${file} could not be read and was kept as ${aside}\n`);
   }
