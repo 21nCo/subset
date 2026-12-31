@@ -201,6 +201,82 @@ test('a removal and the last step of saving a key take turns', { timeout: 30_000
   assert.deepEqual(Object.values(JSON.parse(await readFile(join(at, 'keys.json'), 'utf8'))), [key]);
 });
 
+/** The headers of another browser that the window lets in. */
+async function letIn({ at, server, json }) {
+  const asked = (await json('/api/browser-request', 'POST', {}, server.base, own)).body;
+  await writeFile(join(at, 'confirm'), 'yes');
+  let given;
+  do { await wait(20); given = await json(`/api/browser-request/${asked.id}`, 'GET', undefined, server.base, { ...own, 'X-Subset-Browser-Request': asked.secret }); } while (given.body.state === 'waiting');
+  return { ...own, Cookie: cookieOf(given.response), 'X-Subset-Session': given.body.session };
+}
+async function until(done) { while (!await done()) await wait(20); }
+
+test('a browser that is removed while its removal of an account waits removes nothing', { timeout: 30_000 }, async (t) => {
+  const used = await start(t);
+  const { at, server, json } = used;
+  await server.signIn();
+  const { id: account } = (await json('/api/profiles', 'POST', { provider: 'openrouter', label: 'Work', credentials: { key: 'WORK_OPENROUTER_KEY' } })).body;
+  const session = await letIn(used);
+  // A key that is being stored holds the queue.
+  await writeFile(join(at, 'hold-set'), '');
+  const saving = json(`/api/profiles/${account}/keys`, 'PUT', { keys: { key }, unchecked: true });
+  await until(() => access(join(at, 'held')).then(() => true, () => false));
+  const removing = json(`/api/profiles/${account}`, 'DELETE', { confirmation: account }, server.base, session);
+  await wait(300);
+  const out = json('/api/browsers', 'DELETE', { confirmation: 'others' });
+  await until(async () => (await json('/api/preferences', 'GET', undefined, server.base, session)).status === 401);
+  await rm(join(at, 'hold-set'));
+  assert.equal((await saving).status, 200);
+  assert.equal((await removing).status, 401);
+  assert.equal((await out).body.removed.length, 1);
+  assert.deepEqual((await json('/api/profiles')).body.profiles.map((item) => item.id), [account]);
+  assert.deepEqual(Object.values(JSON.parse(await readFile(join(at, 'keys.json'), 'utf8'))), [key]);
+  // A browser that is still allowed removes it.
+  assert.equal((await json(`/api/profiles/${account}`, 'DELETE', { confirmation: account })).status, 200);
+  assert.deepEqual((await json('/api/profiles')).body.profiles, []);
+});
+
+test('a browser that is removed while its clearing of the history waits clears nothing', { timeout: 30_000 }, async (t) => {
+  // The write of one history waits for `hold-write`, that of the other does not; the provider for `hold-read`.
+  const used = await start(t, { provider: `import fs, { existsSync, writeFileSync } from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const hold = async (name) => { while (existsSync(process.env.STAND_IN + '/hold-' + name)) { writeFileSync(process.env.STAND_IN + '/held-' + name, ''); await new Promise((resolve) => setTimeout(resolve, 20)); } };
+    const { rename } = fs.promises;
+    fs.promises.rename = async (from, to) => { if (String(to).endsWith('usage-measures.json')) await hold('write'); return rename(from, to); };
+    syncBuiltinESMExports();
+    process.env.HOME_OPENROUTER_KEY = 'test-key-three';
+    export const answer = async () => { await hold('read'); return { body: { data: { total_credits: 10, total_usage: 4 } } }; };` });
+  const { at, server, json } = used;
+  await server.signIn();
+  const add = async (label, name) => (await json('/api/profiles', 'POST', { provider: 'openrouter', label, credentials: { key: name } })).body.id;
+  const recorded = async () => Object.keys((await json('/api/measure-history')).body.series).sort();
+  const held = (name) => until(() => access(join(at, `held-${name}`)).then(() => true, () => false));
+  const first = await add('Work', 'WORK_OPENROUTER_KEY');
+  const session = await letIn(used);
+  await writeFile(join(at, 'hold-write'), '');
+  const writing = json('/api/status');
+  await held('write');
+  // A second read has begun too, and its points must still be saved.
+  await writeFile(join(at, 'hold-read'), '');
+  const second = await add('Home', 'HOME_OPENROUTER_KEY');
+  const reading = json('/api/status');
+  await held('read');
+  const clearing = json('/api/history', 'DELETE', undefined, server.base, session);
+  await wait(300);
+  assert.equal((await json('/api/browsers', 'DELETE', { confirmation: 'others' })).body.removed.length, 1);
+  await rm(join(at, 'hold-write'));
+  assert.equal((await clearing).status, 401);
+  await writing;
+  assert.deepEqual(await recorded(), [first]);
+  await access(join(used.root, 'data/usage-history.json'));
+  await rm(join(at, 'hold-read'));
+  await reading;
+  assert.deepEqual(await recorded(), [first, second].sort());
+  // A browser that is still allowed clears it.
+  assert.equal((await json('/api/history', 'DELETE')).status, 200);
+  assert.deepEqual(await recorded(), []);
+});
+
 test('a browser that is removed while its request asks Codex or Claude Code adds no account', { timeout: 30_000 }, async (t) => {
   const held = (name) => `import { existsSync, writeFileSync } from 'node:fs'; import readline from 'node:readline';
 const go = async () => { writeFileSync(process.env.STAND_IN + '/asked-${name}', ''); while (!existsSync(process.env.STAND_IN + '/go')) await new Promise((resolve) => setTimeout(resolve, 20)); };

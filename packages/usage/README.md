@@ -84,4 +84,4 @@ In **Add account**, choose **Cursor team**. Paste a team Admin API key and enter
 
 ## Superfunctions packages
 
-Usage uses `@devroll/dev@0.1.1` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain`.
+Usage uses `@devroll/dev@0.1.1` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain@0.1.0`.

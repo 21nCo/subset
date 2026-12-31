@@ -78,13 +78,14 @@ function historyStore(name, valid, empty, record, remove) {
   function update(change) {
     const writing = queue.then(async () => {
       const { independent = empty(), ...history } = await valueToReplace(file, (value) => value && validStored(value)) ?? empty();
-      await writeStateFile(file, JSON.stringify(await change(history, independent)));
+      const next = await change(history, independent);
+      if (next) await writeStateFile(file, JSON.stringify(next));
     });
     queue = writing.catch((error) => logFailure('saving ' + name, error));
     return writing;
   }
-  function clear() {
-    const clearing = queue.then(async () => {
+  function clear(allowed) {
+    const clearing = queue.then(() => allowed).then(async () => {
       const names = await readdir(dataRoot);
       for (const entry of names) if (entry.startsWith(basename(setAsidePrefix(file)))) await rm(resolve(dataRoot, entry), { force: true });
       await rm(file, { force: true });
@@ -93,9 +94,9 @@ function historyStore(name, valid, empty, record, remove) {
     return clearing;
   }
   return {
-    stored, load: () => read().catch(empty), clear,
+    stored, load: () => read().catch(empty), clear, settled: () => queue,
     // A history error must not hide current usage. Explicit deletion reports it.
-    record: (current, safe, days) => update(async (history, independent) => ({
+    record: (current, safe, days, wanted) => update(async (history, independent) => wanted() && ({
       ...record(history, await canReadLocal() ? current : safe, days),
       independent: record(independent, safe, days),
     })).catch(() => {}),
@@ -130,7 +131,7 @@ async function recordedStatus() {
     if (recording.has(removed)) {
       const kept = { ...current, accounts: current.accounts.filter(({ id }) => !removed.has(id) && !aliases.has(id)) };
       const safe = { ...kept, accounts: kept.accounts.filter(({ id }) => independentIds.has(id)) };
-      await Promise.all(histories.map((history) => history.record(kept, safe, spendDays)));
+      await Promise.all(histories.map((history) => history.record(kept, safe, spendDays, () => recording.has(removed))));
     }
     return localCredentials && !await canReadLocal() ? status({ localCredentials: false }) : current;
   } finally { recording.delete(removed); }
@@ -718,8 +719,9 @@ if (flag('--help') || flag('-h')) {
         if (path === '/api/profiles/claude-default' && request.method === 'POST') { json(response, 201, await accounts.ensureDefaultClaude({ force: true, still: stillIn })); return; }
         if (path === '/api/preferences' && request.method === 'PUT') { json(response, 200, await accounts.setUsagePreferences(await readBody())); return; }
         if (path === '/api/history' && request.method === 'DELETE') {
-          recording.clear();
-          await Promise.all(histories.map((history) => history.clear()));
+          // Both histories wait for their turn, so that either both are cleared or none.
+          const allowed = Promise.all(histories.map((history) => history.settled())).then(() => { stillIn(); recording.clear(); });
+          await Promise.all(histories.map((history) => history.clear(allowed)));
           json(response, 200, { cleared: true }); return;
         }
         const resetMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/reset$/);
@@ -747,7 +749,7 @@ if (flag('--help') || flag('-h')) {
           const body = await readBody();
           if (body?.confirmation !== profileMatch[1]) throw new Error('Invalid account ID.');
           let keyLeft;
-          const removed = await accounts.removeProfile(profileMatch[1]).catch((error) => {
+          const removed = await accounts.removeProfile(profileMatch[1], stillIn).catch((error) => {
             // The account is gone all the same, and so must be its history.
             if (error?.message !== accountKeyLeft) throw error;
             keyLeft = error;
