@@ -51,7 +51,7 @@ The session always finalizes, even when it fails. It stops the recorder, waits f
 | `status` | `message` (progress text) |
 | `recording` | `path` (the WebM file, created before the join) |
 | `error` | `code` (`usage`, `invalid_link`, `chrome_not_found`, `profile_in_use`, `join_rejected`, `join_failed`, `capture_failed`, `output_unwritable`, `internal`), `message` |
-| `ended` | `reason`, `path` (or `null`), `bytes` (or `null`) |
+| `ended` | `reason`, `path` (or `null`), `bytes` (or `null`; `0` with a path when a failed session could not check the file) |
 
 `status --json` prints `{ v, kind: "minutes.status", observedAt, stateDirectory, sessions[], unreadable }`. Sessions are listed most recent first, at most 20. Each session has its record fields plus `alive` and `stale`. `stale` marks an active record whose process has exited. `doctor --json` prints `{ v, kind: "minutes.doctor", observedAt, ok, chromePath, profileDirectory, outputDirectory, checks[] }`. The checks are `node`, `chrome`, `profile`, `profile_lock`, and `output_directory`. Each check has `ok`, `required`, `detail`, and `fix`.
 
@@ -70,7 +70,7 @@ The Chrome driver launches the installed Google Chrome (or `SUBSET_MINUTES_CHROM
 - Meet uses a persistent profile (default `~/Library/Application Support/Subset Minutes/google-meet-bot-profile` on macOS; elsewhere `$XDG_DATA_HOME/subset/minutes/google-meet-bot-profile`, or `~/.local/share/subset/minutes/google-meet-bot-profile` when `XDG_DATA_HOME` is unset). Zoom uses a fresh context.
 - Audio capture is an init script that hooks `RTCPeerConnection` track events, mixes the remote audio tracks with a silent source, and records with `MediaRecorder` (WebM/Opus). Only the top-level document records, and recording starts after the join. The file therefore holds a single WebM stream, and pages loaded during the join flow add nothing. If the meeting page loads a new document after the join (a reload, not the platform's own "meeting ended" screen), or a write to the file fails, the session ends at once as `failed` with `capture_failed` and keeps the partial file, rather than recording nothing until the meeting ends.
 - The join flows wait up to 10 minutes to be admitted. A rejected or never-admitted bot fails with `join_rejected` or `join_failed` instead of reporting that it joined. Meet rejections are noticed while waiting, and a page that closes is reported as such rather than as a timeout.
-- The session reserves the recording file name atomically, removes the empty file if capture never began or produced no data, and reports `capture_failed` (with the bytes on disk) when the recording could not be flushed completely (including when the meeting page closed before the recorder handed over its last slice) or no remote audio track ever reached the recorder (for example, a meeting client that does not deliver audio through `RTCPeerConnection` tracks).
+- The session reserves the recording file name atomically, removes the empty file if capture never began or produced no data, and reports `capture_failed` (with the bytes on disk, or that the file could not be checked) when the recording could not be flushed completely (including when the meeting page closed before the recorder handed over its last slice) or no remote audio track ever reached the recorder (for example, a meeting client that does not deliver audio through `RTCPeerConnection` tracks).
 
 ## Tests
 

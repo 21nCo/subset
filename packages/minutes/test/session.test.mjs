@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -212,6 +212,35 @@ test('a recording that breaks during the meeting fails the session at once with 
   assert.match(result.path, /minutes-zoom-.*\.webm$/);
   for (const event of events) assert.equal(isMinutesEvent(event), true, JSON.stringify(event));
 });
+
+for (const returns of [true, false]) {
+  test(`a drive that drops out when the write fails keeps the recording and its path (${returns ? 'back before' : 'still away after'} the clean-up)`, async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'minutes-drive-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const out = path.join(root, 'out');
+    const away = path.join(root, 'away');
+    const broken = new MinutesError('capture_failed', 'The recording could not be written to disk.');
+    const events = [];
+    const page = {
+      startCapture: (file) => writeFile(file, 'audio'),
+      join: async () => {},
+      waitForEnd: async () => { throw broken; },
+      stopCapture: async () => { await rename(out, away); throw broken; },
+      leave: async () => {},
+      close: async () => { if (returns) await rename(away, out); },
+    };
+    const result = await runMeetingSession({
+      link: parseMeetingLink('https://zoom.us/j/1234567890').link, displayName: 'Test', outputDirectory: out,
+      profileDirectory: path.join(root, 'profile'), driver: { open: async () => page }, emit: (event) => events.push(event),
+    });
+    for (const event of events) assert.equal(isMinutesEvent(event), true, JSON.stringify(event));
+    assert.deepEqual([result.state, result.reason, result.error.code, result.bytes], ['failed', 'failed', 'capture_failed', 0]);
+    assert.equal(result.error.message, `${broken.message} The recording's file could not be checked, so it may be incomplete.`);
+    assert.equal(events.at(-1).path, result.path);
+    assert.equal(path.dirname(result.path), out);
+    assert.equal(await readFile(path.join(returns ? out : away, path.basename(result.path)), 'utf8'), 'audio');
+  });
+}
 
 test('two sessions started in the same second get different files', async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), 'minutes-reserve-'));

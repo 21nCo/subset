@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -213,4 +213,23 @@ test('a recording that breaks in the meeting is shown to the person as a failure
   assert.equal(await main({ ...io, argv: ['status'] }), 0);
   assert.match(stdout, /failed\n/);
   assert.ok(stdout.includes(`error: ${message}\n`), stdout);
+});
+
+test('a recording whose drive dropped out is never called missing: the person gets its path', async (t) => {
+  const { directory, env } = await sandbox(t);
+  const out = path.join(directory, 'out');
+  const broken = new MinutesError('capture_failed', 'The recording could not be written to disk.');
+  const page = {
+    startCapture: (file) => writeFile(file, 'audio'),
+    join: async () => {},
+    waitForEnd: async () => { throw broken; },
+    stopCapture: async () => { await rename(out, path.join(directory, 'away')); throw broken; },
+    leave: async () => {},
+    close: async () => {},
+  };
+  let stderr = '';
+  const io = { env, home: directory, stdout: () => {}, stderr: (text) => { stderr += text; }, createDriver: async () => ({ open: async () => page }) };
+  assert.equal(await main({ ...io, argv: ['join', 'https://zoom.us/j/1234567890', '--out', out] }), 1);
+  assert.match(stderr, /could not be checked\. It should be at .+\.webm\n$/);
+  assert.doesNotMatch(stderr, /No recording was written|is kept/);
 });

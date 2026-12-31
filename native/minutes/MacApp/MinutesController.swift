@@ -360,7 +360,8 @@ final class MinutesController: ObservableObject {
             if reason == "failed" {
                 // The status card shows this text, and the file card below it shows the kept file.
                 let message = lastErrorMessage ?? "The bot stopped with an error. See Details for its log."
-                phase = .failed(event.path == nil ? message : message + " What was recorded until then is kept in the file below.")
+                // A path with 0 bytes is a file the CLI could not check; its error message says so.
+                phase = .failed(event.path == nil || event.bytes == 0 ? message : message + " What was recorded until then is kept in the file below.")
             } else {
                 phase = .ended(reason)
             }
