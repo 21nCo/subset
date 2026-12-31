@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// What a `subset-screenshot://` URL can ask for. Any app or web page can open these URLs, so
@@ -56,13 +57,155 @@ struct URLCommandHandler {
     /// True while a question, an error or a file panel is open. Requests are then dropped instead
     /// of queued, so opening URLs repeatedly can neither pile up questions nor captures.
     let isBusy: @MainActor () -> Bool
+    /// Runs before the question, while the screen is still as it was when the link was opened.
+    var willAsk: @MainActor (URLCommand) -> Void = { _ in }
     let confirm: @MainActor (String) -> Bool
     let perform: @MainActor (URLCommand) -> Void
 
     func open(_ urls: [URL]) {
         // One request, one action: the rest of a batch is ignored.
         guard !isBusy(), let command = urls.lazy.compactMap(URLCommand.init(url:)).first else { return }
-        if let question = command.confirmationQuestion, !confirm(question) { return }
+        if let question = command.confirmationQuestion {
+            willAsk(command)
+            guard confirm(question) else { return }
+        }
         perform(command)
+    }
+}
+
+/// A display as it was at one moment.
+struct DisplayState: Equatable {
+    let id: CGDirectDisplayID
+    /// In global Cocoa coordinates, so another arrangement or size changes it.
+    let frame: CGRect
+    let scale: CGFloat
+}
+
+/// The picture a link asked for, fixed when the link was opened.
+struct URLCaptureTarget: Equatable {
+    /// Nil for the whole display.
+    let area: CGRect?
+    /// Nil when no display holds the area.
+    let display: DisplayState?
+
+    static func screen(at pointer: CGPoint, in displays: [DisplayState]) -> Self {
+        // The first display is the one with the menu bar.
+        Self(area: nil, display: displays.first { $0.frame.contains(pointer) } ?? displays.first)
+    }
+
+    static func area(_ area: CGRect, in displays: [DisplayState]) -> Self {
+        Self(area: area, display: displays.first { $0.frame.contains(CGPoint(x: area.midX, y: area.midY)) })
+    }
+
+    /// Whether the target is still the same place. A change to another display does not matter.
+    func isInPlace(in displays: [DisplayState]) -> Bool {
+        display.map(displays.contains) ?? false
+    }
+}
+
+/// Carries out a capture that a link asked for and the person agreed to. It captures what was meant when the link was
+/// opened, with the same app in front, or it captures nothing and says so.
+@MainActor
+final class URLCaptureFlow {
+    /// What the flow needs from the Mac and the app; tests replace it.
+    struct Environment {
+        let displays: @MainActor () -> [DisplayState]
+        let pointer: @MainActor () -> CGPoint
+        let previousArea: @MainActor () -> CGRect?
+        /// The app the person was using when the link was opened. Nil when that was Screenshot itself.
+        let appInUse: @MainActor () -> pid_t?
+        let frontmostApp: @MainActor () -> pid_t?
+        let bringToFront: @MainActor (pid_t) -> Void
+        /// Takes the picture and returns what saves, copies or shows it. Nil when no picture could be taken.
+        let takePicture: @MainActor (URLCaptureTarget) async -> (@MainActor () -> Void)?
+        let pickWindow: @MainActor () -> Void
+        let tell: @MainActor (String) -> Void
+        var pause: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    }
+
+    static let displaysChangedMessage = "Nothing was captured. The displays changed, so the screen or area the link asked for is no longer in the same place."
+    static let appNotInFrontMessage = "Nothing was captured. The app you were using did not come back to the front."
+    static let noPreviousAreaMessage = "Capture an area first, then use Capture Previous Area."
+
+    /// Gives the question's window time to disappear, so it is not in the picture.
+    static let closingTime = Duration.milliseconds(350)
+    static let checkInterval = Duration.milliseconds(50)
+    /// With `closingTime`, the app has one second to come back.
+    static let maximumChecks = 13
+
+    /// From the person's agreement until the picture is taken or the window selection is open.
+    private(set) var isRunning = false
+    private let environment: Environment
+    private var app: pid_t?
+    private var target: URLCaptureTarget?
+
+    init(environment: Environment) {
+        self.environment = environment
+    }
+
+    /// Call before the question opens.
+    func fixTarget(of command: URLCommand) {
+        app = environment.appInUse()
+        target = switch command {
+        case .captureFullscreen: .screen(at: environment.pointer(), in: environment.displays())
+        case .capturePreviousArea: environment.previousArea().map { .area($0, in: environment.displays()) }
+        default: nil
+        }
+    }
+
+    /// Call when the question has closed, whatever the answer.
+    func giveFocusBack() {
+        if let app { environment.bringToFront(app) }
+    }
+
+    /// Call once the person has agreed.
+    @discardableResult
+    func run(_ command: URLCommand) -> Task<Void, Never> {
+        isRunning = true
+        let (app, target) = (app, target)
+        return Task {
+            await capture(command, target: target, app: app)
+            isRunning = false
+        }
+    }
+
+    private func capture(_ command: URLCommand, target: URLCaptureTarget?, app: pid_t?) async {
+        guard await isBackInFront(app) else {
+            environment.tell(Self.appNotInFrontMessage)
+            return
+        }
+        // The person picks the window now, on the displays as they are now.
+        guard command != .captureWindow else {
+            environment.pickWindow()
+            return
+        }
+        guard let target else {
+            environment.tell(Self.noPreviousAreaMessage)
+            return
+        }
+        guard target.isInPlace(in: environment.displays()) else {
+            environment.tell(Self.displaysChangedMessage)
+            return
+        }
+        let keepPicture = await environment.takePicture(target)
+        // Again, because taking the picture takes a moment too.
+        guard target.isInPlace(in: environment.displays()) else {
+            environment.tell(Self.displaysChangedMessage)
+            return
+        }
+        guard let keepPicture else {
+            environment.tell(target.area == nil ? AppState.screenAccessMessage : AppState.captureFailedMessage)
+            return
+        }
+        keepPicture()
+    }
+
+    private func isBackInFront(_ app: pid_t?) async -> Bool {
+        await environment.pause(Self.closingTime)
+        guard let app else { return true }
+        for _ in 0..<Self.maximumChecks where environment.frontmostApp() != app {
+            await environment.pause(Self.checkInterval)
+        }
+        return environment.frontmostApp() == app
     }
 }

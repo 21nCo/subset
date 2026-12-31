@@ -83,6 +83,205 @@ final class ReleaseSafetyTests: XCTestCase {
         }
     }
 
+    // MARK: - What a capture link captures
+
+    /// A Mac with two displays and an app in front, for links that are opened without a real capture.
+    @MainActor
+    private final class FakeMac {
+        static let main = DisplayState(id: 1, frame: CGRect(x: 0, y: 0, width: 1000, height: 800), scale: 2)
+        static let side = DisplayState(id: 2, frame: CGRect(x: 1000, y: 0, width: 1000, height: 800), scale: 1)
+        static let safari: pid_t = 100
+        static let screenshot: pid_t = 200
+
+        var displays = [main, side]
+        var pointer = CGPoint(x: 1500, y: 400)
+        var previousArea: CGRect? = CGRect(x: 1100, y: 100, width: 200, height: 100)
+        var appInUse: pid_t? = safari
+        var frontmost = safari
+        /// How long the app takes to come back to the front. Nil: it never does.
+        var returnsAfter: Duration? = .zero
+        var givesPicture = true
+        var whileAsking: () -> Void = {}
+        var whileTakingPicture: () -> Void = {}
+
+        private(set) var waited = Duration.zero
+        private var focusWasGivenBack = false
+        private(set) var pictures: [URLCaptureTarget] = []
+        private(set) var kept = 0
+        private(set) var windowPicks = 0
+        private(set) var messages: [String] = []
+
+        private lazy var flow = URLCaptureFlow(environment: .init(
+            displays: { self.displays },
+            pointer: { self.pointer },
+            previousArea: { self.previousArea },
+            appInUse: { self.appInUse },
+            frontmostApp: { self.frontmost },
+            bringToFront: { app in
+                XCTAssertEqual(app, self.appInUse)
+                self.focusWasGivenBack = true
+                self.updateFrontmost()
+            },
+            takePicture: { target in
+                self.pictures.append(target)
+                self.whileTakingPicture()
+                guard self.givesPicture else { return nil }
+                return { self.kept += 1 }
+            },
+            pickWindow: { self.windowPicks += 1 },
+            tell: { self.messages.append($0) },
+            pause: { duration in
+                self.waited += duration
+                self.updateFrontmost()
+            }
+        ))
+
+        private func updateFrontmost() {
+            if focusWasGivenBack, let returnsAfter, waited >= returnsAfter, let appInUse { frontmost = appInUse }
+        }
+
+        func open(_ name: String, answer: Bool = true) async throws {
+            var capture: Task<Void, Never>?
+            let handler = URLCommandHandler(
+                isBusy: { self.flow.isRunning },
+                willAsk: { self.flow.fixTarget(of: $0) },
+                confirm: { _ in
+                    // The question brings Screenshot to the front.
+                    self.frontmost = Self.screenshot
+                    self.whileAsking()
+                    self.flow.giveFocusBack()
+                    return answer
+                },
+                perform: { capture = self.flow.run($0) }
+            )
+            let url = try XCTUnwrap(URL(string: "subset-screenshot://\(name)"))
+            handler.open([url])
+            // Until the picture is taken, another link is dropped.
+            let running = capture
+            if running != nil { handler.open([url]) }
+            XCTAssertEqual(capture, running)
+            await capture?.value
+            XCTAssertFalse(flow.isRunning)
+        }
+    }
+
+    private func assertNothingCaptured(_ mac: FakeMac, message: String?, line: UInt = #line) {
+        XCTAssertEqual(mac.kept, 0, line: line)
+        XCTAssertEqual(mac.windowPicks, 0, line: line)
+        XCTAssertEqual(mac.messages, message.map { [$0] } ?? [], line: line)
+    }
+
+    func testALinkCapturesTheScreenItWasOpenedOn() async throws {
+        let mac = FakeMac()
+        mac.whileAsking = { mac.pointer = CGPoint(x: 100, y: 100) }
+        try await mac.open("capture-fullscreen")
+        XCTAssertEqual(mac.pictures, [URLCaptureTarget(area: nil, display: FakeMac.side)])
+        XCTAssertEqual(mac.kept, 1)
+        XCTAssertEqual(mac.messages, [])
+    }
+
+    func testALinkCapturesThePreviousAreaItWasOpenedWith() async throws {
+        let mac = FakeMac()
+        let area = mac.previousArea
+        mac.whileAsking = { mac.previousArea = CGRect(x: 10, y: 10, width: 50, height: 50) }
+        try await mac.open("capture-previous-area")
+        XCTAssertEqual(mac.pictures, [URLCaptureTarget(area: area, display: FakeMac.side)])
+        XCTAssertEqual(mac.kept, 1)
+
+        let withoutArea = FakeMac()
+        withoutArea.previousArea = nil
+        withoutArea.whileAsking = { withoutArea.previousArea = area }
+        try await withoutArea.open("capture-previous-area")
+        XCTAssertEqual(withoutArea.pictures, [])
+        assertNothingCaptured(withoutArea, message: URLCaptureFlow.noPreviousAreaMessage)
+    }
+
+    func testAChangedDisplayCapturesNothingAndSaysSo() async throws {
+        let side = FakeMac.side
+        let changes: [(String, [DisplayState])] = [
+            ("gone", [FakeMac.main]),
+            ("moved", [FakeMac.main, DisplayState(id: 2, frame: side.frame.offsetBy(dx: 0, dy: 200), scale: 1)]),
+            ("resized", [FakeMac.main, DisplayState(id: 2, frame: CGRect(x: 1000, y: 0, width: 1200, height: 800), scale: 1)]),
+            ("rescaled", [FakeMac.main, DisplayState(id: 2, frame: side.frame, scale: 2)]),
+            ("replaced", [FakeMac.main, DisplayState(id: 3, frame: side.frame, scale: 1)]),
+        ]
+        for link in ["capture-fullscreen", "capture-previous-area"] {
+            for (change, displays) in changes {
+                let mac = FakeMac()
+                mac.whileAsking = { mac.displays = displays }
+                try await mac.open(link)
+                XCTAssertEqual(mac.pictures, [], "\(link) \(change)")
+                assertNothingCaptured(mac, message: URLCaptureFlow.displaysChangedMessage)
+
+                // The change comes while the picture is taken: the picture is thrown away.
+                let late = FakeMac()
+                late.whileTakingPicture = { late.displays = displays }
+                try await late.open(link)
+                XCTAssertEqual(late.pictures.count, 1, "\(link) \(change)")
+                assertNothingCaptured(late, message: URLCaptureFlow.displaysChangedMessage)
+            }
+        }
+    }
+
+    func testAChangeToAnotherDisplayDoesNotStopTheCapture() async throws {
+        let mac = FakeMac()
+        mac.pointer = CGPoint(x: 100, y: 100)
+        mac.whileAsking = { mac.displays = [FakeMac.main] }
+        try await mac.open("capture-fullscreen")
+        XCTAssertEqual(mac.pictures, [URLCaptureTarget(area: nil, display: FakeMac.main)])
+        XCTAssertEqual(mac.kept, 1)
+    }
+
+    func testALinkCapturesOnlyOnceTheAppIsBackInFront() async throws {
+        for link in ["capture-fullscreen", "capture-previous-area", "capture-window"] {
+            for delay in [Duration.zero, .milliseconds(700), .seconds(1)] {
+                let mac = FakeMac()
+                mac.returnsAfter = delay
+                try await mac.open(link)
+                XCTAssertEqual(mac.kept + mac.windowPicks, 1, "\(link) \(delay)")
+                XCTAssertEqual(mac.messages, [], link)
+                // At least as long as the question needs to disappear.
+                XCTAssertEqual(mac.waited, max(delay, URLCaptureFlow.closingTime), link)
+            }
+            for delay in [Duration.milliseconds(1050), nil] {
+                let mac = FakeMac()
+                mac.returnsAfter = delay
+                try await mac.open(link)
+                XCTAssertEqual(mac.pictures, [], link)
+                assertNothingCaptured(mac, message: URLCaptureFlow.appNotInFrontMessage)
+                XCTAssertEqual(mac.waited, .seconds(1), link)
+            }
+        }
+    }
+
+    func testALinkCapturesWhenScreenshotItselfWasInFront() async throws {
+        let mac = FakeMac()
+        mac.appInUse = nil
+        mac.frontmost = FakeMac.screenshot
+        try await mac.open("capture-fullscreen")
+        XCTAssertEqual(mac.kept, 1)
+        XCTAssertEqual(mac.messages, [])
+    }
+
+    func testARefusedQuestionCapturesNothingAndGivesTheFocusBack() async throws {
+        for link in ["capture-fullscreen", "capture-previous-area", "capture-window"] {
+            let mac = FakeMac()
+            try await mac.open(link, answer: false)
+            XCTAssertEqual(mac.pictures, [], link)
+            assertNothingCaptured(mac, message: nil)
+            XCTAssertEqual(mac.frontmost, FakeMac.safari, link)
+        }
+    }
+
+    func testAFailedCaptureFromALinkSaysSo() async throws {
+        for (link, message) in [("capture-fullscreen", AppState.screenAccessMessage), ("capture-previous-area", AppState.captureFailedMessage)] {
+            let mac = FakeMac()
+            mac.givesPicture = false
+            try await mac.open(link)
+            assertNothingCaptured(mac, message: message)
+        }
+    }
+
     // MARK: - Unsaved annotations
 
     private func makeImage() -> NSImage {

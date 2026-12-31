@@ -12,12 +12,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         isBusy: { [weak self] in
             // Also while an area is being selected or an agreed capture is about to be taken, so a URL can neither
             // turn a selection into a recording nor change what the picture shows.
-            NSApp.modalWindow != nil || self?.isURLCaptureWaiting == true || self?.appState.regionController.isSelecting == true
+            NSApp.modalWindow != nil || self?.urlCapture.isRunning == true || self?.appState.regionController.isSelecting == true
         },
+        willAsk: { [weak self] command in self?.urlCapture.fixTarget(of: command) },
         confirm: { [weak self] question in self?.confirmURLCommand(question) ?? false },
         perform: { [weak self] command in self?.run(command) }
     )
-    private var isURLCaptureWaiting = false
+    private lazy var urlCapture = URLCaptureFlow(environment: .init(
+        displays: ScreenCaptureService.displayStates,
+        pointer: { NSEvent.mouseLocation },
+        previousArea: { [appState] in appState.captureService.previousArea },
+        appInUse: Self.appInUse,
+        frontmostApp: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
+        bringToFront: { processID in
+            guard let app = NSRunningApplication(processIdentifier: processID) else { return }
+            NSApp.yieldActivation(to: app)
+            app.activate()
+        },
+        takePicture: { [appState] target in await appState.takePicture(of: target) },
+        pickWindow: { [appState] in appState.captureWindow(allowsUpload: false) },
+        tell: { [appState] message in appState.showError(message) }
+    ))
     /// URLs that launched the app arrive before it is set up; they wait here until it is.
     private var urlsBeforeLaunch: [URL]? = []
     private static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -341,9 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // upload from Quick Access or History.
         switch command {
         case .captureArea: appState.captureArea(allowsUpload: false)
-        case .captureWindow: appState.captureWindow(allowsUpload: false)
-        case .captureFullscreen: afterQuestionCloses { $0.captureFullscreen(allowsUpload: false) }
-        case .capturePreviousArea: afterQuestionCloses { $0.capturePreviousArea(allowsUpload: false) }
+        case .captureWindow, .captureFullscreen, .capturePreviousArea: urlCapture.run(command)
         case .recordScreen: appState.startRecording()
         case .recordGIF: appState.startRecording(format: .gif)
         case .captureText: appState.captureText()
@@ -352,19 +365,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// Leaves the question's window time to disappear, so it is not in the picture. Other URLs are dropped until the
-    /// picture is taken.
-    private func afterQuestionCloses(_ capture: @escaping @MainActor (AppState) -> Task<Void, Never>?) {
-        isURLCaptureWaiting = true
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            await capture(appState)?.value
-            isURLCaptureWaiting = false
+    /// The app the person is using, or nil when that is Screenshot. Opening a link can bring Screenshot forward before the
+    /// question; with no window of its own open, the app that still owns the menu bar is then the one in use.
+    private static func appInUse() -> pid_t? {
+        let workspace = NSWorkspace.shared
+        var app = workspace.frontmostApplication
+        if app == .current, !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
+            app = workspace.menuBarOwningApplication
         }
+        return app == .current ? nil : app?.processIdentifier
     }
 
     private func confirmURLCommand(_ question: String) -> Bool {
-        let previousApp = NSWorkspace.shared.frontmostApplication
         let alert = NSAlert()
         alert.messageText = question
         alert.informativeText = "Another app or a web page asked Screenshot to do this. The capture is then copied, saved or shown as set in Settings > General. Press ⌘Return to capture or Esc to cancel."
@@ -375,11 +387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1B}"
         NSApp.activate(ignoringOtherApps: true)
         let isConfirmed = alert.runModal() == .alertFirstButtonReturn
-        // Give the focus back, so the capture shows the app the person was using.
-        if let previousApp, previousApp != NSRunningApplication.current {
-            NSApp.yieldActivation(to: previousApp)
-            previousApp.activate()
-        }
+        urlCapture.giveFocusBack()
         return isConfirmed
     }
 }
