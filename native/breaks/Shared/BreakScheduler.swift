@@ -55,6 +55,10 @@ struct BreakScheduler: Sendable {
 
     /// Transient (not persisted): when an enabled smart-pause signal was last observed.
     private(set) var lastSignalAt: Date?
+    /// Transient: the enabled smart-pause signals of the last tick.
+    private var liveSignals: Set<PauseReason> = []
+    /// Transient: the signals a user resume overrode, with when each was last observed. They do not pause reminders.
+    private var overriddenSignals: [PauseReason: Date] = [:]
     private(set) var lastBlinkAt: Date?
     private(set) var lastPostureAt: Date?
     /// When the focus timer last started or resumed counting. Idle time before this was never counted.
@@ -102,8 +106,9 @@ struct BreakScheduler: Sendable {
         max(0, settings.snoozesAllowedPerDay - snapshot.snoozesUsedToday)
     }
 
-    /// Discipline levels do not apply to hard stops: a hard stop is never skipped, snoozed, or ended early. Nor is
-    /// a break that runs while a due stop waits for a call; it ends on time.
+    /// Discipline levels do not apply to hard stops: a hard stop is never skipped, snoozed, or ended early like a break
+    /// (only by its escape hatch or the emergency exit). Nor is a break that runs while a due stop waits for a call; it
+    /// ends on time.
     func canSkipBreak(now: Date) -> Bool {
         guard !hardStopHoldsSchedule else { return false }
         return switch settings.discipline {
@@ -217,6 +222,7 @@ struct BreakScheduler: Sendable {
     mutating func tick(now: Date, inputs: Inputs = Inputs()) -> [Event] {
         var events: [Event] = []
         resetDailyCountersIfNeeded(now: now)
+        observeSignals(inputs.signals, now: now)
 
         let wasHeldForCall = !snapshot.hardStopsWaitingForCall.isEmpty
         let hardStopEvents = advanceHardStops(now: now, inCall: inputs.signals.contains(.meeting))
@@ -254,7 +260,7 @@ struct BreakScheduler: Sendable {
             events += resume(now: now)
         }
 
-        events += applySmartPause(signals: inputs.signals, now: now)
+        events += applySmartPause(now: now)
         events += applyIdle(seconds: inputs.idleSeconds, now: now)
 
         guard snapshot.phase != .paused else {
@@ -451,6 +457,15 @@ struct BreakScheduler: Sendable {
         return [.resumed(reason)]
     }
 
+    /// Resumes because the user asked to. The smart-pause signals live at this moment are overridden: none of them pauses
+    /// reminders again until it has been gone for the grace period. Automatic resumes use `resume(now:)`.
+    mutating func resumeByUser(now: Date) -> [Event] {
+        let events = resume(now: now)
+        guard !events.isEmpty else { return [] }
+        for signal in liveSignals { overriddenSignals[signal] = now }
+        return events
+    }
+
     /// Clears today's history and counters, by the day rules of the statistics. An earlier record whose focus
     /// stretch ended today (a stop missed after midnight) stays in the history without that stretch.
     mutating func resetToday(now: Date) {
@@ -589,6 +604,18 @@ struct BreakScheduler: Sendable {
         var next = self
         let events = next.reconcileMerges(now: now)
         guard next.dismissAllowed(now: now) else { return [] }
+        self = next
+        return events + finishHardStop(.dismissed, endedAt: now, now: now)
+    }
+
+    /// Ends occurrence `occurrenceKey` of the running stop with `id` now, whatever its escape hatch allows, once the host
+    /// has confirmed the emergency exit. It is recorded as dismissed, with the stops that joined it, and never starts
+    /// again; the stop stays in the settings and its next occurrence runs. Elapsed state is settled first, as on a tick.
+    /// Returns no events, and changes nothing, when that occurrence is not running or its end has passed.
+    mutating func emergencyExitHardStop(id: UUID, occurrenceKey: Int, now: Date) -> [Event] {
+        var next = self
+        let events = next.settleElapsedHardStops(now: now)
+        guard let active = next.snapshot.activeHardStop, active.id == id, active.occurrenceKey == occurrenceKey else { return [] }
         self = next
         return events + finishHardStop(.dismissed, endedAt: now, now: now)
     }
@@ -1297,8 +1324,20 @@ struct BreakScheduler: Sendable {
 
     private static let signalPriority: [PauseReason] = [.meeting, .media, .game, .app]
 
-    private mutating func applySmartPause(signals: Set<PauseReason>, now: Date) -> [Event] {
-        let active = Self.signalPriority.first { signals.contains($0) && isEnabled($0) }
+    /// Records the live signals, and drops the override of each signal that has been gone for the grace period.
+    private mutating func observeSignals(_ signals: Set<PauseReason>, now: Date) {
+        liveSignals = signals.filter { $0.isSmartPause && isEnabled($0) }
+        for (signal, lastSeen) in overriddenSignals {
+            if liveSignals.contains(signal) {
+                overriddenSignals[signal] = now
+            } else if now.timeIntervalSince(lastSeen) >= settings.smartPause.gracePeriod {
+                overriddenSignals[signal] = nil
+            }
+        }
+    }
+
+    private mutating func applySmartPause(now: Date) -> [Event] {
+        let active = Self.signalPriority.first { liveSignals.contains($0) && overriddenSignals[$0] == nil }
         if let active {
             lastSignalAt = now
             switch snapshot.phase {

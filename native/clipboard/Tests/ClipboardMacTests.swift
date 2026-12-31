@@ -52,8 +52,9 @@ final class ClipboardMacTests: XCTestCase {
         let png = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation))?.representation(using: .png, properties: [:]))
         let item = ClipboardItem.imageItem(pngData: png)
 
-        XCTAssertTrue(item.write(to: pasteboard))
-        let recaptured = try XCTUnwrap(ClipboardItem.fromPasteboard(pasteboard, sourceApp: nil))
+        XCTAssertTrue(item.write(to: pasteboard, image: item.imageRepresentations()))
+        let capture = try XCTUnwrap(ClipboardCapture.read(pasteboard, sourceApp: nil))
+        guard case .item(let recaptured) = capture.makeItem() else { return XCTFail("No item was captured") }
 
         XCTAssertEqual(recaptured.signature, item.signature)
     }
@@ -94,8 +95,13 @@ final class ClipboardMacTests: XCTestCase {
         let drop = try XCTUnwrap(ClipboardItem.fromString("drop", sourceAppName: "Tests", sourceBundleIdentifier: nil))
         store.save([keep, drop])
 
-        let manager = ClipboardManager(store: store, startsMonitoring: false)
+        let suite = "dev.subset.clipboard.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let manager = ClipboardManager(store: store, defaults: defaults, startsMonitoring: false)
+        manager.finishPendingWork()
         manager.delete(drop)
+        manager.finishPendingWork()
 
         XCTAssertEqual(manager.items.map(\.id), [keep.id])
         XCTAssertEqual(store.load().map(\.id), [keep.id])

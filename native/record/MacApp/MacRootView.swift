@@ -8,7 +8,7 @@ struct MacRootView: View {
     var body: some View {
         RecordingDashboardView(
             platformTitle: "Record",
-            secondaryNote: "Clips are saved as M4A files in ~/Documents/Subset Record. While recording, a small panel stays on top of other windows so you can see the timer and stop from anywhere."
+            secondaryNote: "Clips are saved as .m4a audio files in ~/Documents/Subset Record. While recording, a small panel stays on top of other windows so you can see the timer and stop from anywhere."
         )
         .onAppear {
             floatingPanelController.bind(to: recorder)

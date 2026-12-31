@@ -339,6 +339,120 @@ final class BreakSchedulerTests: XCTestCase {
         XCTAssertEqual(scheduler.phase, .breaking)
     }
 
+    // MARK: - Resuming during a smart pause
+
+    /// Paused by a video at 1 second, resumed by the user at 10 seconds.
+    private func resumedDuringVideo(_ configure: (inout BreakSettings) -> Void = { _ in }) -> BreakScheduler {
+        var scheduler = makeScheduler {
+            $0.smartPause.gracePeriod = 30
+            configure(&$0)
+        }
+        XCTAssertEqual(scheduler.tick(now: t0.addingTimeInterval(1), inputs: .init(signals: [.media])), [.paused(.media)])
+        XCTAssertEqual(scheduler.resumeByUser(now: t0.addingTimeInterval(10)), [.resumed(.media)])
+        return scheduler
+    }
+
+    func testUserResumeHoldsWhileTheSignalStaysOn() {
+        var scheduler = resumedDuringVideo()
+        let events = run(&scheduler, from: t0.addingTimeInterval(10), seconds: 10 * 60) { _ in .init(signals: [.media]) }
+        XCTAssertTrue(events.isEmpty, "\(events)")
+        XCTAssertEqual(scheduler.phase, .focusing)
+        // Not paused, so there is nothing to resume.
+        XCTAssertTrue(scheduler.resumeByUser(now: t0.addingTimeInterval(700)).isEmpty)
+    }
+
+    func testAnOverriddenSignalPausesAgainOnlyAfterItWasGoneForTheGracePeriod() {
+        var scheduler = resumedDuringVideo()
+        let events = run(&scheduler, from: t0.addingTimeInterval(10), seconds: 70) { now in
+            // On until 20 s, gone for 29 seconds, and on again from 50 s until 80 s.
+            let second = now.timeIntervalSince(t0)
+            return .init(signals: second <= 20 || second >= 50 ? [.media] : [])
+        }
+        XCTAssertTrue(events.isEmpty, "\(events)")
+        XCTAssertEqual(scheduler.phase, .focusing)
+
+        // Gone for the whole grace period: the next video pauses as usual.
+        XCTAssertTrue(run(&scheduler, from: t0.addingTimeInterval(80), seconds: 30).isEmpty)
+        XCTAssertEqual(scheduler.tick(now: t0.addingTimeInterval(111), inputs: .init(signals: [.media])), [.paused(.media)])
+    }
+
+    func testAnotherSignalStillPausesAfterAUserResume() {
+        var scheduler = resumedDuringVideo()
+        XCTAssertTrue(scheduler.tick(now: t0.addingTimeInterval(11), inputs: .init(signals: [.media])).isEmpty)
+        XCTAssertEqual(scheduler.tick(now: t0.addingTimeInterval(12), inputs: .init(signals: [.media, .meeting])), [.paused(.meeting)])
+        // The call ends while the video goes on: reminders resume after the grace period, and the video stays overridden.
+        let events = run(&scheduler, from: t0.addingTimeInterval(12), seconds: 60) { _ in .init(signals: [.media]) }
+        XCTAssertEqual(events, [.resumed(.meeting)])
+        XCTAssertEqual(scheduler.phase, .focusing)
+    }
+
+    func testAnAutomaticResumeOverridesNothing() {
+        // The video ends and reminders resume after the grace period; the next video pauses at once.
+        var scheduler = makeScheduler { $0.smartPause.gracePeriod = 30 }
+        XCTAssertEqual(scheduler.tick(now: t0.addingTimeInterval(1), inputs: .init(signals: [.media])), [.paused(.media)])
+        XCTAssertEqual(run(&scheduler, from: t0.addingTimeInterval(1), seconds: 30), [.resumed(.media)])
+        XCTAssertEqual(scheduler.tick(now: t0.addingTimeInterval(32), inputs: .init(signals: [.media])), [.paused(.media)])
+
+        // A timed pause that runs out during a video leaves the video's pause in place.
+        XCTAssertEqual(scheduler.pause(until: t0.addingTimeInterval(100), now: t0.addingTimeInterval(40)), [.paused(.manual)])
+        XCTAssertEqual(scheduler.tick(now: t0.addingTimeInterval(100), inputs: .init(signals: [.media])),
+                       [.resumed(.manual), .paused(.media)])
+    }
+
+    func testAUserResumeIsForgottenOnRelaunch() throws {
+        var scheduler = resumedDuringVideo()
+        XCTAssertTrue(scheduler.tick(now: t0.addingTimeInterval(11), inputs: .init(signals: [.media])).isEmpty)
+        var restored = try relaunch(scheduler, at: t0.addingTimeInterval(12))
+        XCTAssertEqual(restored.phase, .focusing)
+        XCTAssertEqual(restored.tick(now: t0.addingTimeInterval(12), inputs: .init(signals: [.media])), [.paused(.media)])
+    }
+
+    // MARK: - Display-sleep assertions
+
+    private static let noDisplaySleep = "NoDisplaySleepAssertion"
+    private static let noIdleDisplaySleep = "PreventUserIdleDisplaySleep"
+
+    private func assertion(
+        _ type: String = BreakSchedulerTests.noIdleDisplaySleep, pid: Int32 = 200, app: String? = "Aside", heldFor: TimeInterval? = 600
+    ) -> PowerAssertion {
+        PowerAssertion(pid: pid, type: type, appName: app, heldFor: heldFor)
+    }
+
+    private func reason(_ assertions: PowerAssertion...) -> String? {
+        PowerAssertion.displayAwakeReason(assertions, ownPID: 100)
+    }
+
+    func testOnlyAFreshDisplayAssertionOfAnotherProcessCounts() {
+        XCTAssertNotNil(reason(assertion(Self.noDisplaySleep)))
+        XCTAssertNotNil(reason(assertion(Self.noIdleDisplaySleep)))
+        XCTAssertNotNil(reason(assertion(heldFor: nil)), "An unknown age counts as fresh")
+        XCTAssertNotNil(reason(assertion(heldFor: 3 * 3600)))
+
+        XCTAssertNil(reason())
+        XCTAssertNil(reason(assertion(pid: 100)), "The app's own")
+        XCTAssertNil(reason(assertion("PreventUserIdleSystemSleep")))
+        XCTAssertNil(reason(assertion("PreventSystemSleep")))
+        XCTAssertNil(reason(assertion(heldFor: 3 * 3600 + 60)), "Held for 3 hours 1 minute")
+        // A stale one does not hide a fresh one, and is not named.
+        XCTAssertEqual(reason(assertion(pid: 200, app: "Stale", heldFor: 9 * 3600), assertion(pid: 300, app: "Player")),
+                       "Player is keeping the display awake")
+    }
+
+    func testThePauseNamesTheAppThatKeepsTheDisplayAwake() {
+        XCTAssertEqual(reason(assertion()), "Aside is keeping the display awake")
+        XCTAssertEqual(reason(assertion(pid: 300, app: "Player", heldFor: 60), assertion(heldFor: 600)),
+                       "Aside and 1 other app are keeping the display awake")
+        XCTAssertEqual(reason(assertion(pid: 300, app: "Player", heldFor: 60), assertion(), assertion(pid: 400, app: "Slides", heldFor: 5)),
+                       "Aside and 2 other apps are keeping the display awake")
+        XCTAssertEqual(reason(assertion(app: nil)), "An app is keeping the display awake")
+        XCTAssertEqual(reason(assertion(app: "")), "An app is keeping the display awake")
+        // Several assertions, or several processes, of one app are one app.
+        XCTAssertEqual(reason(assertion(), assertion(Self.noDisplaySleep), assertion(pid: 201)), "Aside is keeping the display awake")
+        // One without a name is counted, never named.
+        XCTAssertEqual(reason(assertion(pid: 300, app: nil, heldFor: 900), assertion()),
+                       "Aside and 1 other app are keeping the display awake")
+    }
+
     // MARK: - Wellness
 
     func testBlinkAndPostureCadence() {
@@ -1370,6 +1484,72 @@ final class BreakSchedulerTests: XCTestCase {
         XCTAssertEqual(scheduler.snapshot.nextBreakAt, at(10, 35).addingTimeInterval(120 * 60))
         XCTAssertTrue(runTimed(&scheduler, from: at(10, 35), through: at(10, 40)).isEmpty)
         XCTAssertEqual(scheduler.records.last?.hardStopEndReason, .dismissed)
+    }
+
+    func testEmergencyExitEndsAHardStopWhateverItsEscapeHatch() throws {
+        let ends: [HardStop.End] = [.after(30 * 60), .untilDismissed]
+        let hatches: [HardStop.EscapeHatch] = [.none, .extend(minutes: 15, times: 1), .dismissEarly]
+        for end in ends {
+            for hatch in hatches {
+                let name = "\(end), \(hatch)"
+                let stop = hardStop(end: end, escapeHatch: hatch)
+                var scheduler = makeScheduler(stops: [stop])
+                _ = scheduler.tick(now: at(10, 30))
+                XCTAssertEqual(scheduler.emergencyExitHardStop(id: stop.id, occurrenceKey: key(10, 30), now: at(10, 35)),
+                               [.hardStopEnded(id: stop.id, reason: .dismissed)], name)
+                XCTAssertEqual(scheduler.phase, .focusing, name)
+                XCTAssertEqual(scheduler.records.map(\.hardStopEndReason), [.dismissed], name)
+                XCTAssertEqual(scheduler.records.last?.endedAt, at(10, 35), name)
+                XCTAssertEqual(scheduler.settings.hardStops, [stop], name)
+
+                // The same occurrence never comes back: not on a tick, after a relaunch, or on waking later or the next day.
+                var restored = try relaunch(scheduler, at: at(10, 36))
+                XCTAssertTrue(restored.tick(now: at(10, 36)).isEmpty, name)
+                XCTAssertTrue(runTimed(&scheduler, from: at(10, 35), through: at(10, 40)).isEmpty, name)
+                XCTAssertTrue(scheduler.tick(now: at(10, 55)).isEmpty, name)
+                XCTAssertFalse(scheduler.tick(now: at(9, 0, dayOffset: 1)).contains(where: isHardStopEvent), name)
+
+                // The next one runs.
+                XCTAssertTrue(scheduler.tick(now: at(10, 30, dayOffset: 7)).contains { if case .hardStopStarted = $0 { true } else { false } }, name)
+                XCTAssertEqual(scheduler.snapshot.activeHardStop?.occurrenceKey, key(10, 30, dayOffset: 7), name)
+            }
+        }
+    }
+
+    func testEmergencyExitEndsOnlyTheOccurrenceItIsFor() {
+        let stop = hardStop()
+        var scheduler = makeScheduler(stops: [stop])
+        XCTAssertTrue(scheduler.emergencyExitHardStop(id: stop.id, occurrenceKey: key(10, 30), now: at(10, 29)).isEmpty, "Not running yet")
+        _ = scheduler.tick(now: at(10, 30))
+        let running = scheduler.snapshot
+        XCTAssertTrue(scheduler.emergencyExitHardStop(id: UUID(), occurrenceKey: key(10, 30), now: at(10, 35)).isEmpty, "Another stop")
+        XCTAssertTrue(scheduler.emergencyExitHardStop(id: stop.id, occurrenceKey: key(10, 30, dayOffset: 7), now: at(10, 35)).isEmpty,
+                      "Another occurrence")
+        XCTAssertTrue(scheduler.emergencyExitHardStop(id: stop.id, occurrenceKey: key(10, 30), now: at(11, 0)).isEmpty, "Its end has passed")
+        XCTAssertEqual(scheduler.snapshot, running)
+        XCTAssertTrue(scheduler.records.isEmpty)
+        // The next tick records the end it reached.
+        XCTAssertEqual(scheduler.tick(now: at(11, 0)), [.hardStopEnded(id: stop.id, reason: .ended)])
+    }
+
+    func testEmergencyExitEndsTheStopsThatJoinedAndRemovesAOneOff() {
+        // B starts inside A at 10:45, and no tick has run since 10:30.
+        let a = hardStop()
+        let b = hardStop(hour: 10, minute: 45, end: .at(hour: 11, minute: 30))
+        var scheduler = makeScheduler(stops: [a, b])
+        _ = scheduler.tick(now: at(10, 30))
+        XCTAssertEqual(scheduler.emergencyExitHardStop(id: a.id, occurrenceKey: key(10, 30), now: at(10, 50)),
+                       [.hardStopEnded(id: a.id, reason: .dismissed)])
+        XCTAssertEqual(scheduler.records.map(\.hardStopEndReason), [.dismissed, .dismissed])
+        XCTAssertTrue(runTimed(&scheduler, from: at(10, 50), through: at(11, 31), step: 30).filter { isHardStopEvent($0.1) }.isEmpty)
+
+        let once = hardStop(repeats: .once(on: t0, calendar: calendar))
+        var oneOff = makeScheduler(stops: [once])
+        _ = oneOff.tick(now: at(10, 30))
+        XCTAssertEqual(oneOff.emergencyExitHardStop(id: once.id, occurrenceKey: key(10, 30), now: at(10, 35)),
+                       [.hardStopEnded(id: once.id, reason: .dismissed)])
+        XCTAssertTrue(oneOff.settings.hardStops.isEmpty)
+        XCTAssertFalse(oneOff.tick(now: at(10, 36)).contains(where: isHardStopEvent))
     }
 
     func testSnoozeSkipAndBreakOperationsHaveNoEffectDuringHardStop() {

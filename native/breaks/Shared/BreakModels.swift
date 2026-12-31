@@ -40,6 +40,40 @@ enum PauseReason: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// A power assertion that a process holds, in plain values.
+struct PowerAssertion: Equatable, Sendable {
+    var pid: Int32
+    /// The system's name for the assertion type.
+    var type: String
+    /// The name of the app that holds it, when it has one.
+    var appName: String?
+    /// How long it has been held; nil when its creation time is not known, and it then counts as fresh.
+    var heldFor: TimeInterval?
+
+    /// The assertion types that keep the display awake.
+    static let displayTypes: Set<String> = ["PreventUserIdleDisplaySleep", "NoDisplaySleepAssertion"]
+    /// Held for longer than this, a display assertion no longer counts as video playback: its app may have leaked it.
+    static let staleAfter: TimeInterval = 3 * 3600
+
+    /// Why the `.media` signal is on, naming the app that has kept the display awake longest, or nil when no assertion
+    /// counts. Those of `ownPID`, of other types, and stale ones do not. An app with several assertions counts once.
+    static func displayAwakeReason(_ assertions: [PowerAssertion], ownPID: Int32) -> String? {
+        let holders = assertions
+            .filter { displayTypes.contains($0.type) && $0.pid != ownPID && $0.heldFor ?? 0 <= staleAfter }
+            // The system reports processes in no fixed order, so ties are ordered to keep the text the same.
+            .sorted { ($1.heldFor ?? 0, $0.pid) < ($0.heldFor ?? 0, $1.pid) }
+        guard !holders.isEmpty else { return nil }
+        guard let app = holders.lazy.compactMap(\.name).first else { return PauseReason.media.title }
+        switch Set(holders.map { $0.name ?? "pid \($0.pid)" }).count - 1 {
+        case 0: return "\(app) is keeping the display awake"
+        case 1: return "\(app) and 1 other app are keeping the display awake"
+        case let others: return "\(app) and \(others) other apps are keeping the display awake"
+        }
+    }
+
+    private var name: String? { appName.flatMap { $0.isEmpty ? nil : $0 } }
+}
+
 enum BreakKind: String, Codable, CaseIterable, Sendable {
     case short
     case long

@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { once } from 'node:events';
-
-const hostDirectory = fileURLToPath(new URL('..', import.meta.url));
+import { hostDirectory, startServe } from './serve-fixture.mjs';
 
 test('standalone host connects independent snapshot accounts, collects CLI JSON, and enforces mutation origins', async () => {
   const root = await mkdtemp(join(tmpdir(), 'subset usage server-'));
@@ -32,42 +28,15 @@ if [ -n "$CLAUDE_CONFIG_DIR" ]; then printf '%s\\n' '{"loggedIn":true,"authMetho
   const web = join(root, 'web');
   await mkdir(web);
   await writeFile(join(web, 'index.html'), '<!doctype html><title>Usage</title>');
-  const freePort = async () => {
-    const socket = createServer();
-    socket.listen(0, '127.0.0.1');
-    await once(socket, 'listening');
-    const free = socket.address().port;
-    await new Promise((resolve) => socket.close(resolve));
-    return free;
-  };
-  // The reserved port is released before the server binds; retry with a fresh one if another process takes it.
-  let port, env, child, exited;
+  let server;
   // Cleanup covers startup too, so a failed start never leaves a server or temp directory behind.
   try {
-    for (let attempt = 0; ; attempt++) {
-      port = await freePort();
-      env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PORT: String(port), SUBSET_USAGE_PROFILES_FILE: relative(hostDirectory, profilesFile), SUBSET_USAGE_DATA_DIR: root, SUBSET_USAGE_WEB_DIR: web };
-      child = spawn(process.execPath, ['src/server.mjs', 'serve', '--no-open'], { cwd: hostDirectory, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      exited = once(child, 'exit');
-      let stderr = '';
-      child.stderr.on('data', (data) => { stderr += data.toString(); });
-      const ready = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`Server did not become ready. ${stderr}`)), 5000);
-        child.stdout.on('data', (data) => { if (data.toString().includes('Subset usage listening')) { clearTimeout(timer); resolve(true); } });
-        child.once('error', (error) => { clearTimeout(timer); reject(error); });
-        // 'close' fires after stderr is fully read, so the port-in-use message is seen.
-        child.once('close', () => { clearTimeout(timer); if (/in use/.test(stderr) && attempt < 3) resolve(false); else reject(new Error(`Server exited before readiness. ${stderr}`)); });
-      });
-      if (ready) break;
-    }
-    const base = `http://127.0.0.1:${port}`;
-    const request = (path, method = 'GET', body, origin = base, extra = { 'X-Subset-Request': '1' }) => fetch(`${base}${path}`, {
-      method, headers: { ...(origin ? { Origin: origin } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...extra },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    server = await startServe({ ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: relative(hostDirectory, profilesFile), SUBSET_USAGE_DATA_DIR: root, SUBSET_USAGE_WEB_DIR: web, XDG_DATA_HOME: root, XDG_STATE_HOME: root });
+    const { env, request } = server;
+    const cookie = await server.signIn();
     // Reads need the dashboard's header, and requests a browser marks as cross-site are refused.
     assert.equal((await request('/api/status', 'GET', undefined, '', {})).status, 403);
-    assert.equal((await request('/api/profiles', 'GET', undefined, '', { 'X-Subset-Request': '1', 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+    assert.equal((await request('/api/profiles', 'GET', undefined, '', { 'X-Subset-Request': '1', Cookie: cookie, 'Sec-Fetch-Site': 'cross-site' })).status, 403);
     assert.equal((await request('/', 'GET', undefined, '', {})).status, 200);
     // Local sign-ins stay off until the user chooses, and stored logins are not listed meanwhile.
     assert.deepEqual(await (await request('/api/preferences')).json(), { localCredentials: false, localCredentialsChosen: false });
@@ -152,8 +121,7 @@ if [ -n "$CLAUDE_CONFIG_DIR" ]; then printf '%s\\n' '{"loggedIn":true,"authMetho
     assert.equal((await (await request('/api/status')).json()).accounts.length, 2);
     await assert.rejects(readFile(config[0].snapshotFile), { code: 'ENOENT' });
   } finally {
-    child?.kill('SIGTERM');
-    if (exited) await exited;
+    await server?.stop();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -171,6 +139,7 @@ printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"ma
   const profilesFile = join(root, 'profiles.json');
   const snapshotFile = join(root, 'snapshot.json');
   await writeFile(profilesFile, JSON.stringify([{ id: 'claude_work', label: 'Work', provider: 'claude-code', managed: false, snapshotFile, claudeConfigDir: configDir }]));
+  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ localCredentials: true }));
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUBSET_USAGE_PROFILES_FILE: profilesFile, SUBSET_USAGE_DATA_DIR: root, CLAUDE_CONFIG_DIR: join(root, 'default-claude') };
   await mkdir(join(root, 'default-claude'));
   const collected = spawnSync(process.execPath, ['src/server.mjs', 'collect', '--account', 'claude_work'], { cwd: hostDirectory, env: { ...env, CLAUDE_CONFIG_DIR: configDir }, input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 10, resets_at: 1900000000 } } }), encoding: 'utf8', timeout: 5000 });
@@ -223,12 +192,13 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   const jwt = (workspace) => `h.${Buffer.from(JSON.stringify({ 'https://api.openai.com/profile': { email: 'same@example.com' }, 'https://api.openai.com/auth': { ...(workspace ? { chatgpt_account_id: workspace } : {}), chatgpt_plan_type: 'team' } })).toString('base64url')}.s`;
   // Expired, so the Pi login is never sent to ChatGPT during the test.
   const piLogin = (workspace) => writeFile(join(piDir, 'auth.json'), JSON.stringify({ 'openai-codex': { type: 'oauth', access: jwt(workspace), expires: Date.now() - 60_000 } }));
-  const status = (workspace) => {
+  const statusAccounts = (workspace) => {
     const result = spawnSync(process.execPath, ['src/server.mjs', 'status'], { cwd: hostDirectory, encoding: 'utf8', timeout: 20000,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WORKSPACE: workspace, SUBSET_USAGE_PROFILES_FILE: join(config, 'profiles.json'), SUBSET_USAGE_DATA_DIR: join(root, 'data'), CLAUDE_CONFIG_DIR: join(root, 'no-claude') } });
     assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout).accounts.map((account) => [account.id, account.alsoIn ?? []]);
+    return JSON.parse(result.stdout).accounts;
   };
+  const status = (workspace) => statusAccounts(workspace).map((account) => [account.id, account.alsoIn ?? []]);
   // Direct workspace unknown, harness in another workspace: same email and plan are not proof.
   await piLogin('ws_team_b');
   assert.deepEqual(status(''), [['direct', []], ['pi_login', []]]);
@@ -239,4 +209,57 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   await piLogin('ws_team_b');
   assert.deepEqual(status('ws_team_a'), [['direct', []], ['pi_login', []]]);
   assert.deepEqual(status('ws_team_b'), [['direct', ['pi']]]);
+
+  const profilesPath = join(config, 'profiles.json');
+  const [direct, pi] = JSON.parse(await readFile(profilesPath, 'utf8'));
+  await writeFile(profilesPath, JSON.stringify([{ ...direct, hidden: true }, pi]));
+  const [owner, visible] = statusAccounts('ws_team_b');
+  assert.equal(owner.hidden, true);
+  assert.deepEqual([visible.id, visible.sameAs, visible.service, visible.hidden], ['pi_login', 'direct', 'codex-chatgpt', undefined]);
+  assert.deepEqual(visible.windows, owner.windows);
+});
+
+test('status isolates refused variables, sees a new value on restart and preserves both sets of marks', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-usage-variables-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const profiles = join(root, 'profiles.json');
+  const keys = join(root, 'usage-accounts.json');
+  const preload = join(root, 'network.mjs');
+  await writeFile(join(root, 'usage-preferences.json'), JSON.stringify({ defaultClaudeDismissed: true }));
+  await writeFile(profiles, JSON.stringify([{ id: 'old', provider: 'claude-code', snapshotFile: join(root, 'missing'), pinned: true }]));
+  const body = JSON.stringify({ schemaVersion: 1, accounts: [
+    { id: 'one', provider: 'openrouter', credentials: { key: 'OPENROUTER_WORK' }, hidden: true, pinned: true },
+    { id: 'two', provider: 'openrouter', credentials: { key: 'OPENROUTER_OTHER' } },
+    { id: 'future', provider: 'later', hidden: true },
+    { id: 'broken', provider: 'openrouter', credentials: { key: 'GITHUB_TOKEN' } },
+  ] });
+  await writeFile(keys, body);
+  await writeFile(preload, `import { registry } from '${import.meta.resolve('@subset.dev/usage-core/providers/registry')}';
+    globalThis.fetch = async (_, init) => {
+      if (init.headers.Authorization === 'Bearer ' + process.env.OPENROUTER_OTHER) return new Response(process.env.OPENROUTER_OTHER, { status: 401 });
+      return Response.json({ amount: init.headers.Authorization.endsWith('new') ? 4 : 2 });
+    };
+    registry.openrouter.read = async (_, ctx) => {
+      const r = await ctx.request('credits');
+      return { parts: [{ callId: 'credits', measures: r.ok ? [
+        { type: 'credit', id: 'balance', label: 'Balance', amount: r.json.amount, unit: 'USD', basis: 'provider-reported', expiresAt: null }
+      ] : [], ...(r.ok ? {} : { error: { kind: r.kind, message: 'Key refused.', retryAfterMs: null } }) }] };
+    };`);
+  for (const [suffix, amount] of [['old', 2], ['new', 4]]) {
+    const result = spawnSync(process.execPath, ['--import', preload, 'src/server.mjs', 'status'], {
+      cwd: hostDirectory, timeout: 10_000, encoding: 'utf8',
+      env: { HOME: root, SUBSET_USAGE_PROFILES_FILE: profiles, SUBSET_USAGE_DATA_DIR: root,
+        OPENROUTER_WORK: 'test-api-token-' + suffix, OPENROUTER_OTHER: 'test-api-token-refused' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /test-api-token|OPENROUTER_|GITHUB_TOKEN|credentials/);
+    const [old, one, two, future, broken] = JSON.parse(result.stdout).accounts;
+    assert.equal(old.pinned, true);
+    assert.deepEqual([one.state, one.measures[0].amount, one.hidden, one.pinned], ['ok', amount, true, true]);
+    assert.deepEqual([two.state, two.errors[0].kind], ['unauthorized', 'key_rejected']);
+    for (const row of [future, broken]) assert.deepEqual([row.provider, row.state, row.errors[0].kind], ['unknown', 'unsupported', 'newer_version']);
+    assert.equal(future.hidden, true);
+  }
+  assert.equal(await readFile(keys, 'utf8'), body);
+  for (const file of ['usage-history.json', 'usage-measures.json']) await assert.rejects(readFile(join(root, file)), { code: 'ENOENT' });
 });

@@ -2,7 +2,7 @@ import type { ErrorCode, Platform } from './contract.js';
 import type { MeetingLink } from './link.js';
 
 /**
- * The browser automation seam. `@subset/minutes/chrome` implements it with playwright-core and the
+ * The browser automation seam. `@subset.dev/minutes-core/chrome` implements it with playwright-core and the
  * system Chrome; tests use a fake. Nothing outside the driver touches Playwright.
  */
 export interface MeetingDriver {
@@ -27,7 +27,10 @@ export interface MeetingPage {
   startCapture(outputPath: string): Promise<void>;
   /** Navigates to the meeting and completes the platform's join flow. */
   join(link: MeetingLink, displayName: string, signal: AbortSignal): Promise<void>;
-  /** Resolves when the meeting ends, the page closes, or `signal` aborts. */
+  /**
+   * Resolves when the meeting ends, the page closes, or `signal` aborts. Rejects with `capture_failed` as soon
+   * as the recording breaks (a failed write, or the meeting page loading a new document after the join).
+   */
   waitForEnd(signal: AbortSignal): Promise<EndSignal>;
   /** Stops the recorder, flushes the final chunk, closes the file, and returns its size in bytes. */
   stopCapture(): Promise<number>;
@@ -45,3 +48,6 @@ export class MinutesError extends Error {
     this.code = code;
   }
 }
+
+/** The recording's file did not close in time, so its size on disk says nothing yet: data may still be on its way. */
+export class FileNotClosedError extends MinutesError {}

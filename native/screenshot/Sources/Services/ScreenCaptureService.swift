@@ -16,12 +16,18 @@ final class ScreenCaptureService {
         hasScreenCaptureAccess || CGRequestScreenCaptureAccess()
     }
 
-    func captureFullscreen(displayID: CGDirectDisplayID? = nil) async -> NSImage? {
+    /// Without `allowsOtherDisplay`, nothing is captured when the display is gone.
+    func captureFullscreen(
+        displayID: CGDirectDisplayID? = nil,
+        excludingWindowIDs: Set<CGWindowID> = [],
+        allowsOtherDisplay: Bool = true
+    ) async -> NSImage? {
         guard requestScreenCaptureAccess() else { return nil }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             let resolved = displayID ?? displayUnderPointer() ?? CGMainDisplayID()
-            guard let display = content.displays.first(where: { $0.displayID == resolved }) ?? content.displays.first else { return nil }
+            guard let display = content.displays.first(where: { $0.displayID == resolved })
+                ?? (allowsOtherDisplay ? content.displays.first : nil) else { return nil }
             // SCDisplay reports points; capture at the display's backing scale.
             let scale = NSScreen.screens.first(where: {
                 ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display.displayID
@@ -30,7 +36,8 @@ final class ScreenCaptureService {
             configuration.width = Int(CGFloat(display.width) * scale)
             configuration.height = Int(CGFloat(display.height) * scale)
             configuration.showsCursor = AppPreferences.shared.includeCursor
-            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let excludedWindows = content.windows.filter { excludingWindowIDs.contains($0.windowID) }
+            let filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
             return NSImage(cgImage: image, size: .zero)
         } catch {
@@ -93,9 +100,22 @@ final class ScreenCaptureService {
     }
 
     private func displayUnderPointer() -> CGDirectDisplayID? {
+        Self.screenUnderPointer().flatMap(Self.displayID(of:))
+    }
+
+    static func screenUnderPointer() -> NSScreen? {
         let point = NSEvent.mouseLocation
         return NSScreen.screens.first(where: { $0.frame.contains(point) })
-            .flatMap { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber }
+    }
+
+    static func displayStates() -> [DisplayState] {
+        NSScreen.screens.compactMap { screen in
+            displayID(of: screen).map { DisplayState(id: $0, frame: screen.frame, scale: screen.backingScaleFactor) }
+        }
+    }
+
+    static func displayID(of screen: NSScreen) -> CGDirectDisplayID? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
             .map { CGDirectDisplayID($0.uint32Value) }
     }
 

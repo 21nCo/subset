@@ -1,6 +1,6 @@
 # Clipboard (macOS, iOS, iOS keyboard)
 
-Clipboard keeps a searchable local history of what you copy and lets you paste any earlier item back. It ships as three native targets: a macOS menu-bar app with bottom and right-side shelves, an iPhone/iPad host app, and an iPhone/iPad custom keyboard that inserts saved items in other apps. The capability is in the `building` state. The source builds and the macOS unit tests pass. There is no signed build, TestFlight or App Store listing, or download.
+Clipboard keeps a searchable local history of what you copy and lets you paste any earlier item back. It ships as three native targets: a macOS menu-bar app with bottom and right-side shelves, an iPhone/iPad host app, and an iPhone/iPad custom keyboard that inserts saved items in other apps. The capability is in the `building` state. The current source has not been built or tested since the storage and retention change (see Verification). There is no signed build, TestFlight or App Store listing, or download.
 
 ## Capability boundary
 
@@ -8,10 +8,31 @@ Clipboard keeps a searchable local history of what you copy and lets you paste a
 
 **Source of truth:** the system pasteboard (`NSPasteboard.general` on macOS; `UIPasteboard.general` on iOS, read when the host app is foregrounded). History is local only:
 
-- macOS: `~/Library/Application Support/dev.subset.clipboard/history.json`, capped at 250 items. Images are stored inline as PNG data. A history file that cannot be read is moved aside as `history-unreadable-<date>.json`, never overwritten.
-- iOS: the `group.dev.subset.clipboard` App Group container, shared by the host app and the keyboard, capped at 200 items. Images are downscaled to 1400 px and stored inline as JPEG. Reads and writes use file coordination so the app and the keyboard do not overwrite each other. Concealed and transient pasteboard content is skipped on iOS as on the Mac. Copying a file clip back on iOS puts its file URLs on the pasteboard; other apps can open them only if they can access that location.
+- macOS: `~/Library/Application Support/dev.subset.clipboard/`, capped at 250 items and, by default, 30 days (see [Retention](#retention-macos)).
+- iOS: the `group.dev.subset.clipboard` App Group container, shared by the host app and the keyboard, capped at 200 items with no age limit. Images are downscaled to 1400 px and stored as JPEG. The files are written with `completeFileProtectionUnlessOpen`, so they cannot be read while the device is locked. Reads and writes use file coordination so the app and the keyboard do not overwrite each other. Concealed and transient pasteboard content is skipped on iOS as on the Mac. Copying a file clip back on iOS puts its file URLs on the pasteboard; other apps can open them only if they can access that location.
+
+Both platforms use the same files:
+
+- `history-index.json` holds the items without image data. `images/<signature>` holds one image each, named by the SHA-256 of the item's kind and content. An image is read when its card is shown or it is pasted, never when the history loads. Image files that no item uses are removed.
+- A history from an older version (`history.json`, with images inside it) is converted on first launch, one item at a time. The old file is removed only after every image and the new index are on disk, so stopping the app half way loses nothing: the next launch finishes the job. It needs free disk space for a second copy of the images meanwhile. Without it, the old file stays, the menu says so, and new copies are not saved until the app is reopened with enough space.
+- A file that cannot be read is moved aside as `history-unreadable-<date>.json` (`history-unreadable-index-<date>.json` for the index, whose images are kept with it), never overwritten. These files have no age limit; **Clear History** deletes them.
+- A history saved by a newer version is never changed. Clipboard says so, and neither saves to it nor clears it.
+
+On the Mac, hashing, converting, and writing happen in order on a background queue, and quitting waits for them. Force quitting does not.
+
+**Image size limit (macOS):** an image is kept as copied up to 20 MB as PNG and 50 megapixels. A larger one is scaled down to at most 16, 4, or 2 megapixels, whichever first fits in 20 MB. Images over 200 megapixels are not saved, and the menu says so. Images already saved by an older version are kept at their size.
+
+**Text with a picture of it (macOS):** spreadsheets and word processors copy formatted text together with an image. Clipboard keeps the text. If the text is only a web address, or there is no formatted text beside the image, it keeps the image.
 
 Mac and iOS histories are separate. There is no sync and no network access.
+
+### Retention (macOS)
+
+**Keep History** in the menu bar menu offers 1 day, 7 days, 30 days (the default), 90 days, and Forever. Older items and their images are removed at launch and every hour. Choosing a period that would remove something now asks first. Copying the same thing again restarts its time; pasting it does not.
+
+The two shelves are two views of the same history, and there is no way to pin an item, so the period applies to every item. The menu says this too.
+
+After an update from a version without an age limit, Clipboard says that items older than 30 days are now removed and offers to keep everything. Nothing is removed for its age until that is answered, there or under Keep History. **Decide Later** asks again at the next launch.
 
 **Explicit operations**
 
@@ -23,7 +44,9 @@ Mac and iOS histories are separate. There is no sync and no network access.
 | Copy item only (no Accessibility) | pasteboard write | same as above, as a fallback |
 | Insert text or link from the keyboard | text insertion via `UITextDocumentProxy` | iOS keyboard |
 | Delete one item | local write | ⌘⌫, context menu |
-| Pause or resume capture, clear history | local state | menu bar (clear asks for confirmation) |
+| Pause or resume capture | local state | menu bar |
+| Choose how long items are kept | local write | menu bar, Keep History (asks before removing items) |
+| Clear history, with its images and any unreadable histories kept aside | local write | menu bar (asks for confirmation) |
 
 The native targets own pasteboard access, Accessibility trust, global hotkeys, and the keyboard extension. No shared package was created: no web or agent consumer needs the history contract yet.
 
@@ -31,11 +54,19 @@ The native targets own pasteboard access, Accessibility trust, global hotkeys, a
 
 | Surface | Status |
 | --- | --- |
-| macOS app (`ClipboardMac`) | Proposed. Builds unsigned; 3 unit tests pass. |
+| macOS app (`ClipboardMac`) | Proposed. The storage and retention change is not yet compiled or tested. |
 | iOS app (`ClipboardiOS`) + keyboard (`ClipboardKeyboardExtension`) | Proposed. Swift sources compile for the iOS simulator and device SDKs. The asset catalog step was excluded in this environment (see Verification). Not installed or run on a device. |
 | Web, embed, agent CLI/view | Not proposed. |
 
-Unverified:
+Unverified, and needing a person on a real Mac:
+
+- Converting a real, large history from an older version, including force quitting half way and reopening.
+- Copying a large screenshot and quitting at once: it must be there after reopening. Copying must not stall the app.
+- The question shown after an update, the Keep History menu, and its confirmation.
+- Card pictures loading as the shelf scrolls, and pasting an image back.
+- Copying cells from Excel, Numbers, and Google Sheets (kept as text), and an image from Safari and Chrome (kept as an image).
+
+Also unverified:
 
 - Live capture and direct paste into other apps with Accessibility granted.
 - Global-hotkey conflicts with other apps.
@@ -59,7 +90,11 @@ xcodebuild -project Clipboard.xcodeproj -scheme ClipboardiOS \
 
 No `DEVELOPMENT_TEAM` is set. A signed iOS build needs your own team and an App Group named `group.dev.subset.clipboard`, or edit `SharedContainer.swift` and both `.entitlements` files to match yours. Unit tests use the app as their host. In test mode the app does not monitor the pasteboard, write the real history file, or register global shortcuts.
 
-### Verification (2026-10-09, Xcode 26.4)
+### Verification
+
+With the change to separate image files, background writing, and retention (2026-12-26), the macOS app builds in Release with Xcode 27.3. Its tests in `Tests/ClipboardStorageTests.swift` have not been run, and the iOS targets have not been compiled with it. The results below are from before that change.
+
+Before it (2026-10-09, Xcode 26.4):
 
 - `ClipboardMac`: build succeeded. `test` succeeded with 8/8 tests: concealed/transient type filtering, history store round trip (including contents), delete persistence, whitespace-preserving text, kind-aware signatures, image write-back signature, unreadable-history backup, and coordinated update.
 - Review-fix pass (2026-10-10): the iOS app and keyboard sources were typechecked with `swiftc -typecheck` against the iOS 26.4 simulator SDK; no iOS build or device run was possible on this machine.

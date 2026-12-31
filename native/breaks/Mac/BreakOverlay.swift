@@ -7,18 +7,20 @@ private final class OverlayFade: ObservableObject {
     @Published var isClosing = false
 }
 
-/// A borderless window. Only the primary display's window, which holds the controls, takes keyboard focus
-/// (for Return and Esc, or a hard stop's controls), so clicking another display does not move focus away from them.
+/// A borderless window. Only one takes keyboard focus, so clicking another display does not move focus away from it:
+/// the primary display's window, which holds the controls (for Return and Esc, or a hard stop's controls), or, while the
+/// emergency exit's panel is open, the window it is on.
 private final class OverlayWindow: NSWindow {
-    var isPrimary = false
+    var display: HardStopEmergencyExit.Display = 0
+    var takesKeyboard = false
     let fade = OverlayFade()
-    override var canBecomeKey: Bool { isPrimary }
-    override var canBecomeMain: Bool { isPrimary }
+    override var canBecomeKey: Bool { takesKeyboard }
+    override var canBecomeMain: Bool { takesKeyboard }
 }
 
 /// Covers every display with a blurred or dimmed break screen while a break or a hard stop runs.
 @MainActor
-final class BreakOverlayController {
+final class BreakOverlayController: BreakOverlayPresenting {
     private unowned let controller: MacBreakController
     private var windows: [OverlayWindow] = []
     private var previousApp: NSRunningApplication?
@@ -73,14 +75,37 @@ final class BreakOverlayController {
         previousApp = nil
     }
 
-    /// Rebuilds the windows when a display is added, removed, or rearranged during a break.
+    /// Rebuilds the windows when a display is added, removed, or rearranged during a break. An open emergency exit stays
+    /// on its display, and closes when that display is gone.
     func screensChanged() {
         guard !windows.isEmpty else { return }
+        // The button being held goes with its window and could no longer report the release.
+        controller.cancelEmergencyExitHold()
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
         buildWindows()
         windows.forEach { $0.alphaValue = 1; $0.orderFrontRegardless() }
-        windows.first?.makeKey()
+        let display = controller.emergencyExit.confirmingDisplay
+        if display != nil, !windows.contains(where: { $0.display == display }) {
+            controller.cancelEmergencyExit()
+        } else {
+            moveKeyboard(to: display)
+        }
+    }
+
+    func moveKeyboard(to display: HardStopEmergencyExit.Display?) {
+        // The primary window comes first (`buildWindows`).
+        guard let target = windows.first(where: { $0.display == display }) ?? windows.first else { return }
+        windows.forEach { $0.takesKeyboard = $0 === target }
+        // Another app may have become active under the overlay; its windows would keep the keyboard.
+        if display != nil { NSApp.activate(ignoringOtherApps: true) }
+        target.makeKey()
+    }
+
+    func keepKeyboard(on display: HardStopEmergencyExit.Display?) {
+        guard !windows.isEmpty, !NSApp.isActive else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        moveKeyboard(to: display)
     }
 
     private func buildWindows() {
@@ -90,7 +115,9 @@ final class BreakOverlayController {
         let ordered = screens.filter { $0 == primary } + screens.filter { $0 != primary }
         for screen in ordered {
             let window = OverlayWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isPrimary = screen == primary
+            window.takesKeyboard = screen == primary
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            window.display = number?.uint32Value ?? 0
             window.setFrame(screen.frame, display: false)
             window.level = Self.windowLevel
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
@@ -100,9 +127,10 @@ final class BreakOverlayController {
             window.isReleasedWhenClosed = false
             window.animationBehavior = .none
 
-            let root = BreakOverlayView(isPrimary: screen == primary, fade: window.fade)
+            let root = BreakOverlayView(isPrimary: screen == primary, display: window.display, fade: window.fade)
                 .environmentObject(controller)
-            let hosting = NSHostingView(rootView: root)
+            // Accepts the first click, so a hold on the emergency exit starts at once on a display without the keyboard.
+            let hosting = FirstMouseHostingView(rootView: root)
             hosting.frame = NSRect(origin: .zero, size: screen.frame.size)
             hosting.autoresizingMask = [.width, .height]
 
@@ -126,11 +154,13 @@ private struct BreakOverlayView: View {
     @EnvironmentObject private var controller: MacBreakController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isPrimary: Bool
+    let display: HardStopEmergencyExit.Display
     @ObservedObject var fade: OverlayFade
     @State private var lastHardStop: HardStopPresentation.Overlay?
 
     var body: some View {
         let current = controller.hardStop.overlay
+        let isExiting = controller.emergencyExit.confirmingDisplay == display
         ZStack {
             Color.black.opacity(controller.settings.desktop.overlayStyle == .blur ? 0.35 : 0.82)
                 .ignoresSafeArea()
@@ -138,7 +168,19 @@ private struct BreakOverlayView: View {
                 // A stop's last screen stays, inactive, while the window fades out.
                 HardStopOverlayContent(overlay: hardStop, isPrimary: isPrimary)
                     .padding(40)
-                    .disabled(current == nil)
+                    .disabled(current == nil || isExiting)
+                    .accessibilityHidden(isExiting)
+                // Drawn above the content, so a long name never covers it. It stays in place behind the panel, so the
+                // keyboard returns to it when the panel closes.
+                EmergencyExitButton(display: display, startsFocused: isPrimary && hardStop.actions.isEmpty, isPanelOpen: isExiting)
+                    .disabled(current == nil || isExiting)
+                    .opacity(isExiting ? 0 : 1)
+                    .accessibilityHidden(isExiting)
+                    .padding(.bottom, 32)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                if isExiting {
+                    EmergencyExitPanel(name: hardStop.name)
+                }
             } else {
                 breakContent
             }
@@ -228,7 +270,8 @@ private struct BreakOverlayView: View {
 // MARK: - Hard stop
 
 /// A hard stop's screen: its name, when it ends, and on the primary display the extensions left and only the
-/// actions its escape hatch allows. It has no Esc or Return shortcuts, no discipline hints, and no snooze count.
+/// actions its escape hatch allows. It has no Esc or Return shortcuts, no discipline hints, and no snooze count. The
+/// emergency exit below it is on every display.
 private struct HardStopOverlayContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let overlay: HardStopPresentation.Overlay
@@ -481,4 +524,166 @@ private struct HoldToConfirmButton: View {
         case nil: break
         }
     }
+}
+
+// MARK: - Emergency exit
+
+/// The quiet text button at the bottom of a hard stop's screen on every display. Held for 5 seconds with the pointer, or
+/// with Return or Space, or activated with VoiceOver, it opens the panel on its display. The controller holds the state,
+/// so the exit outlives a rebuilt window and ends with its stop.
+private struct EmergencyExitButton: View {
+    @EnvironmentObject private var controller: MacBreakController
+    let display: HardStopEmergencyExit.Display
+    /// True where the exit is the only control, so the keyboard reaches it at once.
+    let startsFocused: Bool
+    let isPanelOpen: Bool
+    @State private var press = HoldPress()
+    @State private var isKeyDown = false
+    /// Reset by SwiftUI when the drag ends or is cancelled; `onEnded` runs only for an ended one.
+    @GestureState private var isDragging = false
+    @State private var size = CGSize.zero
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.05, paused: controller.emergencyExit.state == .idle)) { context in
+            let hold = controller.emergencyExit.hold(on: display, now: context.date)
+            Text(hold?.title ?? "Emergency exit")
+                .font(.callout)
+                .monospacedDigit()
+                .underline(isFocused)
+                .foregroundStyle(.white.opacity(isFocused || hold != nil ? 1 : 0.7))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background {
+                    GeometryReader { proxy in
+                        Color.white.opacity(0.25)
+                            .frame(width: proxy.size.width * (hold?.progress ?? 0))
+                            .onAppear { size = proxy.size }
+                            .onChange(of: proxy.size) { _, newSize in size = newSize }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($isDragging) { _, dragging, _ in dragging = true }
+                .onChanged { value in report(press.changed(inside: CGRect(origin: .zero, size: size).contains(value.location))) }
+                .onEnded { _ in report(press.ended()) }
+        )
+        // A drag that stopped without `onEnded` was cancelled. After a release `onEnded` has already reset the press.
+        .onChange(of: isDragging) { _, dragging in
+            if !dragging { report(press.cancelled()) }
+        }
+        // Edit interactions keep it focusable even when keyboard navigation is off in System Settings.
+        .focusable(interactions: .edit)
+        // The underline shows the focus, so a button focused from the start stays quiet.
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .onKeyPress(keys: [.return, .space], phases: .all) { key in
+            if key.phase == .down {
+                isKeyDown = true
+                controller.beginEmergencyExitHold(on: display, by: .key)
+            } else if key.phase == .up {
+                isKeyDown = false
+                controller.endEmergencyExitHold()
+            }
+            return .handled
+        }
+        .onChange(of: isFocused) { _, focused in
+            // Without focus, the release of the key would not arrive.
+            guard !focused, isKeyDown else { return }
+            isKeyDown = false
+            controller.cancelEmergencyExitHold()
+        }
+        .onChange(of: startsFocused, initial: true) { _, starts in
+            if starts { isFocused = true }
+        }
+        .onChange(of: isPanelOpen) { _, isOpen in
+            if !isOpen { isFocused = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Emergency exit")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens a confirmation that ends this hard stop.")
+        .accessibilityAction { controller.openEmergencyExit(on: display) }
+    }
+
+    private func report(_ change: HoldPress.Change?) {
+        switch change {
+        case .began: controller.beginEmergencyExitHold(on: display, by: .pointer)
+        case .ended: controller.endEmergencyExitHold()
+        case .cancelled: controller.cancelEmergencyExitHold()
+        case nil: break
+        }
+    }
+}
+
+/// The confirmation over the dimmed screen: what ends, a field for the word, **Cancel** (Esc), and
+/// **End hard stop**, which works once the word is typed. Return cancels until then and ends the stop after.
+private struct EmergencyExitPanel: View {
+    private enum Field: Hashable {
+        case word
+        case end
+    }
+
+    @EnvironmentObject private var controller: MacBreakController
+    let name: String
+    @FocusState private var focus: Field?
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.5)
+                .ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
+                Text("End hard stop?")
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(HardStopEmergencyExit.message(name: name))
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(fieldLabel)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    TextField(fieldLabel, text: typed, prompt: Text(verbatim: ""))
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .word)
+                }
+                HStack(spacing: 12) {
+                    Spacer()
+                    Button("Cancel") { controller.cancelEmergencyExit() }
+                        .keyboardShortcut(controller.emergencyExit.isTyped ? nil : .defaultAction)
+                    Button("End hard stop", action: end)
+                        .keyboardShortcut(controller.emergencyExit.isTyped ? .defaultAction : nil)
+                        // Edit interactions keep it focusable even when keyboard navigation is off in System Settings.
+                        .focusable(interactions: .edit)
+                        .focused($focus, equals: .end)
+                        .onKeyPress(.space) {
+                            end()
+                            return .handled
+                        }
+                        .disabled(!controller.emergencyExit.isTyped)
+                }
+                .controlSize(.large)
+            }
+            .padding(24)
+            .frame(width: 400)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+            .onExitCommand { controller.cancelEmergencyExit() }
+        }
+        // After the panel is in its window, so the field takes the keyboard on whichever display it opened.
+        .task { focus = .word }
+    }
+
+    private var fieldLabel: String { "Type \(HardStopEmergencyExit.word) to confirm" }
+
+    private var typed: Binding<String> {
+        Binding(get: { controller.emergencyExit.typed }, set: { controller.typeInEmergencyExit($0) })
+    }
+
+    private func end() { controller.confirmEmergencyExit() }
 }

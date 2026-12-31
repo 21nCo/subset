@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { isEmail, type UsageAccount } from './index.js';
+import { credentialEnvAllowed, isEmail, type UsageAccount } from './index.js';
 
 /**
  * Amp credit balance from the documented `amp usage` command. The Amp CLI owns its sign-in;
@@ -33,12 +33,15 @@ export function readAmpProfile(profile: AmpProfile, options: { ampBinary?: strin
   const fail = (code: string, message: string, state: UsageAccount['state'] = 'unavailable'): UsageAccount => ({
     id: profile.id, label: profile.label, provider: 'amp', source: 'amp usage', plan: null, observedAt: null, state, windows: [], resetCredits: null, errors: [{ code, message }],
   });
+  if (profile.credentialEnv && !credentialEnvAllowed('amp', profile.credentialEnv)) return Promise.resolve(fail('amp_refused_variable', 'The API key variable name must include AMP, such as AMP_WORK_API_KEY. Remove this account and add it again with such a name.', 'unauthorized'));
   const base = options.env ?? process.env;
   const env: NodeJS.ProcessEnv = { ...base };
   if (profile.credentialEnv) {
     const key = Object.hasOwn(base, profile.credentialEnv) ? base[profile.credentialEnv] : undefined;
     if (!key) return Promise.resolve(fail('amp_missing_key', 'The configured Amp API key variable is not set for the usage server.', 'unauthorized'));
     env.AMP_API_KEY = key;
+    // In an environment made for this account the name is a reference to a stored key. The CLI has no use for it.
+    if (options.env && profile.credentialEnv !== 'AMP_API_KEY') delete env[profile.credentialEnv];
   }
   return new Promise((resolve) => {
     execFile(options.ampBinary ?? 'amp', ['usage'], { env, encoding: 'utf8', timeout: options.timeoutMs ?? 20_000, maxBuffer: 64 * 1024, killSignal: 'SIGKILL' }, (error, stdout, stderr) => {

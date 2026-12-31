@@ -4,7 +4,6 @@ import Security
 
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general
-    case wallpaper
     case shortcuts
     case quickAccess
     case recording
@@ -19,7 +18,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: "General"
-        case .wallpaper: "Wallpaper"
         case .shortcuts: "Shortcuts"
         case .quickAccess: "Quick Access"
         case .recording: "Recording"
@@ -34,7 +32,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .wallpaper: "photo.on.rectangle"
         case .shortcuts: "command"
         case .quickAccess: "bolt"
         case .recording: "record.circle"
@@ -58,7 +55,6 @@ final class AppPreferences: ObservableObject {
         static let imageFormat = "imageFormat"
         static let jpegQuality = "jpegQuality"
         static let includeCursor = "includeCursor"
-        static let captureWindowShadow = "captureWindowShadow"
         static let hideDesktopIcons = "hideDesktopIcons"
         static let quickAccessSize = "quickAccessSize"
         static let quickAccessAutoCloseSeconds = "quickAccessAutoCloseSeconds"
@@ -75,6 +71,7 @@ final class AppPreferences: ObservableObject {
         static let cloudBaseURL = "cloudBaseURL"
         static let uploadToken = "uploadToken"
         static let selectedSettingsTab = "selectedSettingsTab"
+        static let globalShortcuts = "globalShortcuts"
     }
 
     @Published var afterCaptureActions: Set<AfterCaptureAction> { didSet { persistActions() } }
@@ -83,7 +80,6 @@ final class AppPreferences: ObservableObject {
     @Published var imageFormat: String { didSet { defaults.set(imageFormat, forKey: Key.imageFormat) } }
     @Published var jpegQuality: Double { didSet { defaults.set(jpegQuality, forKey: Key.jpegQuality) } }
     @Published var includeCursor: Bool { didSet { defaults.set(includeCursor, forKey: Key.includeCursor) } }
-    @Published var captureWindowShadow: Bool { didSet { defaults.set(captureWindowShadow, forKey: Key.captureWindowShadow) } }
     @Published var hideDesktopIcons: Bool { didSet { defaults.set(hideDesktopIcons, forKey: Key.hideDesktopIcons) } }
     @Published var quickAccessSize: Double { didSet { defaults.set(quickAccessSize, forKey: Key.quickAccessSize) } }
     /// Seconds before the Quick Access overlay closes on its own; 0 keeps it open until dismissed.
@@ -105,6 +101,13 @@ final class AppPreferences: ObservableObject {
         }
     }
     @Published var selectedSettingsTab: SettingsTab { didSet { defaults.set(selectedSettingsTab.rawValue, forKey: Key.selectedSettingsTab) } }
+    /// Global shortcut choices; unchanged actions keep their defaults.
+    @Published var globalShortcuts: GlobalShortcutBindings {
+        didSet {
+            guard globalShortcuts != oldValue, let data = try? JSONEncoder().encode(globalShortcuts) else { return }
+            defaults.set(data, forKey: Key.globalShortcuts)
+        }
+    }
 
     private let defaults: UserDefaults
 
@@ -116,7 +119,6 @@ final class AppPreferences: ObservableObject {
         imageFormat = defaults.string(forKey: Key.imageFormat) ?? "png"
         jpegQuality = defaults.object(forKey: Key.jpegQuality) as? Double ?? 0.92
         includeCursor = defaults.object(forKey: Key.includeCursor) as? Bool ?? false
-        captureWindowShadow = defaults.object(forKey: Key.captureWindowShadow) as? Bool ?? true
         hideDesktopIcons = defaults.object(forKey: Key.hideDesktopIcons) as? Bool ?? true
         quickAccessSize = defaults.object(forKey: Key.quickAccessSize) as? Double ?? 2
         quickAccessAutoCloseSeconds = defaults.object(forKey: Key.quickAccessAutoCloseSeconds) as? Int ?? 0
@@ -138,6 +140,8 @@ final class AppPreferences: ObservableObject {
             defaults.removeObject(forKey: Key.uploadToken)
         }
         selectedSettingsTab = SettingsTab(rawValue: defaults.string(forKey: Key.selectedSettingsTab) ?? "general") ?? .general
+        globalShortcuts = defaults.data(forKey: Key.globalShortcuts)
+            .flatMap { try? JSONDecoder().decode(GlobalShortcutBindings.self, from: $0) } ?? GlobalShortcutBindings()
 
         if let raw = defaults.array(forKey: Key.afterCaptureActions) as? [String] {
             afterCaptureActions = Set(raw.compactMap(AfterCaptureAction.init(rawValue:)))

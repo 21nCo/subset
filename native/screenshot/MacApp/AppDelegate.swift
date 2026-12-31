@@ -8,6 +8,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let appState = AppState()
     private var statusMenuController: StatusMenuController?
     private var settingsWindow: NSWindow?
+    private lazy var urlCommands = URLCommandHandler(
+        isBusy: { [weak self] in
+            // Also while an area is being selected or an agreed capture is about to be taken, so a URL can neither
+            // turn a selection into a recording nor change what the picture shows.
+            NSApp.modalWindow != nil || self?.urlCapture.isRunning == true || self?.appState.regionController.isSelecting == true
+        },
+        willAsk: { [weak self] command, screen in self?.urlCapture.fixTarget(of: command, screen: screen) },
+        confirm: { [weak self] question in self?.confirmURLCommand(question) ?? false },
+        perform: { [weak self] command in self?.run(command) }
+    )
+    private lazy var urlCapture = URLCaptureFlow(environment: .init(
+        displays: ScreenCaptureService.displayStates,
+        pointer: { NSEvent.mouseLocation },
+        previousArea: { [appState] in appState.captureService.previousArea },
+        ownApp: ProcessInfo.processInfo.processIdentifier,
+        appInUse: { [weak self] in self?.appInUse() ?? .unknown },
+        frontmostApp: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
+        appName: { NSRunningApplication(processIdentifier: $0)?.localizedName },
+        bringToFront: { processID in
+            guard let app = NSRunningApplication(processIdentifier: processID) else { return }
+            NSApp.yieldActivation(to: app)
+            app.activate()
+        },
+        takePicture: { [appState] target in await appState.takePicture(of: target) },
+        isSelecting: { [appState] in appState.regionController.isSelecting },
+        pickWindow: { [appState] in appState.captureWindow(allowsUpload: false) },
+        tell: { [appState] message in appState.showError(message) }
+    ))
+    private var lastOtherApp: NSRunningApplication?
+    /// Nil while another app is in front.
+    private var inFrontSince: ContinuousClock.Instant?
+    /// URLs that launched the app arrive before it is set up; they wait here until it is.
+    private var linksBeforeLaunch: WaitingLinks? = WaitingLinks()
+    private static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let workspace = NSWorkspace.shared
+        // A link that starts Screenshot may already have brought it forward; the earlier app then still owns the menu bar.
+        lastOtherApp = [workspace.frontmostApplication, workspace.menuBarOwningApplication].compactMap { $0 }.first { $0 != .current }
+        workspace.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            MainActor.assumeIsolated { self?.noteActivation(of: app) }
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -23,25 +69,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         appState.settingsOpener = { [weak self] tab in self?.showSettings(tab: tab) }
         statusMenuController = StatusMenuController(appState: appState)
 
-        // macOS 15 rejects hot keys whose only modifiers are Option or Option-Shift, so every
-        // default includes Control. Failures are reported instead of silently dropped.
-        let failedShortcuts = GlobalShortcutMonitor.shared.start([
-            ShortcutRegistration(id: 1, name: "Capture Area (⌃⌥S)", keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey), handler: { [weak self] in self?.appState.captureArea() }),
-            ShortcutRegistration(id: 2, name: "Capture Window (⌃⌥⇧S)", keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey | shiftKey), handler: { [weak self] in self?.appState.captureWindow() }),
-            ShortcutRegistration(id: 3, name: "Record Screen (⌃⌥⇧R)", keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(controlKey | optionKey | shiftKey), handler: { [weak self] in self?.appState.startRecording() }),
-            ShortcutRegistration(id: 4, name: "Capture Text (⌃⌥⇧O)", keyCode: UInt32(kVK_ANSI_O), modifiers: UInt32(controlKey | optionKey | shiftKey), handler: { [weak self] in self?.appState.captureText() }),
-            ShortcutRegistration(id: 5, name: "Capture History (⌃⌥⇧H)", keyCode: UInt32(kVK_ANSI_H), modifiers: UInt32(controlKey | optionKey | shiftKey), handler: { [weak self] in self?.appState.openHistory() })
-        ])
-        appState.unavailableShortcuts = failedShortcuts
-        if !failedShortcuts.isEmpty, ProcessInfo.processInfo.arguments.count <= 1 {
+        #if DEBUG
+        // Launch arguments drive the app only in debug builds. In a release build any local
+        // process could use them to capture with the permission given to Screenshot.
+        let arguments = ProcessInfo.processInfo.arguments
+        let isAutomated = arguments.count > 1
+        #else
+        let isAutomated = false
+        #endif
+
+        let failedShortcuts = appState.registerGlobalShortcuts()
+        if !failedShortcuts.isEmpty, !isAutomated {
+            let names = GlobalShortcutAction.allCases.filter(failedShortcuts.contains).compactMap { action in
+                appState.preferences.globalShortcuts.shortcut(for: action).map { "\(action.title) (\($0.displayString))" }
+            }
             DispatchQueue.main.async { [weak self] in
-                self?.appState.showError("These global shortcuts could not be registered, usually because another app already uses them: \(failedShortcuts.joined(separator: ", ")). Use the menu bar icon instead.")
+                self?.appState.showError("These global shortcuts could not be registered, usually because another app already uses them: \(names.joined(separator: ", ")). Change them in Settings > Shortcuts, or use the menu bar icon.")
             }
         }
 
-        let arguments = ProcessInfo.processInfo.arguments
+        if !isAutomated {
+            showOnboardingIfNeeded()
+            reportWhatThePreviousRunLeft()
+        }
+        #if DEBUG
         handleLaunchActions(arguments)
-        showOnboardingIfNeeded(arguments: arguments)
         if let settingsArgument = arguments.first(where: { $0.hasPrefix("--settings") }) {
             let rawTab = settingsArgument.split(separator: "=", maxSplits: 1).dropFirst().first.map(String.init)
             let tab = rawTab.flatMap(SettingsTab.init(rawValue:)) ?? .general
@@ -55,16 +107,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             }
         }
+        #endif
+
+        let waiting = linksBeforeLaunch ?? WaitingLinks()
+        linksBeforeLaunch = nil
+        urlCommands.open(waiting.urls, screen: waiting.screen)
+    }
+
+    /// A capture history that could not be read, and a recording that was cut off.
+    private func reportWhatThePreviousRunLeft() {
+        guard !Self.isRunningTests else { return }
+        Task { [appState] in
+            if let warning = appState.history.loadWarning { appState.showError(warning) }
+            await appState.recoverInterruptedRecording()
+        }
     }
 
     /// First launch without Screen Recording permission opens General settings, which explains
-    /// the permission and links to System Settings. Automation launches (any argument) skip it.
-    private func showOnboardingIfNeeded(arguments: [String]) {
-        guard arguments.count <= 1, !appState.preferences.hasCompletedOnboarding,
-              ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+    /// the permission and links to System Settings.
+    private func showOnboardingIfNeeded() {
+        guard !appState.preferences.hasCompletedOnboarding, !Self.isRunningTests else { return }
         appState.preferences.hasCompletedOnboarding = true
         guard !appState.captureService.hasScreenCaptureAccess else { return }
         DispatchQueue.main.async { [weak self] in self?.showSettings(tab: .general) }
+    }
+
+    /// Asks about unsaved annotations, then finishes a running recording. Finishing has a time
+    /// limit, so quitting never hangs.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard appState.editorController?.mayQuit() ?? true else { return .terminateCancel }
+        guard appState.isRecordingBusy else { return .terminateNow }
+        Task { [appState] in
+            await appState.finishRecordingBeforeQuitting()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -72,7 +149,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        urls.forEach(handleActionURL)
+        if linksBeforeLaunch != nil {
+            linksBeforeLaunch?.add(urls, screen: .screen(at: NSEvent.mouseLocation, in: ScreenCaptureService.displayStates()))
+        } else {
+            urlCommands.open(urls)
+        }
     }
 
     func showSettings(tab: SettingsTab) {
@@ -103,6 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard (notification.object as? NSWindow) === settingsWindow else { return }
         NSApp.setActivationPolicy(.accessory)
     }
+
+    #if DEBUG
+    // MARK: - Launch arguments (debug builds only)
 
     private func handleLaunchActions(_ arguments: [String]) {
         let value: (String) -> String? = { name in
@@ -155,7 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let record = CaptureRecord(
                     id: UUID(), kind: .imported, createdAt: Date(),
                     fileURL: URL(fileURLWithPath: "/tmp/Screenshot Preview.png"),
-                    projectURL: nil, thumbnailURL: nil,
+                    thumbnailURL: nil,
                     width: Int(icon.size.width), height: Int(icon.size.height),
                     sourceApplication: "Screenshot", sourceWindow: "Preview",
                     cloudShareURL: nil, cloudID: nil, tags: [], isFavorite: false
@@ -281,28 +365,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let bitmap = NSBitmapImageRep(cgImage: cgImage)
         try? bitmap.representation(using: .png, properties: [:])?.write(to: url, options: .atomic)
     }
+    #endif
 
-    private func handleActionURL(_ url: URL) {
-        guard url.scheme?.lowercased() == "subset-screenshot" else { return }
-        let action = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
-        switch action {
-        // Any web page or app can open these URLs, so URL-triggered captures never run the
-        // Upload after-capture action; the user can still upload from Quick Access or History.
-        case "all-in-one", "capture-area": appState.captureArea(allowsUpload: false)
-        case "capture-window": appState.captureWindow(allowsUpload: false)
-        case "capture-fullscreen": appState.captureFullscreen(allowsUpload: false)
-        case "capture-previous-area": appState.capturePreviousArea(allowsUpload: false)
-        case "scrolling-capture": appState.captureScrolling(allowsUpload: false)
-        case "record-screen": appState.startRecording()
-        case "record-gif": appState.startRecording(format: .gif)
-        case "capture-text": appState.captureText()
-        case "history": appState.openHistory()
-        case "settings":
-            let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                .queryItems?.first(where: { $0.name == "tab" })?.value
-                .flatMap(SettingsTab.init(rawValue:)) ?? .general
-            showSettings(tab: tab)
-        default: break
+    // MARK: - URL commands
+
+    private func run(_ command: URLCommand) {
+        // URL-triggered captures never run the Upload after-capture action; the person can still
+        // upload from Quick Access or History.
+        switch command {
+        case .captureArea: appState.captureArea(allowsUpload: false)
+        case .captureWindow, .captureFullscreen, .capturePreviousArea: urlCapture.run(command)
+        case .recordScreen: appState.startRecording()
+        case .recordGIF: appState.startRecording(format: .gif)
+        case .captureText: appState.captureText()
+        case .history: appState.openHistory()
+        case let .settings(tab): showSettings(tab: tab)
         }
+    }
+
+    private func appInUse() -> AppInUse {
+        URLCaptureFlow.appInUse(
+            frontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            own: ProcessInfo.processInfo.processIdentifier,
+            lastOther: lastOtherApp.flatMap { $0.isTerminated ? nil : $0.processIdentifier },
+            ownFrontTime: inFrontSince.map { .now - $0 },
+            hasOwnWindow: NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
+        )
+    }
+
+    /// Remembers which app was in front before Screenshot, for `appInUse`, and tells a running capture from a link.
+    private func noteActivation(of app: NSRunningApplication) {
+        urlCapture.noteActivation(of: app.processIdentifier)
+        if app == .current {
+            inFrontSince = .now
+        } else {
+            lastOtherApp = app
+            inFrontSince = nil
+        }
+    }
+
+    private func confirmURLCommand(_ question: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = question
+        alert.informativeText = "Another app or a web page asked Screenshot to do this. The capture is then copied, saved or shown as set in Settings > General. Press ⌘Return to capture or Esc to cancel."
+        let capture = alert.addButton(withTitle: "Capture")
+        // Return alone must not capture: the question can appear while the person is typing.
+        capture.keyEquivalent = "\r"
+        capture.keyEquivalentModifierMask = .command
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1B}"
+        NSApp.activate(ignoringOtherApps: true)
+        let isConfirmed = alert.runModal() == .alertFirstButtonReturn
+        urlCapture.giveFocusBack()
+        return isConfirmed
     }
 }

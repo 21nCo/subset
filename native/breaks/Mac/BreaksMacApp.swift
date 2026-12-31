@@ -11,13 +11,14 @@ struct BreaksMacApp: App {
                 .environmentObject(appDelegate.controller)
         } label: {
             MenuBarLabel()
-                .environmentObject(appDelegate.controller)
+                .environmentObject(appDelegate.controller.menuBarLabelModel)
         }
         .menuBarExtraStyle(.menu)
 
         Settings {
             MacSettingsView()
                 .environmentObject(appDelegate.controller)
+                .environmentObject(appDelegate.controller.settingsModel)
         }
     }
 }
@@ -36,18 +37,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 struct MenuBarLabel: View {
-    @EnvironmentObject private var controller: MacBreakController
+    @EnvironmentObject private var model: MenuBarLabelModel
 
     var body: some View {
-        // A hard stop's status shows even with the countdown turned off.
-        if controller.settings.desktop.showsMenuBarCountdown || controller.hardStop.menuBar != nil {
-            Label(controller.menuBarText, systemImage: controller.menuBarSymbol)
-                .labelStyle(.titleAndIcon)
-                .monospacedDigit()
-                .accessibilityLabel("Breaks: \(controller.statusLine)")
+        let label = model.label
+        if let text = label.text {
+            Label {
+                Text(text)
+            } icon: {
+                Image(nsImage: label.icon.imageBesideText)
+            }
+            .labelStyle(.titleAndIcon)
+            .monospacedDigit()
+            .accessibilityLabel(label.accessibilityLabel)
         } else {
-            Image(systemName: controller.menuBarSymbol)
-                .accessibilityLabel("Breaks: \(controller.statusLine)")
+            Image(nsImage: label.icon.image)
+                .accessibilityLabel(label.accessibilityLabel)
         }
     }
 }

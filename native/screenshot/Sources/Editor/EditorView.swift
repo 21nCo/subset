@@ -50,13 +50,10 @@ struct EditorView: View {
                     Button(style.rawValue.capitalized) { session.background.style = style }
                 }
             }
-            Button("Save Project", action: saveProject)
-                .keyboardShortcut("s", modifiers: .command)
-                .help("Save an editable project (⌘S)")
-            Button("Copy") { copyRendered() }
+            Button("Copy") { EditorExporter.copy(session, appState: appState) }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .help("Copy the annotated image (⇧⌘C)")
-            Button("Export", action: exportRendered).buttonStyle(.borderedProminent)
+            Button("Export") { _ = EditorExporter.export(session, appState: appState) }.buttonStyle(.borderedProminent)
                 .keyboardShortcut("e", modifiers: .command)
                 .help("Export as PNG or JPEG (⌘E)")
         }
@@ -95,9 +92,49 @@ struct EditorView: View {
         .frame(height: 60)
         .background(.regularMaterial)
     }
+}
 
-    @MainActor
-    private func renderedImage() -> NSImage? {
+/// Turns an editor's image and marks into the picture that Copy and Export hand out.
+@MainActor
+enum EditorExporter {
+    private static let renderFailedMessage = "The annotated image could not be drawn. Your annotations are still in the editor."
+
+    /// Asks where to save and writes the file. Returns true only once the file is written; every
+    /// failure is shown, and cancelling the panel is not one.
+    static func export(_ session: EditorSession, appState: AppState) -> Bool {
+        guard let image = renderedImage(session) else {
+            appState.showError(renderFailedMessage)
+            return false
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png, .jpeg]
+        panel.nameFieldStringValue = appState.preferences.formattedFileName() + ".png"
+        panel.directoryURL = appState.preferences.exportDirectory
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return write(image, of: session, to: url, appState: appState)
+    }
+
+    static func write(_ image: NSImage, of session: EditorSession, to url: URL, appState: AppState) -> Bool {
+        let format = url.pathExtension.lowercased().hasPrefix("jp") ? "jpg" : "png"
+        do {
+            try image.encodedData(format: format, quality: appState.preferences.jpegQuality).write(to: url, options: .atomic)
+        } catch {
+            appState.showError("The image was not exported: \(error.localizedDescription) Your annotations are still in the editor.")
+            return false
+        }
+        session.markSaved()
+        return true
+    }
+
+    static func copy(_ session: EditorSession, appState: AppState) {
+        guard let image = renderedImage(session) else {
+            appState.showError(renderFailedMessage)
+            return
+        }
+        appState.copyToClipboard(image)
+    }
+
+    private static func renderedImage(_ session: EditorSession) -> NSImage? {
         // Render at the capture's own size (plus the canvas padding EditorCanvas applies) and at
         // the image's pixel density, so Copy and Export keep every source pixel.
         let base = session.image.size
@@ -106,33 +143,5 @@ struct EditorView: View {
         let renderer = ImageRenderer(content: EditorCanvas(session: session, showsSelection: false).frame(width: target.width, height: target.height))
         renderer.scale = max(1, session.image.pixelSize.width / max(1, base.width))
         return renderer.nsImage
-    }
-
-    private func exportRendered() {
-        guard let image = renderedImage() else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png, .jpeg]
-        panel.nameFieldStringValue = appState.preferences.formattedFileName() + ".png"
-        panel.directoryURL = appState.preferences.exportDirectory
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let format = url.pathExtension.lowercased().hasPrefix("jp") ? "jpg" : "png"
-        if let data = try? image.encodedData(format: format, quality: appState.preferences.jpegQuality) { try? data.write(to: url, options: .atomic) }
-    }
-
-    private func copyRendered() {
-        guard let image = renderedImage() else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects([image])
-    }
-
-    private func saveProject() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(exportedAs: "dev.subset.screenshot.project")]
-        panel.nameFieldStringValue = (session.record?.displayName ?? "Screenshot") + ".ssproject"
-        guard panel.runModal() == .OK, let url = panel.url,
-              let project = try? session.makeProject() else { return }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(project) { try? data.write(to: url, options: .atomic) }
     }
 }

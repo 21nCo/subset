@@ -1,6 +1,6 @@
-# @subset/minutes
+# @subset.dev/minutes-core
 
-The Minutes capability: send a visible notetaker bot to a Google Meet or Zoom (web client) meeting in the system Google Chrome and record the other participants' audio to a local WebM file. This private workspace owns the domain logic and the contract. The `subset-minutes` CLI ([`@subset.dev/minutes`](../minutes-cli/README.md)) bundles it, and the [macOS app](../../native/minutes/README.md) runs that CLI. There is one implementation.
+The Minutes capability: send a visible notetaker bot to a Google Meet or Zoom (web client) meeting in the system Google Chrome and record the other participants' audio to a local WebM file. This private workspace owns the domain logic and the contract. The `subset minutes` CLI ([`@subset.dev/minutes`](../minutes-cli/README.md)) bundles it, and the [macOS app](../../native/minutes/README.md) runs that CLI. There is one implementation.
 
 Status: building. No bot has joined a real meeting since this package was extracted (see [Unverified](#unverified)).
 
@@ -11,7 +11,7 @@ Status: building. No bot has joined a real meeting since this package was extrac
 | User outcome | An audio recording of a Google Meet or Zoom meeting, made by a bot participant that everyone can see, without a meeting-platform SDK or a hosted service. |
 | Source of truth | The meeting page as the bot's Chrome session observes it. The output is one `.webm` file per session, written by the bot. Session records (`<data dir>/sessions/<id>.json`) hold state for `status`. |
 | Operations | `parseMeetingLink` (validate), `runMeetingSession` (join, record, and finalize), `readStatus` (read-only), and `runDoctor` (read-only prerequisite checks). |
-| Consumers | The `subset-minutes` CLI (terminal and shell-capable agents) and the macOS app (through the CLI's `--json` stream). |
+| Consumers | The `subset minutes` CLI (terminal and shell-capable agents) and the macOS app (through the CLI's `--json` stream). |
 | Not included | Transcription, speaker labels, notes, upload, calendar integration, or any network service of Subset's. |
 
 ## Modules
@@ -25,7 +25,7 @@ Status: building. No bot has joined a real meeting since this package was extrac
 | `driver` | The `MeetingDriver` / `MeetingPage` interface, which is the browser seam, plus `MinutesError`, which carries a contract error code. |
 | `store` | `writeSessionRecord` (atomic, mode 0600) and `readStatus`. |
 | `doctor` | `runDoctor` and `findChrome`. Filesystem access goes through an injectable probe. |
-| `@subset/minutes/chrome` | `createChromeDriver`: playwright-core with the system Chrome, the Meet and Zoom adapters, and audio capture. This is the only module that imports Playwright. Import it only when a session runs. |
+| `@subset.dev/minutes-core/chrome` | `createChromeDriver`: playwright-core with the system Chrome, the Meet and Zoom adapters, and audio capture. This is the only module that imports Playwright. Import it only when a session runs. |
 
 ### Session states
 
@@ -51,7 +51,7 @@ The session always finalizes, even when it fails. It stops the recorder, waits f
 | `status` | `message` (progress text) |
 | `recording` | `path` (the WebM file, created before the join) |
 | `error` | `code` (`usage`, `invalid_link`, `chrome_not_found`, `profile_in_use`, `join_rejected`, `join_failed`, `capture_failed`, `output_unwritable`, `internal`), `message` |
-| `ended` | `reason`, `path` (or `null`), `bytes` (or `null`) |
+| `ended` | `reason`, `path` (or `null`), `bytes` (or `null`; `0` with a path when a failed session could not check the file) |
 
 `status --json` prints `{ v, kind: "minutes.status", observedAt, stateDirectory, sessions[], unreadable }`. Sessions are listed most recent first, at most 20. Each session has its record fields plus `alive` and `stale`. `stale` marks an active record whose process has exited. `doctor --json` prints `{ v, kind: "minutes.doctor", observedAt, ok, chromePath, profileDirectory, outputDirectory, checks[] }`. The checks are `node`, `chrome`, `profile`, `profile_lock`, and `output_directory`. Each check has `ok`, `required`, `detail`, and `fix`.
 
@@ -68,13 +68,13 @@ The validators accept only these shapes and reject unknown fields. A reader must
 The Chrome driver launches the installed Google Chrome (or `SUBSET_MINUTES_CHROME_PATH`) with `--use-fake-ui-for-media-stream`, `--use-fake-device-for-media-stream` with a silent fake microphone, and `--autoplay-policy=no-user-gesture-required`. The bot's camera and microphone are therefore Chrome's fake devices: it never captures this computer's real camera or microphone, even if a mute click fails. Chrome runs with its sandbox (`chromiumSandbox: true`; Playwright otherwise adds `--no-sandbox`). Playwright's own signal handlers are turned off, so a stop request can finalize the file before Chrome closes.
 
 - Meet uses a persistent profile (default `~/Library/Application Support/Subset Minutes/google-meet-bot-profile` on macOS; elsewhere `$XDG_DATA_HOME/subset/minutes/google-meet-bot-profile`, or `~/.local/share/subset/minutes/google-meet-bot-profile` when `XDG_DATA_HOME` is unset). Zoom uses a fresh context.
-- Audio capture is an init script that hooks `RTCPeerConnection` track events, mixes the remote audio tracks with a silent source, and records with `MediaRecorder` (WebM/Opus). Only the top-level document records, and recording starts after the join. The file therefore holds a single WebM stream, and pages loaded during the join flow add nothing. If the meeting page reloads after the join, the session logs that later audio is missing rather than appending a second stream.
+- Audio capture is an init script that hooks `RTCPeerConnection` track events, mixes the remote audio tracks with a silent source, and records with `MediaRecorder` (WebM/Opus). Only the top-level document records, and recording starts after the join. The file therefore holds a single WebM stream, and pages loaded during the join flow add nothing. If the meeting page loads a new document after the join (a reload, not the platform's own "meeting ended" screen), or a write to the file fails, the session ends at once as `failed` with `capture_failed` and keeps the partial file, rather than recording nothing until the meeting ends.
 - The join flows wait up to 10 minutes to be admitted. A rejected or never-admitted bot fails with `join_rejected` or `join_failed` instead of reporting that it joined. Meet rejections are noticed while waiting, and a page that closes is reported as such rather than as a timeout.
-- The session reserves the recording file name atomically, removes the empty file if capture never began or produced no data, and reports `capture_failed` (with the bytes on disk) when the recording could not be flushed completely (including when the meeting page closed before the recorder handed over its last slice) or no remote audio track ever reached the recorder (for example, a meeting client that does not deliver audio through `RTCPeerConnection` tracks).
+- The session reserves the recording file name atomically, removes the empty file if capture never began or produced no data, and reports `capture_failed` (with the bytes on disk, or that the file could not be checked) when the recording could not be flushed completely (including when the meeting page closed before the recorder handed over its last slice) or no remote audio track ever reached the recorder (for example, a meeting client that does not deliver audio through `RTCPeerConnection` tracks).
 
 ## Tests
 
-`npm test --workspace=@subset/minutes` builds the package, then runs `node --test`:
+`npm test --workspace=@subset.dev/minutes-core` builds the package, then runs `node --test`:
 
 - `link.test.mjs`: accepted and rejected links, the Zoom web-client mapping, and passcode redaction.
 - `contract.test.mjs`: every event shape, rejection of unknown versions, types, values, and extra fields, and the status and doctor validators.

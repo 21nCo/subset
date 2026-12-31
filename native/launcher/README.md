@@ -20,11 +20,12 @@ It is a Subset capability in the `building` state. The source builds and its uni
 | Data | Source |
 | --- | --- |
 | Apps | Installed bundles in `/Applications`, `/System/Applications`, and `~/Applications` |
-| Files | Spotlight via `/usr/bin/mdfind`, plus the top entries of common user folders before typing |
+| Files | Spotlight via `/usr/bin/mdfind`, plus the top entries of common user folders before typing. A search stops at 35 files, after 10 seconds (showing what it found), or when the query changes or the panel closes |
 | Siri Shortcuts | `/usr/bin/shortcuts list` and `shortcuts run` |
 | Emoji | [EmojiKit](https://github.com/danielsaidi/EmojiKit) 2.5.0 (MIT) plus a bundled annotation index |
 | Window positions | The Accessibility API |
 | Quick notes | A local Core Data store at `~/Library/Application Support/dev.subset.launcher/QuickNotes.sqlite` |
+| Unsaved note draft | Launcher's own preferences (`dev.subset.launcher`), as plain text, until the note is saved or both fields are cleared |
 
 Launcher has no network service of its own. Siri Shortcuts that it runs may send data over the network, as defined by each shortcut. Swift Package Manager fetches EmojiKit at build time.
 
@@ -47,7 +48,7 @@ The native target owns the global hotkeys, Accessibility window control, Spotlig
 
 | Surface | Status |
 | --- | --- |
-| macOS app (`Launcher`) | Proposed. Builds unsigned; 5 unit tests pass. A Developer ID-signed build (not notarized) was produced locally; see Release. |
+| macOS app (`Launcher`) | Proposed. Builds unsigned and has unit tests. A Developer ID-signed build (not notarized) was produced locally; see Release. |
 | App Intents / Shortcuts actions | Compiled into the app; not verified in the Shortcuts app. |
 | Web, iOS, embed, agent CLI/view | Not proposed. |
 
@@ -98,6 +99,7 @@ These changes are informed by Raycast and Alfred: Esc to dismiss, an action foot
 3. **Safer shortcuts.**
    - New Quick Note moves from **⌥↩** to **⌃⌥N**. The global ⌥↩ captured the line-break key used in Slack, Messages, and other chat apps.
    - Saving a note is now **⌘↵**, so Return can insert line breaks in the details field.
+   - Closing the panel (Esc, the close button, or a click outside) keeps an unsaved note. It is there the next time a note is opened, also after a relaunch.
    - The menu bar lists both hotkeys, and Quit has ⌘Q.
 4. **Quick Notes window.** The POC's mock "full app" workspace, which showed hard-coded sample Nucleum goals and nodes, is replaced. The new window lists real saved notes with search, a detail view, Copy Text (⇧⌘C), Delete (⌘⌫), and an empty state that explains how to capture notes.
 5. **Floating button is opt-in.** The always-on-top button no longer appears on first launch. Its visibility is remembered, and the menu shows its state with a checkmark.

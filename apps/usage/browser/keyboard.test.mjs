@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { checkTabOrder, keyClick, namedControls, tabTo } from './accessibility.mjs';
+import { button, dialog, heading, launchBrowser, open, scenario, sizes } from './browser.mjs';
+import { accountButton } from './stories.mjs';
+
+let browser;
+before(async () => { browser = await launchBrowser(); });
+after(async () => { await browser?.close(); });
+
+for (const viewport of sizes) {
+  test(`${viewport.width}px: work with tabs, arrows, Enter, Space and Escape`, { timeout: 45000 }, async () => {
+    const phone = viewport.width < 640;
+    await scenario(browser, { viewport, mode: phone ? 'dark' : 'light' }, async ({ page, server }) => {
+      const activate = (root, name, key) => keyClick(page, button(root, name), key);
+      const nav = page.getByRole('navigation', { name: 'App' });
+      const go = async (name) => {
+        if (phone) await activate(page, 'Menu');
+        await activate(nav, name);
+        if (name === 'Settings') await dialog(page, 'Settings').waitFor();
+        else await heading(page, name).waitFor();
+      };
+      await open(page, server);
+      await namedControls(page.locator('body'));
+      await go('AI coding passes');
+      await namedControls(page.locator('body'));
+      const codex = page.locator('#account-current');
+      await keyClick(page, button(codex, /^Resets in/).first());
+      const resets = dialog(page, /^Resets/);
+      await namedControls(resets);
+      await checkTabOrder(page, resets);
+      await page.keyboard.press('Escape');
+      await resets.waitFor({ state: 'hidden' });
+      await activate(page, 'Expand trend chart of ChatGPT Personal');
+      const trend = dialog(page, /Personal trend/);
+      const range = trend.getByRole('combobox', { name: 'Range' });
+      await tabTo(page, range);
+      const initialRange = await range.inputValue();
+      await page.keyboard.press('Home');
+      assert.notEqual(await range.inputValue(), initialRange);
+      await page.keyboard.press('Escape');
+      await trend.waitFor({ state: 'hidden' });
+      const chip = page.getByRole('toolbar', { name: 'Filter by provider' });
+      await activate(chip, /^Claude/);
+      await activate(page, 'Show or hide on Claude cards');
+      const toggle = page.getByRole('switch', { name: /Weekly.*Opus/i });
+      await tabTo(page, toggle);
+      await page.keyboard.press('Space');
+      assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      await page.keyboard.press('Escape');
+      await activate(page, 'View options');
+      await namedControls(page.locator('body'));
+      await page.keyboard.press('Escape');
+
+      await go('Accounts');
+      const search = page.getByRole('textbox', { name: 'Find an account' });
+      await tabTo(page, search);
+      await page.keyboard.type('Field notes');
+      const item = accountButton(page, 'Claude Field notes');
+      await keyClick(page, item);
+      const details = dialog(page, 'Account');
+      await namedControls(details);
+      await checkTabOrder(page, details);
+      await activate(details, 'Rename Field notes');
+      const name = details.getByRole('textbox', { name: /Account name/ });
+      await tabTo(page, name);
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('Field example');
+      await activate(details, 'Save');
+      await activate(details, 'Pin', 'Space');
+      await activate(details, 'Remove');
+      await activate(details, 'Keep');
+      await activate(details, 'Remove');
+      await activate(details, 'Remove account');
+      await details.waitFor({ state: 'hidden' });
+      assert.ok(server.requests.includes('DELETE /api/profiles/field'));
+
+      await activate(page, 'Add account');
+      await heading(page, 'Add an account').waitFor();
+      const provider = page.getByRole('textbox', { name: 'Find a provider' });
+      await tabTo(page, provider);
+      await page.keyboard.type('OpenRouter');
+      await activate(page.locator('.plist'), /^OpenRouter/);
+      await activate(page, 'OPENROUTER_PREVIEW_KEY');
+      await activate(page, 'Check and add');
+      await heading(page, /^OpenRouter/).waitFor();
+      await go('Settings');
+      const index = page.getByRole('navigation', { name: 'Settings' });
+      await activate(index, 'Refresh');
+      const five = page.getByRole('radio', { name: '5 min', exact: true });
+      await tabTo(page, five);
+      await page.keyboard.press('ArrowRight');
+      assert.ok(await page.getByRole('radio', { name: '15 min' }).isChecked());
+      if (phone) await activate(dialog(page, 'Settings'), 'Settings');
+      await activate(index, 'Appearance');
+      const schemes = page.getByRole('radiogroup', { name: 'Colour scheme' });
+      const first = schemes.getByRole('radio', { checked: true });
+      await tabTo(page, first);
+      await page.keyboard.press('ArrowRight');
+      assert.notEqual(await first.getAttribute('value'), 'default');
+      await page.keyboard.press('Escape');
+    });
+  });
+}

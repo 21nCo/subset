@@ -1,5 +1,5 @@
 {
-  "name": "@subset/usage",
+  "name": "@subset.dev/usage-core",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -32,6 +32,14 @@
       "types": "./dist/history.d.ts",
       "default": "./dist/history.js"
     },
+    "./measures": {
+      "types": "./dist/measures.d.ts",
+      "default": "./dist/measures.js"
+    },
+    "./measure-history": {
+      "types": "./dist/measure-history.d.ts",
+      "default": "./dist/measure-history.js"
+    },
     "./amp": {
       "types": "./dist/amp.d.ts",
       "default": "./dist/amp.js"
@@ -61,7 +69,33 @@
       "types": "./dist/local-auth.d.ts",
       "default": "./dist/local-auth.js"
     },
-    "./view": "./src/UsageDashboard.svelte"
+    "./providers/catalog": {
+      "types": "./dist/providers/catalog.d.ts",
+      "default": "./dist/providers/catalog.js"
+    },
+    "./providers/registry": {
+      "types": "./dist/providers/registry.d.ts",
+      "default": "./dist/providers/registry.js"
+    },
+    "./providers/types": {
+      "types": "./dist/providers/types.d.ts",
+      "default": "./dist/providers/types.js"
+    },
+    "./providers/request": {
+      "types": "./dist/providers/request.d.ts",
+      "default": "./dist/providers/request.js"
+    },
+    "./providers/account": {
+      "types": "./dist/providers/account.d.ts",
+      "default": "./dist/providers/account.js"
+    },
+    "./brand-mark": "./src/BrandMark.svelte",
+    "./dashboard/home": "./src/dashboard/Home.svelte",
+    "./dashboard/gate": "./src/dashboard/Gate.svelte",
+    "./dashboard/toast": "./src/dashboard/Toast.svelte",
+    "./dashboard/tokens.css": "./src/dashboard/tokens.css",
+    "./dashboard/store": "./src/dashboard/store.svelte.ts",
+    "./dashboard/client": "./src/dashboard/client.ts"
   },
   "scripts": {
     "check": "tsc -p tsconfig.json --noEmit",
@@ -78,6 +112,7 @@
     "svelte": "^5.57.1"
   },
   "dependencies": {
+    "@subset.dev/ui": "*",
     "echarts": "6.1.0",
     "phosphor-svelte": "3.1.0"
   }

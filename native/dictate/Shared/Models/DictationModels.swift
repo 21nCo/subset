@@ -187,5 +187,14 @@ protocol DictationBackend: AnyObject {
     var displayName: String { get }
 
     func startStreaming(context: DictationContext) -> AsyncThrowingStream<TranscriptionEvent, Error>
+    /// Ends capture and delivers the final transcript before the stream finishes.
     func stopStreaming() async
+    /// Ends capture and discards what was said.
+    func cancelStreaming() async
+}
+
+extension DictationBackend {
+    func cancelStreaming() async {
+        await stopStreaming()
+    }
 }

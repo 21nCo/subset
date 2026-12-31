@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { normalizeAmpUsage, readAmpProfile } from '../dist/amp.js';
 import { allowedDevinServer, normalizeDevinStatus, parseDevinCredentials, readDevinProfile } from '../dist/devin.js';
 import { listStoredLogins, storedLoginAccount, normalizeChatgptUsage, normalizeOpencodeGoUsage, readStoredLoginProfile } from '../dist/stored-logins.js';
-import { createUsageStatus, isUsageStatus } from '../dist/index.js';
+import { createUsageStatus, credentialEnvAllowed, isUsageStatus } from '../dist/index.js';
+import { readCursorProfile } from '../dist/cursor.js';
+import { readFactoryProfile } from '../dist/factory.js';
 import { planName, windowResetText } from '../dist/present.js';
 import { claudeTierName } from '../dist/claude-oauth.js';
 
@@ -26,7 +28,7 @@ test('parses amp usage text into credit balances and runs only the usage command
   await writeFile(binary, `#!/bin/sh\n[ "$1" = usage ] && [ "$#" = 1 ] || exit 3\nprintf 'Signed in as %s (x)\\n**Individual credits:** $1 remaining\\n' "\${AMP_API_KEY:-default@example.com}"\n`, { mode: 0o700 });
   const keyed = await readAmpProfile({ id: 'amp_b', label: '', provider: 'amp', credentialEnv: 'AMP_WORK' }, { ampBinary: binary, env: { PATH: process.env.PATH, AMP_WORK: 'work@example.com' } });
   assert.equal(keyed.email, 'work@example.com');
-  assert.equal((await readAmpProfile({ id: 'amp_c', label: '', provider: 'amp', credentialEnv: 'MISSING' }, { ampBinary: binary, env: {} })).state, 'unauthorized');
+  assert.equal((await readAmpProfile({ id: 'amp_c', label: '', provider: 'amp', credentialEnv: 'AMP_MISSING' }, { ampBinary: binary, env: {} })).state, 'unauthorized');
 });
 
 test('reads Devin daily and weekly quota from its stored key on allowed servers only', async (t) => {
@@ -55,6 +57,33 @@ test('reads Devin daily and weekly quota from its stored key on allowed servers 
   assert.equal(unsetKey.state, 'unauthorized');
   assert.equal(unsetKey.errors[0].code, 'devin_missing_key');
   assert.equal(calls.length, 1);
+});
+
+test('a key variable is read only when its name includes the provider\'s name', async () => {
+  for (const [provider, name] of [['cursor', 'CURSOR_TEAM_KEY'], ['cursor', 'WORK_CURSOR_KEY'], ['factory-droid', 'FACTORY_KEY'], ['factory-droid', 'DROID_KEY'], ['amp', 'AMP_WORK'], ['devin', 'DEVIN_WORK'], ['devin', 'WINDSURF_API_KEY']]) {
+    assert.equal(credentialEnvAllowed(provider, name), true, `${provider} ${name}`);
+  }
+  for (const [provider, name] of [['cursor', 'GITHUB_TOKEN'], ['cursor', 'AMP_KEY'], ['cursor', 'PRECURSOR_KEY'], ['amp', 'EXAMPLE_KEY'], ['devin', 'CURSOR_KEY'], ['factory-droid', 'OPENAI_API_KEY'], ['cursor', 'CURSOR-KEY'], ['cursor', undefined], ['claude-code', 'CLAUDE_KEY'], ['__proto__', 'KEY']]) {
+    assert.equal(credentialEnvAllowed(provider, name), false, `${provider} ${name}`);
+  }
+  // A profile saved with another variable's name reports it, and the value is sent nowhere.
+  let calls = 0;
+  const fetch = async () => { calls += 1; return new Response('{}'); };
+  const env = { GITHUB_TOKEN: 'test-other-secret' };
+  const base = { id: 'saved', label: '', credentialEnv: 'GITHUB_TOKEN' };
+  const accounts = [
+    await readCursorProfile({ ...base, provider: 'cursor', cursorUserId: 'user_test' }, { fetch, env }),
+    await readFactoryProfile({ ...base, provider: 'factory-droid', factoryHome: '/unused' }, { localCredentials: true, fetch, env }),
+    await readDevinProfile({ ...base, provider: 'devin' }, { localCredentials: true, fetch, env }),
+    await readAmpProfile({ ...base, provider: 'amp' }, { ampBinary: '/nonexistent/amp', env }),
+  ];
+  for (const account of accounts) {
+    assert.equal(account.state, 'unauthorized');
+    assert.match(account.errors[0].code, /refused_variable$/);
+    assert.doesNotMatch(JSON.stringify(account), /test-other-secret|GITHUB_TOKEN/);
+    valid(account);
+  }
+  assert.equal(calls, 0);
 });
 
 test('reads Pi and OpenCode stored logins by name, without exposing tokens', async (t) => {
@@ -95,6 +124,64 @@ test('reads Pi and OpenCode stored logins by name, without exposing tokens', asy
   assert.equal(normalizeChatgptUsage({}, Date.now()).windows.length, 0);
 });
 
+const opencodeGoProfile = { id: 'oc', label: '', provider: 'opencode', login: 'opencode-go' };
+const opencodeGoEntries = async () => [{ kind: 'opencode-go', token: 'test-api-token', accountId: null, expires: null, reloginRequired: false }];
+
+test('reads OpenCode Go only at its documented usage address and preserves window IDs and labels', async () => {
+  const calls = [];
+  const account = await readStoredLoginProfile(opencodeGoProfile, {
+    entries: opencodeGoEntries,
+    fetch: async (url, init) => {
+      calls.push([url, init.method ?? 'GET', init.redirect, init.headers.Authorization]);
+      return Response.json({ usage: {
+        rolling: { status: 'rate-limited', percent: 74, resetsAt: '2026-10-08T15:00:00Z' },
+        weekly: { status: 'ok', percent: 25, resetsAt: '2026-10-12T00:00:00Z' },
+        monthly: { status: 'ok', percent: 10, resetsAt: '2026-11-01T00:00:00Z' },
+      } });
+    },
+  });
+  assert.deepEqual(calls, [['https://opencode.ai/inference/go/v1/usage', 'GET', 'error', 'Bearer test-api-token']]);
+  assert.equal(account.state, 'ok');
+  assert.deepEqual(account.windows.map(({ limitId, label, durationMinutes, usedPercent, remainingPercent, resetsAt }) =>
+    [limitId, label, durationMinutes, usedPercent, remainingPercent, resetsAt]), [
+    ['rolling', 'five-hour quota', 300, 100, 0, '2026-10-08T15:00:00.000Z'],
+    ['weekly', 'weekly quota', 10080, 25, 75, '2026-10-12T00:00:00.000Z'],
+    ['monthly', 'monthly quota', 43200, 10, 90, '2026-11-01T00:00:00.000Z'],
+  ]);
+  assert.doesNotMatch(JSON.stringify(account), /test-api-token/);
+  valid(account);
+});
+
+test('keeps an exhausted OpenCode Go window even when it reports no percentage or reset', () => {
+  const [window] = normalizeOpencodeGoUsage({ usage: { rolling: { status: 'rate-limited' } } });
+  assert.deepEqual([window.limitId, window.usedPercent, window.remainingPercent, window.resetsAt], ['rolling', 100, 0, null]);
+});
+
+test('distinguishes a refused OpenCode Go key, a missing Go subscription, and a throttled read', async () => {
+  const read = (status, type, retryAfter) => readStoredLoginProfile(opencodeGoProfile, {
+    entries: opencodeGoEntries,
+    fetch: async () => Response.json({ error: { type, message: 'upstream detail' } }, {
+      status, headers: retryAfter ? { 'Retry-After': retryAfter } : {},
+    }),
+  });
+  const rejected = await read(401, 'EntitlementError');
+  assert.equal(rejected.state, 'unauthorized');
+  assert.deepEqual(rejected.errors, [{ code: 'opencode_unauthorized', kind: 'key_rejected', message: 'OpenCode rejected the Go key.' }]);
+  const noGo = await read(403, 'EntitlementError');
+  assert.equal(noGo.state, 'unsupported');
+  assert.deepEqual(noGo.errors, [{ code: 'opencode_unauthorized', kind: 'plan_required', message: 'This key has no OpenCode Go subscription.' }]);
+  const forbidden = await read(403, 'ForbiddenError');
+  assert.equal(forbidden.state, 'unauthorized');
+  assert.deepEqual(forbidden.errors, [{ code: 'opencode_unauthorized', kind: 'no_permission', message: 'OpenCode rejected the Go key.' }]);
+  const limited = await read(429, 'RateLimitError', '120');
+  assert.equal(limited.state, 'unavailable');
+  assert.deepEqual(limited.errors, [{ code: 'opencode_request_failed', kind: 'rate_limited', message: 'OpenCode is rate-limiting usage checks. Try again later.' }]);
+  assert.equal(limited.retryAfterMs, 120_000);
+  assert.equal((await read(429, 'RateLimitError')).retryAfterMs, null);
+  assert.equal((await read(503, 'UnavailableError', '90')).retryAfterMs, 90_000);
+  for (const account of [rejected, noGo, forbidden, limited]) valid(account);
+});
+
 test('names plans and tiers and labels windows that have not started', () => {
   assert.equal(planName('prolite'), 'Pro Lite');
   assert.equal(planName('promax'), 'Pro Max');
@@ -131,6 +218,20 @@ test('reads personal Cursor usage with the app sign-in and reports credits and o
   valid(account);
   const signedOut = await readCursorLocalProfile({ id: 'cl', label: '', provider: 'cursor-local' }, { fetch, readSecret: async () => null, readState: async () => null });
   assert.equal(signedOut.state, 'unauthorized');
+});
+
+test('stops reading the Cursor sign-in once local sign-ins are off', async () => {
+  const { readCursorLocalProfile } = await import('../dist/cursor-local.js');
+  const { withConsent } = await import('../dist/local-auth.js');
+  const used = [];
+  let on = true;
+  const allowed = async () => { if (!on) throw new Error('Off'); };
+  await withConsent(allowed, () => readCursorLocalProfile({ id: 'cursor_a', label: '', provider: 'cursor-local' }, {
+    readSecret: async () => null,
+    readState: async (key) => { used.push(key); return key === 'cursorAuth/accessToken' ? 'test-api-token' : null; },
+    fetch: async (url) => { used.push(String(url).split('/').at(-1)); on = false; return Response.json({ planUsage: { totalPercentUsed: 10 } }); },
+  }));
+  assert.deepEqual(used, ['cursorAuth/accessToken', 'GetCurrentPeriodUsage']);
 });
 
 test('reports paid Codex credits as a credit count', async () => {

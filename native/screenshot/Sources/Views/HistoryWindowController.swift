@@ -52,7 +52,7 @@ private struct HistoryView: View {
                 Spacer()
                 Picker("Type", selection: $selectedKind) {
                     Text("All").tag(CaptureKind?.none)
-                    ForEach(CaptureKind.allCases) { Text($0.title).tag(Optional($0)) }
+                    ForEach(CaptureKind.filterable) { Text($0.title).tag(Optional($0)) }
                 }.frame(width: 170)
                 TextField("Search names and tags", text: $search).textFieldStyle(.roundedBorder).frame(width: 220)
                     .accessibilityLabel("Search captures")
@@ -63,7 +63,7 @@ private struct HistoryView: View {
                 ContentUnavailableView {
                     Label("No Captures Yet", systemImage: "camera.viewfinder")
                 } description: {
-                    Text("Screenshots and recordings appear here. Press ⌃⌥S to capture an area or ⌃⌥⇧S to capture a window.")
+                    Text("Screenshots and recordings appear here. " + captureShortcutsHint)
                 } actions: {
                     Button("Capture Area") { appState.captureArea() }
                 }
@@ -90,6 +90,16 @@ private struct HistoryView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    /// Names the current Capture Area and Capture Window shortcuts, which the user can rebind or clear.
+    private var captureShortcutsHint: String {
+        let bindings = appState.preferences.globalShortcuts
+        let parts = [
+            bindings.shortcut(for: .captureArea).map { "\($0.displayString) to capture an area" },
+            bindings.shortcut(for: .captureWindow).map { "\($0.displayString) to capture a window" },
+        ].compactMap { $0 }
+        return parts.isEmpty ? "Use Capture Area or the menu bar icon to capture." : "Press " + parts.joined(separator: " or ") + "."
     }
 
     private var filtered: [CaptureRecord] {
@@ -151,10 +161,16 @@ private struct HistoryCard: View {
             }
             if record.cloudShareURL != nil { Button("Manage Share…") { managingShare = true } }
             Button("Pin to the Screen") { appState.pin(record: record) }
-            Button(record.isFavorite ? "Remove Favorite" : "Favorite") { appState.history.toggleFavorite(id: record.id) }
+            Button(record.isFavorite ? "Remove Favorite" : "Favorite") {
+                appState.history.toggleFavorite(id: record.id)
+                appState.reportHistoryPersistenceError()
+            }
             Divider()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([record.fileURL]) }
-            Button("Delete", role: .destructive) { appState.history.delete(record) }
+            Button("Delete", role: .destructive) {
+                appState.history.delete(record)
+                appState.reportHistoryPersistenceError()
+            }
         }
         .onTapGesture(count: 2) { appState.openEditor(record: record) }
         // Decode a small thumbnail once, off the main actor, instead of the full file per render.

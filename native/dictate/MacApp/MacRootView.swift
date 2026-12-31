@@ -36,17 +36,19 @@ struct MacRootView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            Label(manager.transcriptState.statusMessage, systemImage: statusSymbol)
+            Label(manager.windowStatus, systemImage: statusSymbol)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
-                .accessibilityLabel("Status: \(manager.transcriptState.statusMessage)")
+                .accessibilityLabel("Status: \(manager.windowStatus)")
         }
     }
 
     private var statusSymbol: String {
         if manager.isFinalizing { return "ellipsis.circle" }
-        return manager.transcriptState.isRecording ? "mic.fill" : "checkmark.circle"
+        if manager.transcriptState.isRecording { return "mic.fill" }
+        // Setup text shown in place of "Ready." gets the mark of an unfinished Setup row.
+        return manager.windowStatus == manager.transcriptState.statusMessage ? "checkmark.circle" : "exclamationmark.circle"
     }
 
     // MARK: Setup

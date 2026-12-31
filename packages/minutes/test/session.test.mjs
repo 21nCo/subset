@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -64,6 +64,7 @@ function fakeDriver(script = {}) {
         async waitForEnd(signal) {
           calls.push('waitForEnd');
           script.onWait?.();
+          if (script.endError) throw script.endError;
           if (script.end) return script.end;
           if (signal.aborted) return 'aborted';
           return new Promise((resolve) => signal.addEventListener('abort', () => resolve('aborted'), { once: true }));
@@ -96,6 +97,21 @@ async function run(t, script, extra = {}) {
 }
 
 const states = (events) => events.filter((event) => event.type === 'state').map((event) => event.state);
+
+test('an already-aborted session ends without opening the browser or leaving a recording', async (t) => {
+  const { root, events, records, driver, result } = await run(t, {}, { signal: AbortSignal.abort() });
+  assert.deepEqual(driver.calls, []);
+  assert.deepEqual(result, { id: '20261009T100000Z-abc123', state: 'ended', reason: 'stopped', path: null, bytes: null, error: null });
+  assert.deepEqual(states(events), ['launching', 'stopping', 'ended']);
+  assert.equal(events.filter((event) => event.type === 'ended').length, 1);
+  assert.deepEqual(events.at(-1), { v: 1, at: events.at(-1).at, session: result.id, type: 'ended', reason: 'stopped', path: null, bytes: null });
+  assert.ok(events.every(isMinutesEvent));
+  assert.ok(records.every(isSessionRecord));
+  assert.equal(records.at(-1).state, 'ended');
+  assert.equal(records.at(-1).endReason, 'stopped');
+  assert.equal(records.at(-1).outputPath, null);
+  assert.deepEqual(await readdir(path.join(root, 'out')), []);
+});
 
 test('a meeting that ends on its own finalizes the recording', async (t) => {
   const { root, events, records, driver, result } = await run(t, { end: 'meeting_ended' });
@@ -182,6 +198,49 @@ test('a recording that cannot be finalized fails the session and reports the byt
   assert.equal(ended.path, result.path);
   for (const event of events) assert.equal(isMinutesEvent(event), true, JSON.stringify(event));
 });
+
+test('a recording that breaks during the meeting fails the session at once with one capture_failed error', async (t) => {
+  const broken = new MinutesError('capture_failed', 'The meeting page loaded a new document after the bot joined.');
+  const { events, result, driver } = await run(t, { endError: broken, stopError: broken });
+  assert.deepEqual(states(events), ['launching', 'joining', 'in_meeting', 'failed']);
+  const errors = events.filter((event) => event.type === 'error');
+  assert.deepEqual(errors.map((event) => [event.code, event.message]), [['capture_failed', broken.message]]);
+  assert.deepEqual([result.state, result.reason, result.error.code], ['failed', 'failed', 'capture_failed']);
+  // The partial recording is still finalized and kept.
+  assert.deepEqual(driver.calls.slice(-2), ['stopCapture', 'close']);
+  assert.equal(result.bytes, 4);
+  assert.match(result.path, /minutes-zoom-.*\.webm$/);
+  for (const event of events) assert.equal(isMinutesEvent(event), true, JSON.stringify(event));
+});
+
+for (const returns of [true, false]) {
+  test(`a drive that drops out when the write fails keeps the recording and its path (${returns ? 'back before' : 'still away after'} the clean-up)`, async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'minutes-drive-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const out = path.join(root, 'out');
+    const away = path.join(root, 'away');
+    const broken = new MinutesError('capture_failed', 'The recording could not be written to disk.');
+    const events = [];
+    const page = {
+      startCapture: (file) => writeFile(file, 'audio'),
+      join: async () => {},
+      waitForEnd: async () => { throw broken; },
+      stopCapture: async () => { await rename(out, away); throw broken; },
+      leave: async () => {},
+      close: async () => { if (returns) await rename(away, out); },
+    };
+    const result = await runMeetingSession({
+      link: parseMeetingLink('https://zoom.us/j/1234567890').link, displayName: 'Test', outputDirectory: out,
+      profileDirectory: path.join(root, 'profile'), driver: { open: async () => page }, emit: (event) => events.push(event),
+    });
+    for (const event of events) assert.equal(isMinutesEvent(event), true, JSON.stringify(event));
+    assert.deepEqual([result.state, result.reason, result.error.code, result.bytes], ['failed', 'failed', 'capture_failed', 0]);
+    assert.equal(result.error.message, `${broken.message} The recording's file could not be checked, so it may be incomplete.`);
+    assert.equal(events.at(-1).path, result.path);
+    assert.equal(path.dirname(result.path), out);
+    assert.equal(await readFile(path.join(returns ? out : away, path.basename(result.path)), 'utf8'), 'audio');
+  });
+}
 
 test('two sessions started in the same second get different files', async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), 'minutes-reserve-'));

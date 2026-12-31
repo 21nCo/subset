@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { accountLabel, isEmail, type UsageAccount } from './index.js';
-import { fetchJson, jwtClaims, readKeychainSecret, type SecretReader } from './local-auth.js';
+import { askConsent, fetchJson, jwtClaims, readKeychainSecret, type SecretReader } from './local-auth.js';
 
 /**
  * Personal Cursor usage with the desktop app's own sign-in (opt-in local sign-ins). The access
@@ -85,7 +85,7 @@ export async function readCursorLocalProfile(profile: CursorLocalProfile, option
   });
   // The keychain is macOS-only and the state database is read with the system sqlite3, which Windows lacks.
   if (process.platform === 'win32' && !options.readState) return fail('cursor_unsupported_platform', 'Reading the Cursor app sign-in is not supported on Windows.', 'unsupported');
-  const readState = options.readState ?? ((key: string) => readStateValue(key));
+  const readState = async (key: string) => { await askConsent(); return (options.readState ?? readStateValue)(key); };
   const optionalState = (key: string) => readState(key).catch(() => null);
   let token = await (options.readSecret ?? readKeychainSecret)('cursor-access-token');
   if (!token) {
@@ -98,6 +98,7 @@ export async function readCursorLocalProfile(profile: CursorLocalProfile, option
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'Connect-Protocol-Version': '1' };
   try {
     const usage = await fetchJson(`${API}/GetCurrentPeriodUsage`, { method: 'POST', headers, body: '{}' }, { fetch: options.fetch });
+    if ((usage.status === 401 || usage.status === 403) && typeof claims?.exp !== 'number') return fail('cursor_sign_in_unclear', 'Cursor did not accept the local sign-in. It may have run out. Open Cursor, or sign in again there.', 'unauthorized');
     if (usage.status === 401 || usage.status === 403) return fail('cursor_unauthorized', 'Cursor rejected the local sign-in. Open Cursor to sign in again.', 'unauthorized');
     if (usage.status === 429) return { ...fail('cursor_rate_limited', 'Cursor is rate-limiting usage checks. Subset will try again later.'), retryAfterMs: usage.retryAfterMs } as UsageAccount;
     if (usage.status !== 200 || !object(usage.json)) return fail('cursor_request_failed', 'Could not read Cursor usage.');

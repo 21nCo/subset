@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import fs from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readSnapshotProfile } from '@subset/usage/snapshots';
+import { readSnapshotProfile } from '@subset.dev/usage-core/snapshots';
 import { createAccounts } from '../src/accounts.mjs';
 
 async function fixture(t) {
@@ -128,8 +130,12 @@ test('validates provider additions as configuration only, without accepting cred
   await assert.rejects(accounts.addProvider({ provider: 'claude-code', label: 'Claude', credentialEnv: 'TOKEN' }), /Invalid usage account configuration/);
   await assert.rejects(accounts.addProvider({ provider: 'codex-chatgpt', label: 'Codex' }), /Unsupported usage provider/);
   await assert.rejects(accounts.addProvider({ provider: 'claude-code', label: 'x'.repeat(81) }), /Enter an account name/);
+  // The variable's value goes to the provider, so another service's variable is refused.
+  for (const input of [{ ...cursor, credentialEnv: 'GITHUB_TOKEN' }, { provider: 'factory-droid', credentialEnv: 'GITHUB_TOKEN' }, { provider: 'amp', credentialEnv: 'CURSOR_KEY' }, { provider: 'devin', credentialEnv: 'AMP_KEY' }]) {
+    await assert.rejects(accounts.addProvider(input), /Use a variable name that includes the provider's name/);
+  }
   assert.deepEqual(await accounts.list(), []);
-  await accounts.addProvider({ ...cursor, credentialEnv: `_${'a'.repeat(127)}`, cursorUserId: `user_${'b'.repeat(251)}` });
+  await accounts.addProvider({ ...cursor, credentialEnv: `CURSOR_${'a'.repeat(121)}`, cursorUserId: `user_${'b'.repeat(251)}` });
 });
 
 test('enforces one serialized 20-account cap across all providers', async (t) => {
@@ -334,6 +340,9 @@ test('adds the signed-in default Claude Code account once and remembers removal'
   });
   t.after(() => accounts.close());
   assert.equal(await accounts.ensureDefaultClaude(), null);
+  assert.equal(await accounts.defaultClaudeCandidate(), null);
+  assert.equal(probes, 0);
+  await accounts.setUsagePreferences({ localCredentials: true });
   await assert.rejects(accounts.ensureDefaultClaude({ force: true }), /not signed in/);
   signedIn = true;
   const [first, second] = await Promise.all([accounts.ensureDefaultClaude(), accounts.ensureDefaultClaude()]);
@@ -411,6 +420,47 @@ test('installing without a previous status line removes the key on uninstall and
   const brokenProfile = await accounts.addProvider({ provider: 'claude-code', label: 'Broken', claudeConfigDir: broken });
   await assert.rejects(accounts.installCollector(brokenProfile.id, 'c'), /not valid JSON/);
   assert.equal(await readFile(join(broken, 'settings.json'), 'utf8'), '{ not json');
+});
+
+test('a collector install that cannot change the settings leaves the earlier record as it was', async (t) => {
+  const { accounts, options, root } = await fixture(t);
+  const configDir = join(root, 'claude');
+  await mkdir(configDir);
+  const settingsFile = join(configDir, 'settings.json');
+  await writeFile(settingsFile, JSON.stringify({ statusLine: { type: 'command', command: 'first-line' } }));
+  await writeFile(`${settingsFile}.subset-backup`, '{}');
+  const added = await accounts.addProvider({ provider: 'claude-code', label: 'Work', claudeConfigDir: configDir });
+  const recordFile = join(options.snapshotRoot, `${added.id}.statusline.json`);
+  // New files cannot be created in the settings directory, so the settings cannot be replaced.
+  if (process.getuid?.() !== 0) {
+    await chmod(configDir, 0o500);
+    try { await assert.rejects(accounts.installCollector(added.id, 'collect --account x'), { code: 'EACCES' }); }
+    finally { await chmod(configDir, 0o700); }
+    await assert.rejects(stat(recordFile), { code: 'ENOENT' });
+  }
+  await accounts.installCollector(added.id, 'collect --account x');
+  assert.equal((await stat(recordFile)).mode & 0o077, 0);
+  const recorded = JSON.parse(await readFile(recordFile, 'utf8'));
+  if (process.getuid?.() !== 0) {
+    await writeFile(settingsFile, JSON.stringify({ statusLine: { type: 'command', command: 'second-line' } }));
+    await chmod(configDir, 0o500);
+    try { await assert.rejects(accounts.installCollector(added.id, 'collect --account x'), { code: 'EACCES' }); }
+    finally { await chmod(configDir, 0o700); }
+    assert.deepEqual(JSON.parse(await readFile(recordFile, 'utf8')), recorded);
+  }
+});
+
+test('unreadable preferences are kept aside, and local sign-ins stay off until chosen again', async (t) => {
+  const { accounts, options, root } = await fixture(t);
+  const preferencesFile = join(options.profilesFile, '..', 'usage-preferences.json');
+  await mkdir(join(root, 'config'));
+  await writeFile(preferencesFile, '{"localCredentials":true,');
+  assert.deepEqual(await accounts.usagePreferences(), { localCredentials: false, localCredentialsChosen: false });
+  await accounts.setUsagePreferences({ localCredentials: false });
+  const kept = (await readdir(join(root, 'config'))).filter((name) => name.startsWith('usage-preferences.json.unreadable-'));
+  assert.equal(kept.length, 1);
+  assert.equal(await readFile(join(root, 'config', kept[0]), 'utf8'), '{"localCredentials":true,');
+  assert.deepEqual(await accounts.usagePreferences(), { localCredentials: false, localCredentialsChosen: true });
 });
 
 test('records the outcome of each collector run for installed collectors', async (t) => {
@@ -582,6 +632,50 @@ test('keeps an account whose collector cannot be removed', async (t) => {
   assert.ok((await accounts.list()).some((profile) => profile.id === added.id));
 });
 
+for (const [change, description] of [
+  ['none', 'failed account save keeps the restored status line and leaves the collector off'],
+  ['edit', 'failed account save preserves a status line set after collector removal'],
+  ['delete', 'failed account save leaves settings deleted after collector removal'],
+]) {
+  test(description, async (t) => {
+    const { accounts, options, root } = await fixture(t);
+    const configDir = join(root, 'claude');
+    await mkdir(configDir);
+    const settingsFile = join(configDir, 'settings.json');
+    const previous = change === 'delete' ? {} : { statusLine: { command: 'previous-tool', type: 'command', padding: 2 } };
+    await writeFile(settingsFile, JSON.stringify(previous));
+    const added = await accounts.addProvider({ provider: 'claude-code', label: 'Work', claudeConfigDir: configDir });
+    const command = `collect --account ${added.id}`;
+    await accounts.installCollector(added.id, command);
+    const chainFile = join(options.snapshotRoot, `${added.id}.statusline.json`);
+    const updated = { statusLine: { type: 'command', command: 'another-tool' } };
+    const originalRename = fs.rename;
+    const save = t.mock.method(fs, 'rename', async (source, target) => {
+      if (target !== options.profilesFile) return originalRename(source, target);
+      assert.deepEqual(JSON.parse(await readFile(settingsFile, 'utf8')), previous);
+      if (change === 'edit') await writeFile(settingsFile, JSON.stringify(updated));
+      if (change === 'delete') await rm(settingsFile);
+      throw new Error('profile save failed');
+    });
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(accounts.removeProfile(added.id), (error) => {
+        assert.equal(error.message, 'The account was not removed. Its collector is off. Turn it on again or remove the account once more.');
+        assert.equal(error.cause?.message, 'profile save failed');
+        return true;
+      });
+    }
+    finally { save.mock.restore(); syncBuiltinESMExports(); }
+    assert.equal(save.mock.calls.filter(({ arguments: [, target] }) => target === settingsFile).length, 1);
+    if (change === 'delete') await assert.rejects(readFile(settingsFile), { code: 'ENOENT' });
+    else assert.deepEqual(JSON.parse(await readFile(settingsFile, 'utf8')), change === 'edit' ? updated : previous);
+    await assert.rejects(readFile(chainFile), { code: 'ENOENT' });
+    assert.ok((await accounts.list()).some(({ id }) => id === added.id));
+    const profile = (await accounts.profiles()).find(({ id }) => id === added.id);
+    assert.equal((await accounts.collectorStatus(profile, command)).state, 'not-installed');
+  });
+}
+
 test('a capped Antigravity snapshot stays partial through capture and read', async (t) => {
   const { accounts } = await fixture(t);
   const added = await accounts.addProvider({ provider: 'antigravity', label: 'Many buckets' });
@@ -605,4 +699,28 @@ test('writes to the destination of a dangling settings symlink', async (t) => {
   await accounts.installCollector(added.id, `collect --account ${added.id}`);
   assert.equal((await lstat(join(configDir, 'settings.json'))).isSymbolicLink(), true);
   assert.equal(JSON.parse(await readFile(join(dotfiles, 'settings.json'), 'utf8')).statusLine.command, `collect --account ${added.id}`);
+});
+
+test('all twelve present profiles keep their public list and serialized field order', async (t) => {
+  const { root, options, accounts, configure } = await fixture(t);
+  const fields = [
+    ['codex-chatgpt', { codexHome: options.currentHome }, { current: true }],
+    ['claude-code', { snapshotFile: join(root, 'a.json'), claudeConfigDir: root }, { claudeConfigDir: root, defaultClaude: false }],
+    ['antigravity', { snapshotFile: join(root, 'b.json') }, {}],
+    ['cursor', { credentialEnv: 'CURSOR_KEY', cursorUserId: 'user_test' }, {}],
+    ['cursor-local', {}, { apiKeyConfigured: false }],
+    ['factory-droid', { factoryHome: root, credentialEnv: 'FACTORY_KEY' }, { factoryHome: root, apiKeyConfigured: true }],
+    ['amp', { credentialEnv: 'AMP_KEY' }, { apiKeyConfigured: true }],
+    ['devin', {}, { apiKeyConfigured: false }],
+    ['pi', { login: 'chatgpt' }, { login: 'chatgpt' }],
+    ['opencode', { login: 'opencode-go' }, { login: 'opencode-go' }],
+    ['omp', { login: 'claude', entryId: '2', dataDir: root }, { login: 'claude', entryId: '2' }],
+    ['hermes', { login: 'claude' }, { login: 'claude' }],
+  ];
+  const base = (provider) => ({ id: provider, label: 'Test', provider, managed: false });
+  const profiles = fields.map(([provider, stored]) => ({ ...base(provider), ...stored }));
+  await configure(profiles);
+  assert.deepEqual(await accounts.list(), fields.map(([provider, , listed]) => ({ ...base(provider), current: false, ...listed })));
+  await accounts.renameProfile('amp', 'Test');
+  assert.equal(await readFile(options.profilesFile, 'utf8'), JSON.stringify(profiles, null, 2) + '\n');
 });

@@ -60,7 +60,7 @@ struct MinutesReadiness: Equatable {
 }
 
 /// A first-pass check of the link for the form: an `https` link on a Google Meet or Zoom host.
-/// The CLI (`parseMeetingLink` in `@subset/minutes`) is the authority and rejects anything else with a
+/// The CLI (`parseMeetingLink` in `@subset.dev/minutes-core`) is the authority and rejects anything else with a
 /// structured `invalid_link` error, which the app shows like any other failure.
 enum MeetingLink {
     case googleMeet(URL)
@@ -103,7 +103,7 @@ enum MeetingLink {
 }
 
 /// Runs the shared Minutes CLI (`subset-minutes`, package `@subset.dev/minutes`) as a child process.
-/// `join --json` streams the versioned NDJSON contract from `@subset/minutes`; this class turns those
+/// `join --json` streams the versioned NDJSON contract from `@subset.dev/minutes-core`; this class turns those
 /// events into UI state. The app implements no meeting logic of its own.
 @MainActor
 final class MinutesController: ObservableObject {
@@ -358,11 +358,17 @@ final class MinutesController: ObservableObject {
             recordingPath = event.path
             let reason = event.reason ?? "ended"
             if reason == "failed" {
-                phase = .failed(lastErrorMessage ?? "The bot stopped with an error. See Details for its log.")
+                // The status card shows this text, and the file card below it shows the kept file.
+                let message = lastErrorMessage ?? "The bot stopped with an error. See Details for its log."
+                // A path with 0 bytes is a file the CLI could not check; its error message says so.
+                phase = .failed(event.path == nil || event.bytes == 0 ? message : message + " What was recorded until then is kept in the file below.")
             } else {
                 phase = .ended(reason)
             }
-            appendLog("Session ended (\(reason))\(event.bytes.map { ", \($0) bytes of audio" } ?? "").")
+            // As above: 0 bytes with a path means the file could not be checked, so no size is claimed.
+            let unchecked = reason == "failed" && event.path != nil && event.bytes == 0
+            let size = unchecked ? nil : event.bytes
+            appendLog("Session ended (\(reason))\(size.map { ", \($0) bytes of audio" } ?? "").")
         }
     }
 

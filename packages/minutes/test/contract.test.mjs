@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   MINUTES_CONTRACT_VERSION,
   createEvent,
@@ -110,4 +112,12 @@ test('validates doctor output and its ok summary', () => {
   assert.equal(isMinutesDoctor({ ...doctor, ok: true, checks: [] }), false);
   assert.equal(isMinutesDoctor({ ...doctor, ok: true, checks: passing.slice(1) }), false);
   assert.equal(isMinutesDoctor({ ...doctor, ok: true, checks: [{ ...passing[0], ok: false, required: false }, ...passing.slice(1)] }), false);
+});
+
+test('the stand-in CLI of the app\'s controller smoke test follows the contract', () => {
+  const standIn = fileURLToPath(new URL('../../../native/minutes/Tests/ControllerSmoke/broken-recording-cli.mjs', import.meta.url));
+  const run = (command) => spawnSync(process.execPath, [standIn, command], { encoding: 'utf8' }).stdout.trim().split('\n').map((line) => JSON.parse(line));
+  const [doctor] = run('doctor');
+  assert.equal(isMinutesDoctor(doctor), true, JSON.stringify(doctor));
+  for (const event of run('join')) assert.equal(isMinutesEvent(event), true, JSON.stringify(event));
 });

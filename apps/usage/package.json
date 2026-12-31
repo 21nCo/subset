@@ -1,22 +1,25 @@
 {
-  "name": "@subset/usage-web",
+  "name": "@subset.dev/usage-web",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.mcp-app.config.ts",
     "status": "npm run status --workspace=@subset.dev/usage",
     "serve": "npm run serve --workspace=@subset.dev/usage -- --web-dir ../../apps/usage/dist"
   },
   "dependencies": {
     "@21n/fonts": "1.0.1",
-    "@subset/usage": "*",
+    "@subset.dev/ui": "*",
+    "@subset.dev/usage-core": "*",
     "phosphor-svelte": "3.1.0",
     "svelte": "^5.57.1"
   },
   "devDependencies": {
+    "@subset.dev/local-access": "*",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "playwright-core": "1.59.1",
     "svelte-check": "^4.3.0",
     "typescript": "^5.9.3",
     "vite": "^8.3.1"

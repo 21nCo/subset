@@ -7,54 +7,64 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0526C5E23AEC3D64DC26B3CE /* RecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D392677D32687477288A34C /* RecordingActivityAttributes.swift */; };
-		18BEA890A69D71093984287E /* WaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10DA8B8A61B7209925269136 /* WaveformView.swift */; };
-		218E5340AB333DD0A57622EE /* DurationFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8EB781BD44DE1D83EABB94C /* DurationFormatting.swift */; };
-		2C6E393D9983B614744AB970 /* RecordWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80508A391AAA9422A1CCE6BE /* RecordWidgetBundle.swift */; };
-		3DB6A27414D4D663F33852F1 /* RecordingActivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECDBBDCD0CAE911EFA8A9099 /* RecordingActivityBridge.swift */; };
-		41700B1666CA36CD9A789F05 /* RecordingLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A75468FC55961C8E68F3378 /* RecordingLiveActivityWidget.swift */; };
-		48A7AE66C371832662F364A2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 15A573E3C5A0D2ADE1D9576F /* Assets.xcassets */; };
-		4D36A9A3F3F3270BB9578714 /* RecordWidgetExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 28086EB5A86CDDA41F98742E /* RecordWidgetExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		4FF3EC5254FE5DA02294FB88 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E73D1C36B4DB70043A7EA5B2 /* Assets.xcassets */; };
-		56A6495F4D444AE968AA445C /* silent.caf in Resources */ = {isa = PBXBuildFile; fileRef = E0EBF15135917DBB9643FFF4 /* silent.caf */; };
-		721BD4DDABABDF3AA14A75DB /* RecordingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DB4799F2B1213FA8401D0D8 /* RecordingManager.swift */; };
-		854F4C18000BE99EAAC71FB1 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 38F50EC78F2F1A358CE5AA52 /* Foundation.framework */; };
-		89D8641D7A72795A7F7AF094 /* RecordingDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3017F077387CB57FC7E59B53 /* RecordingDashboardView.swift */; };
-		8ADE1152A2BB36A48622175A /* MacRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BAB7E6D3AC248751249B7E6 /* MacRootView.swift */; };
-		8B27E034E2F17B10B9627865 /* FloatingRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 607FD3B6DFC56F5620934FEB /* FloatingRecorderView.swift */; };
-		9132E89E115CEBCCCA6E654D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 38F50EC78F2F1A358CE5AA52 /* Foundation.framework */; };
-		A3436E8A7EFD13C6F2C43779 /* RecordingDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3017F077387CB57FC7E59B53 /* RecordingDashboardView.swift */; };
-		A769E34033FC88F9805A8B6D /* RecordingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DB4799F2B1213FA8401D0D8 /* RecordingManager.swift */; };
-		B001CCC655A4E271FDCDC061 /* DurationFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8EB781BD44DE1D83EABB94C /* DurationFormatting.swift */; };
-		B1D030E0C59902D998A85AE1 /* RecordMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D050AB8D065C8B9FBD8A4AD /* RecordMacApp.swift */; };
-		BDC51E1529510FE2BB905C19 /* DurationFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8EB781BD44DE1D83EABB94C /* DurationFormatting.swift */; };
-		CE4C6CCC36F178E8859BED19 /* FloatingWindowConfigurator.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB34FFAD4E8AA25930EE14FE /* FloatingWindowConfigurator.swift */; };
-		D1AA10FC3AB667E79A7656DC /* RecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D392677D32687477288A34C /* RecordingActivityAttributes.swift */; };
-		D3D50591E61C379822A68368 /* FloatingRecorderPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D27F28C84669DAEB443D5696 /* FloatingRecorderPanelController.swift */; };
-		DFB5D52BFD37229DD26FC4AC /* WaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10DA8B8A61B7209925269136 /* WaveformView.swift */; };
-		F73CDDE8D7A55A5010293453 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 06D0657DD25464E7ABEA9E31 /* Cocoa.framework */; };
-		F90F94CD5FF253217D5806D7 /* RecordiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEB5129B8F9AC26C6F2502AE /* RecordiOSApp.swift */; };
-		FD3C4755C4E184F3D21295A5 /* WaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10DA8B8A61B7209925269136 /* WaveformView.swift */; };
+		061A8A792F9CB1040E9FC03C5E7D3BCE /* RecordingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E986EB6D291D42B0C00DB7B1F0A1B7A7 /* RecordingManager.swift */; };
+		179EE5065D1216B7E4DBD6E17BB67D93 /* RecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0525380B3CC94EE086328ACD19BD121 /* RecordingActivityAttributes.swift */; };
+		1A9A8271AF4694B7A32E9AAC6C3125D6 /* RecordWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EF979BFE7600F0391F7E8C209690250 /* RecordWidgetBundle.swift */; };
+		24A9CD050E94CA293DEFFF77F52C21E7 /* RecordingConverterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA17E214F8C0B8386BDAA3275EE920BC /* RecordingConverterTests.swift */; };
+		2915462107A9C6A7D3B62A9D32E1DC7D /* RecordingConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34A6161D43A939C06F02188FEF4469E /* RecordingConverter.swift */; };
+		2C0FA6D487C443448136CAEF8CB83B3F /* DurationFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A783811BCA336869E43419A204624B63 /* DurationFormatting.swift */; };
+		31AA259E3111B91A870EF772A2681B55 /* RecordingDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D01B0978E43B018C22012E504F78012 /* RecordingDashboardView.swift */; };
+		37FECC650833822A4D15C4FFA511E607 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CE6D3BE1294EDA020633FF5442E0AA6D /* Foundation.framework */; };
+		3ABF1EBEC2A9C239D5F1551A6E2E0074 /* RecordingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E986EB6D291D42B0C00DB7B1F0A1B7A7 /* RecordingManager.swift */; };
+		3C541F2DB76EBE396A560AAE2E41BE14 /* RecordingFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8CE7ADB66C7160FECA893BCC374492 /* RecordingFiles.swift */; };
+		3C877AEE856287E19617FD4382570A27 /* RecordingFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8CE7ADB66C7160FECA893BCC374492 /* RecordingFiles.swift */; };
+		3F86B285C8EA1C34D149B672BFE7128B /* silent.caf in Resources */ = {isa = PBXBuildFile; fileRef = 586D8AD0DD0D8255FFB82EC3BB1D3C48 /* silent.caf */; };
+		42C1EBB51EAF07E64E32170DA73C2187 /* RecordingConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34A6161D43A939C06F02188FEF4469E /* RecordingConverter.swift */; };
+		439A4DC577DD689044717CBE097F2284 /* WaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4C7C145895D275D2FF39CCB03110973 /* WaveformView.swift */; };
+		484998E602A7E82BEFF303E786232C5A /* RecordingConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34A6161D43A939C06F02188FEF4469E /* RecordingConverter.swift */; };
+		4A20ED8A46F8E7580D83C65D474758A7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 69668138919993620EE34C724C9B4046 /* Assets.xcassets */; };
+		4DCD96E374B22C4EA2441095218C9398 /* RecordingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E986EB6D291D42B0C00DB7B1F0A1B7A7 /* RecordingManager.swift */; };
+		4E41F15C578A59A9E507BEB042857A9E /* RecordingLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDDC052478F8789BA054C7B8D069E7C8 /* RecordingLiveActivityWidget.swift */; };
+		5A36AB71EADEBF0DD085BAAF2A4D9534 /* WaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4C7C145895D275D2FF39CCB03110973 /* WaveformView.swift */; };
+		5B2864E7CB306B70CBEF2BB991C91145 /* DurationFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A783811BCA336869E43419A204624B63 /* DurationFormatting.swift */; };
+		68259C27612FBFF7938BB8562536B540 /* MacRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB1632A2B2B584D792CDEC1CC157CA9 /* MacRootView.swift */; };
+		6DB344EBB6A77EB2525FAC537CCF10EF /* WaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4C7C145895D275D2FF39CCB03110973 /* WaveformView.swift */; };
+		7AF30C4D5BAAF9B7FD7F33A0EBB5889B /* RecordingActivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEDC2F7B2539931269FC0882A5902A8F /* RecordingActivityBridge.swift */; };
+		8C2726EB1B9CA0591F74BF2605E79336 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 15BF5E070E52B05B4FE0F4BBCEDB56E4 /* Cocoa.framework */; };
+		9591909675266945E144BCF65D839658 /* FloatingRecorderPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3DB678BBAF8DA96AF9B2ACD8467101E /* FloatingRecorderPanelController.swift */; };
+		AE3BECCD7B5F8539F86B8A6A9F40AF32 /* RecordiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C381A09EE5D12D5D2A9C80E3D5C1E1F /* RecordiOSApp.swift */; };
+		B09AD865FE6AFEE6E4A9F0DEBA890A4F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5189F869C2412F49CC931125F6F1AC3A /* Assets.xcassets */; };
+		B0FA644B49B9C0F7D596E7DE516DC09F /* RecordingFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8CE7ADB66C7160FECA893BCC374492 /* RecordingFiles.swift */; };
+		B4730969549FAECCDD0C6E5E622313AA /* FloatingRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D653BF1F6941F6433B3570E67595704E /* FloatingRecorderView.swift */; };
+		BC4FD597F9DB11504CBEB7604FC47FF2 /* RecordMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DC8828DA2617FE640FAAB5DE23AC500 /* RecordMacApp.swift */; };
+		C6B613233AA62FBF362824B0A4335016 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 15BF5E070E52B05B4FE0F4BBCEDB56E4 /* Cocoa.framework */; };
+		DBC3B5991F5DF2C44F5F79B275B16A5E /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CE6D3BE1294EDA020633FF5442E0AA6D /* Foundation.framework */; };
+		E544A69DF502498A92A104957572ECB4 /* RecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0525380B3CC94EE086328ACD19BD121 /* RecordingActivityAttributes.swift */; };
+		E642B686E240D3418559E0F3A1D12386 /* FloatingWindowConfigurator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DF3E4629B678EBACA5DF32B7B0FB889 /* FloatingWindowConfigurator.swift */; };
+		E9E0D3795ACD09F1B1F88A46CD1C8B38 /* DurationFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A783811BCA336869E43419A204624B63 /* DurationFormatting.swift */; };
+		F7D27461DD2FFED9FB387466EDA032A0 /* RecordingDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D01B0978E43B018C22012E504F78012 /* RecordingDashboardView.swift */; };
+		FE19390A7F804607B74E5AE4BBAA2C71 /* RecordingFilesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0631A76C15836A9E7F148413C1883D0 /* RecordingFilesTests.swift */; };
+		FE2BE932DF78184818BD076D5776C6E4 /* RecordWidgetExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = CAC15170159FF1CF8EA6C5EDBDAE5630 /* RecordWidgetExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		86AFBD8BFEFEC394C18D93F3 /* PBXContainerItemProxy */ = {
+		2BFD5A7C0323F58A504A97C5260AB69D /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
-			containerPortal = 36EB2984AABFD64E1C7DB80B /* Project object */;
+			containerPortal = 5F54EACC8B5E64D3DE8400219164F1E5 /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = 96F5415F55F33FC1C3FBFAD5;
+			remoteGlobalIDString = E6C302592DBFA6E5F9D41262758ED9D0;
 			remoteInfo = RecordWidgetExtension;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		D6DF10BB89069AC65D620B66 /* Embed App Extensions */ = {
+		66317B1167458C32D18436CAC24F5DE7 /* Embed App Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				4D36A9A3F3F3270BB9578714 /* RecordWidgetExtension.appex in Embed App Extensions */,
+				FE2BE932DF78184818BD076D5776C6E4 /* RecordWidgetExtension.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -62,191 +72,235 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		06D0657DD25464E7ABEA9E31 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
-		10DA8B8A61B7209925269136 /* WaveformView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WaveformView.swift; sourceTree = "<group>"; };
-		15A573E3C5A0D2ADE1D9576F /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		28086EB5A86CDDA41F98742E /* RecordWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RecordWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		2D392677D32687477288A34C /* RecordingActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingActivityAttributes.swift; sourceTree = "<group>"; };
-		3017F077387CB57FC7E59B53 /* RecordingDashboardView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingDashboardView.swift; sourceTree = "<group>"; };
-		38F50EC78F2F1A358CE5AA52 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
-		4A75468FC55961C8E68F3378 /* RecordingLiveActivityWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingLiveActivityWidget.swift; sourceTree = "<group>"; };
-		4BAB7E6D3AC248751249B7E6 /* MacRootView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MacRootView.swift; sourceTree = "<group>"; };
-		4D050AB8D065C8B9FBD8A4AD /* RecordMacApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordMacApp.swift; sourceTree = "<group>"; };
-		4DB4799F2B1213FA8401D0D8 /* RecordingManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingManager.swift; sourceTree = "<group>"; };
-		607FD3B6DFC56F5620934FEB /* FloatingRecorderView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FloatingRecorderView.swift; sourceTree = "<group>"; };
-		80508A391AAA9422A1CCE6BE /* RecordWidgetBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordWidgetBundle.swift; sourceTree = "<group>"; };
-		8F6D54490E4E5B25433AE3F8 /* Widget-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "Widget-Info.plist"; sourceTree = "<group>"; };
-		C49A751BD8D8D14621239878 /* iOS-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "iOS-Info.plist"; sourceTree = "<group>"; };
-		CEB5129B8F9AC26C6F2502AE /* RecordiOSApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordiOSApp.swift; sourceTree = "<group>"; };
-		D27F28C84669DAEB443D5696 /* FloatingRecorderPanelController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FloatingRecorderPanelController.swift; sourceTree = "<group>"; };
-		DF7B3FD00A6881C50F0C4FA7 /* RecordMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RecordMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		E0EBF15135917DBB9643FFF4 /* silent.caf */ = {isa = PBXFileReference; includeInIndex = 1; name = silent.caf; path = Sounds/silent.caf; sourceTree = "<group>"; };
-		E73D1C36B4DB70043A7EA5B2 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		E8EB781BD44DE1D83EABB94C /* DurationFormatting.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DurationFormatting.swift; sourceTree = "<group>"; };
-		EB34FFAD4E8AA25930EE14FE /* FloatingWindowConfigurator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FloatingWindowConfigurator.swift; sourceTree = "<group>"; };
-		ECDBBDCD0CAE911EFA8A9099 /* RecordingActivityBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingActivityBridge.swift; sourceTree = "<group>"; };
-		FB7EB587AF6F0976D0CF1FD1 /* RecordiOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RecordiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		FD955E4E84BF8F9E01297BC1 /* macOS-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "macOS-Info.plist"; sourceTree = "<group>"; };
-		5EC0DE0A11D1E0E47A1C0001 /* Record-macOS.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = "Record-macOS.entitlements"; sourceTree = "<group>"; };
+		03C00FACB70D00F061299256CCC920F5 /* iOS-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "iOS-Info.plist"; sourceTree = "<group>"; };
+		099F29637EC6B940EE3F0AC65BBC2C49 /* RecordMacTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RecordMacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		0EF979BFE7600F0391F7E8C209690250 /* RecordWidgetBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordWidgetBundle.swift; sourceTree = "<group>"; };
+		15BF5E070E52B05B4FE0F4BBCEDB56E4 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		2B8A93A36AEC1AC765D2B4F1F00B1509 /* Record-macOS.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = "Record-macOS.entitlements"; sourceTree = "<group>"; };
+		2BB1632A2B2B584D792CDEC1CC157CA9 /* MacRootView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MacRootView.swift; sourceTree = "<group>"; };
+		49C0EDEBE73903F9CE7F15A3E1CB02CE /* RecordMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RecordMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5189F869C2412F49CC931125F6F1AC3A /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		586D8AD0DD0D8255FFB82EC3BB1D3C48 /* silent.caf */ = {isa = PBXFileReference; includeInIndex = 1; name = silent.caf; path = Sounds/silent.caf; sourceTree = "<group>"; };
+		5C381A09EE5D12D5D2A9C80E3D5C1E1F /* RecordiOSApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordiOSApp.swift; sourceTree = "<group>"; };
+		5DC8828DA2617FE640FAAB5DE23AC500 /* RecordMacApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordMacApp.swift; sourceTree = "<group>"; };
+		69668138919993620EE34C724C9B4046 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		6DF3E4629B678EBACA5DF32B7B0FB889 /* FloatingWindowConfigurator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FloatingWindowConfigurator.swift; sourceTree = "<group>"; };
+		6E6DDFC7E5F41EE0D78AAA95ACD3CD02 /* Widget-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "Widget-Info.plist"; sourceTree = "<group>"; };
+		886C5859B35E40C493C9244BA2573F06 /* RecordiOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RecordiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8D01B0978E43B018C22012E504F78012 /* RecordingDashboardView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingDashboardView.swift; sourceTree = "<group>"; };
+		9D8CE7ADB66C7160FECA893BCC374492 /* RecordingFiles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingFiles.swift; sourceTree = "<group>"; };
+		A783811BCA336869E43419A204624B63 /* DurationFormatting.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DurationFormatting.swift; sourceTree = "<group>"; };
+		AEDC2F7B2539931269FC0882A5902A8F /* RecordingActivityBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingActivityBridge.swift; sourceTree = "<group>"; };
+		C0631A76C15836A9E7F148413C1883D0 /* RecordingFilesTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingFilesTests.swift; sourceTree = "<group>"; };
+		CAC15170159FF1CF8EA6C5EDBDAE5630 /* RecordWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RecordWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		CE6D3BE1294EDA020633FF5442E0AA6D /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		D0525380B3CC94EE086328ACD19BD121 /* RecordingActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingActivityAttributes.swift; sourceTree = "<group>"; };
+		D653BF1F6941F6433B3570E67595704E /* FloatingRecorderView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FloatingRecorderView.swift; sourceTree = "<group>"; };
+		E7F6232A04252B48F046E904A7CFBD8F /* macOS-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "macOS-Info.plist"; sourceTree = "<group>"; };
+		E986EB6D291D42B0C00DB7B1F0A1B7A7 /* RecordingManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingManager.swift; sourceTree = "<group>"; };
+		EDDC052478F8789BA054C7B8D069E7C8 /* RecordingLiveActivityWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingLiveActivityWidget.swift; sourceTree = "<group>"; };
+		F34A6161D43A939C06F02188FEF4469E /* RecordingConverter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingConverter.swift; sourceTree = "<group>"; };
+		F3DB678BBAF8DA96AF9B2ACD8467101E /* FloatingRecorderPanelController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FloatingRecorderPanelController.swift; sourceTree = "<group>"; };
+		F4C7C145895D275D2FF39CCB03110973 /* WaveformView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WaveformView.swift; sourceTree = "<group>"; };
+		FA17E214F8C0B8386BDAA3275EE920BC /* RecordingConverterTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingConverterTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		20F38B440867F1588724BC33 /* Frameworks */ = {
+		4910BAB68FEACE12751871D9BDA6CF08 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F73CDDE8D7A55A5010293453 /* Cocoa.framework in Frameworks */,
+				8C2726EB1B9CA0591F74BF2605E79336 /* Cocoa.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		450C17EE66186AEA2C5D0F1D /* Frameworks */ = {
+		617B5203463148BB88E8371C47E69161 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				854F4C18000BE99EAAC71FB1 /* Foundation.framework in Frameworks */,
+				C6B613233AA62FBF362824B0A4335016 /* Cocoa.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		51EBBA2724FEAF9A41306789 /* Frameworks */ = {
+		65BC2CCC4744F568E9368ADAA5A02EFF /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				9132E89E115CEBCCCA6E654D /* Foundation.framework in Frameworks */,
+				DBC3B5991F5DF2C44F5F79B275B16A5E /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A261B063A65AE751192A07A3F0437456 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				37FECC650833822A4D15C4FFA511E607 /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		2D4815822FCAD1D830634CDF /* Products */ = {
+		283A30244EF66436AB122F60841491D6 /* MacApp */ = {
 			isa = PBXGroup;
 			children = (
-				FB7EB587AF6F0976D0CF1FD1 /* RecordiOS.app */,
-				DF7B3FD00A6881C50F0C4FA7 /* RecordMac.app */,
-				28086EB5A86CDDA41F98742E /* RecordWidgetExtension.appex */,
-			);
-			name = Products;
-			sourceTree = "<group>";
-		};
-		498B53F3304D786F52F387EB /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				69B25518E58ABF53C0AE2B3E /* iOS */,
-				BB7D708D3F48E5ECA90C8628 /* OS X */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
-		69B25518E58ABF53C0AE2B3E /* iOS */ = {
-			isa = PBXGroup;
-			children = (
-				38F50EC78F2F1A358CE5AA52 /* Foundation.framework */,
-			);
-			name = iOS;
-			sourceTree = "<group>";
-		};
-		B64F49E4D5521428B0C95448 = {
-			isa = PBXGroup;
-			children = (
-				2D4815822FCAD1D830634CDF /* Products */,
-				498B53F3304D786F52F387EB /* Frameworks */,
-				E6C5F2D0409E6AA71644BF79 /* Shared */,
-				D4BB7DA57578A231629BB62A /* iOSApp */,
-				E795672084478FA5E4D8BBAA /* MacApp */,
-				ED774D81AC9695F480143554 /* WidgetExtension */,
-			);
-			sourceTree = "<group>";
-		};
-		BB7D708D3F48E5ECA90C8628 /* OS X */ = {
-			isa = PBXGroup;
-			children = (
-				06D0657DD25464E7ABEA9E31 /* Cocoa.framework */,
-			);
-			name = "OS X";
-			sourceTree = "<group>";
-		};
-		D4BB7DA57578A231629BB62A /* iOSApp */ = {
-			isa = PBXGroup;
-			children = (
-				CEB5129B8F9AC26C6F2502AE /* RecordiOSApp.swift */,
-				C49A751BD8D8D14621239878 /* iOS-Info.plist */,
-				E0EBF15135917DBB9643FFF4 /* silent.caf */,
-				15A573E3C5A0D2ADE1D9576F /* Assets.xcassets */,
-			);
-			name = iOSApp;
-			path = iOSApp;
-			sourceTree = "<group>";
-		};
-		E6C5F2D0409E6AA71644BF79 /* Shared */ = {
-			isa = PBXGroup;
-			children = (
-				E8EB781BD44DE1D83EABB94C /* DurationFormatting.swift */,
-				10DA8B8A61B7209925269136 /* WaveformView.swift */,
-				3017F077387CB57FC7E59B53 /* RecordingDashboardView.swift */,
-				4DB4799F2B1213FA8401D0D8 /* RecordingManager.swift */,
-				2D392677D32687477288A34C /* RecordingActivityAttributes.swift */,
-				ECDBBDCD0CAE911EFA8A9099 /* RecordingActivityBridge.swift */,
-				EB34FFAD4E8AA25930EE14FE /* FloatingWindowConfigurator.swift */,
-			);
-			name = Shared;
-			path = Shared;
-			sourceTree = "<group>";
-		};
-		E795672084478FA5E4D8BBAA /* MacApp */ = {
-			isa = PBXGroup;
-			children = (
-				4D050AB8D065C8B9FBD8A4AD /* RecordMacApp.swift */,
-				4BAB7E6D3AC248751249B7E6 /* MacRootView.swift */,
-				607FD3B6DFC56F5620934FEB /* FloatingRecorderView.swift */,
-				D27F28C84669DAEB443D5696 /* FloatingRecorderPanelController.swift */,
-				FD955E4E84BF8F9E01297BC1 /* macOS-Info.plist */,
-				5EC0DE0A11D1E0E47A1C0001 /* Record-macOS.entitlements */,
-				E73D1C36B4DB70043A7EA5B2 /* Assets.xcassets */,
+				5DC8828DA2617FE640FAAB5DE23AC500 /* RecordMacApp.swift */,
+				2BB1632A2B2B584D792CDEC1CC157CA9 /* MacRootView.swift */,
+				D653BF1F6941F6433B3570E67595704E /* FloatingRecorderView.swift */,
+				F3DB678BBAF8DA96AF9B2ACD8467101E /* FloatingRecorderPanelController.swift */,
+				E7F6232A04252B48F046E904A7CFBD8F /* macOS-Info.plist */,
+				2B8A93A36AEC1AC765D2B4F1F00B1509 /* Record-macOS.entitlements */,
+				69668138919993620EE34C724C9B4046 /* Assets.xcassets */,
 			);
 			name = MacApp;
 			path = MacApp;
 			sourceTree = "<group>";
 		};
-		ED774D81AC9695F480143554 /* WidgetExtension */ = {
+		50D11E66CC470C8AA1B81EA1DEEEA88C /* iOS */ = {
 			isa = PBXGroup;
 			children = (
-				80508A391AAA9422A1CCE6BE /* RecordWidgetBundle.swift */,
-				4A75468FC55961C8E68F3378 /* RecordingLiveActivityWidget.swift */,
-				8F6D54490E4E5B25433AE3F8 /* Widget-Info.plist */,
+				CE6D3BE1294EDA020633FF5442E0AA6D /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		529259D6CC73CA7DFB07454931B65CE0 /* WidgetExtension */ = {
+			isa = PBXGroup;
+			children = (
+				0EF979BFE7600F0391F7E8C209690250 /* RecordWidgetBundle.swift */,
+				EDDC052478F8789BA054C7B8D069E7C8 /* RecordingLiveActivityWidget.swift */,
+				6E6DDFC7E5F41EE0D78AAA95ACD3CD02 /* Widget-Info.plist */,
 			);
 			name = WidgetExtension;
 			path = WidgetExtension;
 			sourceTree = "<group>";
 		};
+		557D35EF289A8620B667AC2105E11053 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				50D11E66CC470C8AA1B81EA1DEEEA88C /* iOS */,
+				E227CFA2145779D06E7EF213BF89DAA9 /* OS X */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		73B56C0E7DB3332C9880EEDB2DCE5D94 = {
+			isa = PBXGroup;
+			children = (
+				F21A0600E74E5F03AC6637CC74E01C39 /* Products */,
+				557D35EF289A8620B667AC2105E11053 /* Frameworks */,
+				BA785066067FA9E64F74FE6672916848 /* Shared */,
+				C258611D33D0F9E06E6EABB7228965DF /* iOSApp */,
+				283A30244EF66436AB122F60841491D6 /* MacApp */,
+				529259D6CC73CA7DFB07454931B65CE0 /* WidgetExtension */,
+				86EF8DA245564E661CABB09F30AD92A8 /* Tests */,
+			);
+			sourceTree = "<group>";
+		};
+		86EF8DA245564E661CABB09F30AD92A8 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				C0631A76C15836A9E7F148413C1883D0 /* RecordingFilesTests.swift */,
+				FA17E214F8C0B8386BDAA3275EE920BC /* RecordingConverterTests.swift */,
+			);
+			name = Tests;
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		BA785066067FA9E64F74FE6672916848 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				A783811BCA336869E43419A204624B63 /* DurationFormatting.swift */,
+				F4C7C145895D275D2FF39CCB03110973 /* WaveformView.swift */,
+				8D01B0978E43B018C22012E504F78012 /* RecordingDashboardView.swift */,
+				E986EB6D291D42B0C00DB7B1F0A1B7A7 /* RecordingManager.swift */,
+				9D8CE7ADB66C7160FECA893BCC374492 /* RecordingFiles.swift */,
+				F34A6161D43A939C06F02188FEF4469E /* RecordingConverter.swift */,
+				D0525380B3CC94EE086328ACD19BD121 /* RecordingActivityAttributes.swift */,
+				AEDC2F7B2539931269FC0882A5902A8F /* RecordingActivityBridge.swift */,
+				6DF3E4629B678EBACA5DF32B7B0FB889 /* FloatingWindowConfigurator.swift */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C258611D33D0F9E06E6EABB7228965DF /* iOSApp */ = {
+			isa = PBXGroup;
+			children = (
+				5C381A09EE5D12D5D2A9C80E3D5C1E1F /* RecordiOSApp.swift */,
+				03C00FACB70D00F061299256CCC920F5 /* iOS-Info.plist */,
+				586D8AD0DD0D8255FFB82EC3BB1D3C48 /* silent.caf */,
+				5189F869C2412F49CC931125F6F1AC3A /* Assets.xcassets */,
+			);
+			name = iOSApp;
+			path = iOSApp;
+			sourceTree = "<group>";
+		};
+		E227CFA2145779D06E7EF213BF89DAA9 /* OS X */ = {
+			isa = PBXGroup;
+			children = (
+				15BF5E070E52B05B4FE0F4BBCEDB56E4 /* Cocoa.framework */,
+			);
+			name = "OS X";
+			sourceTree = "<group>";
+		};
+		F21A0600E74E5F03AC6637CC74E01C39 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				CAC15170159FF1CF8EA6C5EDBDAE5630 /* RecordWidgetExtension.appex */,
+				886C5859B35E40C493C9244BA2573F06 /* RecordiOS.app */,
+				49C0EDEBE73903F9CE7F15A3E1CB02CE /* RecordMac.app */,
+				099F29637EC6B940EE3F0AC65BBC2C49 /* RecordMacTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		42F26254E33197CA4FF9160D /* RecordiOS */ = {
+		905943D76985E67577E7091AC4AA6557 /* RecordMacTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AAB73C878890617F069A8203 /* Build configuration list for PBXNativeTarget "RecordiOS" */;
+			buildConfigurationList = C1B2F2DE45E4A34AB2A109E3CDFC93E1 /* Build configuration list for PBXNativeTarget "RecordMacTests" */;
 			buildPhases = (
-				B373A1D19EFADDE9D980EA9C /* Sources */,
-				51EBBA2724FEAF9A41306789 /* Frameworks */,
-				C57B4C44288894EDAC80CD7C /* Resources */,
-				D6DF10BB89069AC65D620B66 /* Embed App Extensions */,
+				4F3DFEF4D36EC750FA57C01A86D44220 /* Sources */,
+				617B5203463148BB88E8371C47E69161 /* Frameworks */,
+				B724A88C7904AB25F9A901BF491C260E /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				15650599D5E7366846520AAC /* PBXTargetDependency */,
+			);
+			name = RecordMacTests;
+			productName = RecordMacTests;
+			productReference = 099F29637EC6B940EE3F0AC65BBC2C49 /* RecordMacTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		B0CD6ABB42A239F584748742D270289A /* RecordiOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2FC23B17B7DC669D8D7BD55B5D548755 /* Build configuration list for PBXNativeTarget "RecordiOS" */;
+			buildPhases = (
+				BFA034454187CE0B7099D65F7889C375 /* Sources */,
+				A261B063A65AE751192A07A3F0437456 /* Frameworks */,
+				E63CAC5AB1EA143DC57F34D5155C5C28 /* Resources */,
+				66317B1167458C32D18436CAC24F5DE7 /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A2F560825C650FB9B517CC63A876674A /* PBXTargetDependency */,
 			);
 			name = RecordiOS;
 			productName = RecordiOS;
-			productReference = FB7EB587AF6F0976D0CF1FD1 /* RecordiOS.app */;
+			productReference = 886C5859B35E40C493C9244BA2573F06 /* RecordiOS.app */;
 			productType = "com.apple.product-type.application";
 		};
-		537A6BDDDCDEFDD660CE76AF /* RecordMac */ = {
+		CAB0019DF464674AC8496D2730E8EF11 /* RecordMac */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = B6EE54D3E16326C05A3D1CFF /* Build configuration list for PBXNativeTarget "RecordMac" */;
+			buildConfigurationList = 68B5C9841E79DD926E98EC5E835A524D /* Build configuration list for PBXNativeTarget "RecordMac" */;
 			buildPhases = (
-				A2588EE55728BE610FAA17E3 /* Sources */,
-				20F38B440867F1588724BC33 /* Frameworks */,
-				7B67D355044E4665C21B54E7 /* Resources */,
+				35014E9220E089235593C9CF6D13DE5A /* Sources */,
+				4910BAB68FEACE12751871D9BDA6CF08 /* Frameworks */,
+				F3C0318CC58A4776C4D8381D8A224D05 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -254,16 +308,16 @@
 			);
 			name = RecordMac;
 			productName = RecordMac;
-			productReference = DF7B3FD00A6881C50F0C4FA7 /* RecordMac.app */;
+			productReference = 49C0EDEBE73903F9CE7F15A3E1CB02CE /* RecordMac.app */;
 			productType = "com.apple.product-type.application";
 		};
-		96F5415F55F33FC1C3FBFAD5 /* RecordWidgetExtension */ = {
+		E6C302592DBFA6E5F9D41262758ED9D0 /* RecordWidgetExtension */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 6667702102B84A4E46484900 /* Build configuration list for PBXNativeTarget "RecordWidgetExtension" */;
+			buildConfigurationList = 6C4F77209389B1287D8BBD980781874D /* Build configuration list for PBXNativeTarget "RecordWidgetExtension" */;
 			buildPhases = (
-				5BD9137C4B06EFDCC24826F7 /* Sources */,
-				450C17EE66186AEA2C5D0F1D /* Frameworks */,
-				BAE8769CBCFF4D296F29B564 /* Resources */,
+				D01E25D4E985D4A8175B947029469BC4 /* Sources */,
+				65BC2CCC4744F568E9368ADAA5A02EFF /* Frameworks */,
+				A2431984F6E5020EA00860D4922DEB37 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -271,30 +325,33 @@
 			);
 			name = RecordWidgetExtension;
 			productName = RecordWidgetExtension;
-			productReference = 28086EB5A86CDDA41F98742E /* RecordWidgetExtension.appex */;
+			productReference = CAC15170159FF1CF8EA6C5EDBDAE5630 /* RecordWidgetExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		36EB2984AABFD64E1C7DB80B /* Project object */ = {
+		5F54EACC8B5E64D3DE8400219164F1E5 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				LastSwiftUpdateCheck = 1640;
 				LastUpgradeCheck = 1640;
 				TargetAttributes = {
-					42F26254E33197CA4FF9160D = {
+					905943D76985E67577E7091AC4AA6557 = {
 						CreatedOnToolsVersion = 16.4;
 					};
-					537A6BDDDCDEFDD660CE76AF = {
+					B0CD6ABB42A239F584748742D270289A = {
 						CreatedOnToolsVersion = 16.4;
 					};
-					96F5415F55F33FC1C3FBFAD5 = {
+					CAB0019DF464674AC8496D2730E8EF11 = {
+						CreatedOnToolsVersion = 16.4;
+					};
+					E6C302592DBFA6E5F9D41262758ED9D0 = {
 						CreatedOnToolsVersion = 16.4;
 					};
 				};
 			};
-			buildConfigurationList = 9C26382938C1772E6C7195F2 /* Build configuration list for PBXProject "Record" */;
+			buildConfigurationList = EA90F6CEBEED38A15F094A7CDA80AD08 /* Build configuration list for PBXProject "Record" */;
 			compatibilityVersion = "Xcode 3.2";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -302,166 +359,138 @@
 				en,
 				Base,
 			);
-			mainGroup = B64F49E4D5521428B0C95448;
+			mainGroup = 73B56C0E7DB3332C9880EEDB2DCE5D94;
 			minimizedProjectReferenceProxies = 0;
 			preferredProjectObjectVersion = 77;
-			productRefGroup = 2D4815822FCAD1D830634CDF /* Products */;
+			productRefGroup = F21A0600E74E5F03AC6637CC74E01C39 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				42F26254E33197CA4FF9160D /* RecordiOS */,
-				537A6BDDDCDEFDD660CE76AF /* RecordMac */,
-				96F5415F55F33FC1C3FBFAD5 /* RecordWidgetExtension */,
+				E6C302592DBFA6E5F9D41262758ED9D0 /* RecordWidgetExtension */,
+				B0CD6ABB42A239F584748742D270289A /* RecordiOS */,
+				CAB0019DF464674AC8496D2730E8EF11 /* RecordMac */,
+				905943D76985E67577E7091AC4AA6557 /* RecordMacTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		7B67D355044E4665C21B54E7 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				4FF3EC5254FE5DA02294FB88 /* Assets.xcassets in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		BAE8769CBCFF4D296F29B564 /* Resources */ = {
+		A2431984F6E5020EA00860D4922DEB37 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C57B4C44288894EDAC80CD7C /* Resources */ = {
+		B724A88C7904AB25F9A901BF491C260E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				56A6495F4D444AE968AA445C /* silent.caf in Resources */,
-				48A7AE66C371832662F364A2 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E63CAC5AB1EA143DC57F34D5155C5C28 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3F86B285C8EA1C34D149B672BFE7128B /* silent.caf in Resources */,
+				B09AD865FE6AFEE6E4A9F0DEBA890A4F /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F3C0318CC58A4776C4D8381D8A224D05 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4A20ED8A46F8E7580D83C65D474758A7 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		5BD9137C4B06EFDCC24826F7 /* Sources */ = {
+		35014E9220E089235593C9CF6D13DE5A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				BDC51E1529510FE2BB905C19 /* DurationFormatting.swift in Sources */,
-				FD3C4755C4E184F3D21295A5 /* WaveformView.swift in Sources */,
-				0526C5E23AEC3D64DC26B3CE /* RecordingActivityAttributes.swift in Sources */,
-				2C6E393D9983B614744AB970 /* RecordWidgetBundle.swift in Sources */,
-				41700B1666CA36CD9A789F05 /* RecordingLiveActivityWidget.swift in Sources */,
+				2C0FA6D487C443448136CAEF8CB83B3F /* DurationFormatting.swift in Sources */,
+				439A4DC577DD689044717CBE097F2284 /* WaveformView.swift in Sources */,
+				31AA259E3111B91A870EF772A2681B55 /* RecordingDashboardView.swift in Sources */,
+				4DCD96E374B22C4EA2441095218C9398 /* RecordingManager.swift in Sources */,
+				3C877AEE856287E19617FD4382570A27 /* RecordingFiles.swift in Sources */,
+				42C1EBB51EAF07E64E32170DA73C2187 /* RecordingConverter.swift in Sources */,
+				E642B686E240D3418559E0F3A1D12386 /* FloatingWindowConfigurator.swift in Sources */,
+				BC4FD597F9DB11504CBEB7604FC47FF2 /* RecordMacApp.swift in Sources */,
+				68259C27612FBFF7938BB8562536B540 /* MacRootView.swift in Sources */,
+				B4730969549FAECCDD0C6E5E622313AA /* FloatingRecorderView.swift in Sources */,
+				9591909675266945E144BCF65D839658 /* FloatingRecorderPanelController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A2588EE55728BE610FAA17E3 /* Sources */ = {
+		4F3DFEF4D36EC750FA57C01A86D44220 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B001CCC655A4E271FDCDC061 /* DurationFormatting.swift in Sources */,
-				DFB5D52BFD37229DD26FC4AC /* WaveformView.swift in Sources */,
-				89D8641D7A72795A7F7AF094 /* RecordingDashboardView.swift in Sources */,
-				A769E34033FC88F9805A8B6D /* RecordingManager.swift in Sources */,
-				CE4C6CCC36F178E8859BED19 /* FloatingWindowConfigurator.swift in Sources */,
-				B1D030E0C59902D998A85AE1 /* RecordMacApp.swift in Sources */,
-				8ADE1152A2BB36A48622175A /* MacRootView.swift in Sources */,
-				8B27E034E2F17B10B9627865 /* FloatingRecorderView.swift in Sources */,
-				D3D50591E61C379822A68368 /* FloatingRecorderPanelController.swift in Sources */,
+				3ABF1EBEC2A9C239D5F1551A6E2E0074 /* RecordingManager.swift in Sources */,
+				3C541F2DB76EBE396A560AAE2E41BE14 /* RecordingFiles.swift in Sources */,
+				484998E602A7E82BEFF303E786232C5A /* RecordingConverter.swift in Sources */,
+				FE19390A7F804607B74E5AE4BBAA2C71 /* RecordingFilesTests.swift in Sources */,
+				24A9CD050E94CA293DEFFF77F52C21E7 /* RecordingConverterTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		B373A1D19EFADDE9D980EA9C /* Sources */ = {
+		BFA034454187CE0B7099D65F7889C375 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				218E5340AB333DD0A57622EE /* DurationFormatting.swift in Sources */,
-				18BEA890A69D71093984287E /* WaveformView.swift in Sources */,
-				A3436E8A7EFD13C6F2C43779 /* RecordingDashboardView.swift in Sources */,
-				721BD4DDABABDF3AA14A75DB /* RecordingManager.swift in Sources */,
-				D1AA10FC3AB667E79A7656DC /* RecordingActivityAttributes.swift in Sources */,
-				3DB6A27414D4D663F33852F1 /* RecordingActivityBridge.swift in Sources */,
-				F90F94CD5FF253217D5806D7 /* RecordiOSApp.swift in Sources */,
+				5B2864E7CB306B70CBEF2BB991C91145 /* DurationFormatting.swift in Sources */,
+				5A36AB71EADEBF0DD085BAAF2A4D9534 /* WaveformView.swift in Sources */,
+				F7D27461DD2FFED9FB387466EDA032A0 /* RecordingDashboardView.swift in Sources */,
+				061A8A792F9CB1040E9FC03C5E7D3BCE /* RecordingManager.swift in Sources */,
+				B0FA644B49B9C0F7D596E7DE516DC09F /* RecordingFiles.swift in Sources */,
+				2915462107A9C6A7D3B62A9D32E1DC7D /* RecordingConverter.swift in Sources */,
+				E544A69DF502498A92A104957572ECB4 /* RecordingActivityAttributes.swift in Sources */,
+				7AF30C4D5BAAF9B7FD7F33A0EBB5889B /* RecordingActivityBridge.swift in Sources */,
+				AE3BECCD7B5F8539F86B8A6A9F40AF32 /* RecordiOSApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D01E25D4E985D4A8175B947029469BC4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E9E0D3795ACD09F1B1F88A46CD1C8B38 /* DurationFormatting.swift in Sources */,
+				6DB344EBB6A77EB2525FAC537CCF10EF /* WaveformView.swift in Sources */,
+				179EE5065D1216B7E4DBD6E17BB67D93 /* RecordingActivityAttributes.swift in Sources */,
+				1A9A8271AF4694B7A32E9AAC6C3125D6 /* RecordWidgetBundle.swift in Sources */,
+				4E41F15C578A59A9E507BEB042857A9E /* RecordingLiveActivityWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		15650599D5E7366846520AAC /* PBXTargetDependency */ = {
+		A2F560825C650FB9B517CC63A876674A /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = RecordWidgetExtension;
-			target = 96F5415F55F33FC1C3FBFAD5 /* RecordWidgetExtension */;
-			targetProxy = 86AFBD8BFEFEC394C18D93F3 /* PBXContainerItemProxy */;
+			target = E6C302592DBFA6E5F9D41262758ED9D0 /* RecordWidgetExtension */;
+			targetProxy = 2BFD5A7C0323F58A504A97C5260AB69D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		29E15D71F36025CEFFDD0E3B /* Debug */ = {
+		2D175A5D8C8F47A0FBA28FBBB878922F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CURRENT_PROJECT_VERSION = 1;
-				DEFINES_MODULE = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "iOSApp/iOS-Info.plist";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.record.ios;
-				PRODUCT_NAME = Record;
-				SDKROOT = iphoneos;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
-		353F657B44678FADD75616F4 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CURRENT_PROJECT_VERSION = 1;
-				DEFINES_MODULE = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "WidgetExtension/Widget-Info.plist";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.record.ios.widget;
-				PRODUCT_NAME = RecordWidgetExtension;
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
-		6CD07218C996B0E0F9720F01 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = "MacApp/Record-macOS.entitlements";
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEFINES_MODULE = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				CODE_SIGN_ENTITLEMENTS = "MacApp/Record-macOS.entitlements";
 				INFOPLIST_FILE = "MacApp/macOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
@@ -475,33 +504,7 @@
 			};
 			name = Debug;
 		};
-		8299AA1B34CE7FA8D3A5F0CF /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CURRENT_PROJECT_VERSION = 1;
-				DEFINES_MODULE = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "WidgetExtension/Widget-Info.plist";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.record.ios.widget;
-				PRODUCT_NAME = RecordWidgetExtension;
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
-		CBFD52323D5A6E899E9CBFCA /* Release */ = {
+		6F548877080C6865BAD1E89FF21A3032 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -555,7 +558,7 @@
 			};
 			name = Release;
 		};
-		D31FB27F043B1D743E3229A0 /* Debug */ = {
+		741D14D3A6F8721369299B642D6788DE /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -616,7 +619,78 @@
 			};
 			name = Debug;
 		};
-		D593A8275C6F3FBD83702562 /* Release */ = {
+		7A5CE742E59D01C715499420BD16BE15 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "WidgetExtension/Widget-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.record.ios.widget;
+				PRODUCT_NAME = RecordWidgetExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		9D9E54E7B32DA2D5B78F905BFE847E97 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "iOSApp/iOS-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.record.ios;
+				PRODUCT_NAME = Record;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BBE8D0AEBC06A2F13F7A1608B5A2C776 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.record.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		C302B2E63F30D792E70D80FAF0B0D956 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -642,18 +716,65 @@
 			};
 			name = Release;
 		};
-		E2D6F5BC11201DE35CD30780 /* Release */ = {
+		EA0DC0ED6E9DD52F75A0036E06908C22 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "WidgetExtension/Widget-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.record.ios.widget;
+				PRODUCT_NAME = RecordWidgetExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		EB9E0B716CEA412840CB580260B8BCAE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.record.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		EF18761B7F04EEF1C73B788A383FD0A2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = "MacApp/Record-macOS.entitlements";
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEFINES_MODULE = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				CODE_SIGN_ENTITLEMENTS = "MacApp/Record-macOS.entitlements";
 				INFOPLIST_FILE = "MacApp/macOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
@@ -670,43 +791,52 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		6667702102B84A4E46484900 /* Build configuration list for PBXNativeTarget "RecordWidgetExtension" */ = {
+		2FC23B17B7DC669D8D7BD55B5D548755 /* Build configuration list for PBXNativeTarget "RecordiOS" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				353F657B44678FADD75616F4 /* Release */,
-				8299AA1B34CE7FA8D3A5F0CF /* Debug */,
+				C302B2E63F30D792E70D80FAF0B0D956 /* Release */,
+				9D9E54E7B32DA2D5B78F905BFE847E97 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		9C26382938C1772E6C7195F2 /* Build configuration list for PBXProject "Record" */ = {
+		68B5C9841E79DD926E98EC5E835A524D /* Build configuration list for PBXNativeTarget "RecordMac" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				D31FB27F043B1D743E3229A0 /* Debug */,
-				CBFD52323D5A6E899E9CBFCA /* Release */,
+				EF18761B7F04EEF1C73B788A383FD0A2 /* Release */,
+				2D175A5D8C8F47A0FBA28FBBB878922F /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AAB73C878890617F069A8203 /* Build configuration list for PBXNativeTarget "RecordiOS" */ = {
+		6C4F77209389B1287D8BBD980781874D /* Build configuration list for PBXNativeTarget "RecordWidgetExtension" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				D593A8275C6F3FBD83702562 /* Release */,
-				29E15D71F36025CEFFDD0E3B /* Debug */,
+				EA0DC0ED6E9DD52F75A0036E06908C22 /* Release */,
+				7A5CE742E59D01C715499420BD16BE15 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		B6EE54D3E16326C05A3D1CFF /* Build configuration list for PBXNativeTarget "RecordMac" */ = {
+		C1B2F2DE45E4A34AB2A109E3CDFC93E1 /* Build configuration list for PBXNativeTarget "RecordMacTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				E2D6F5BC11201DE35CD30780 /* Release */,
-				6CD07218C996B0E0F9720F01 /* Debug */,
+				BBE8D0AEBC06A2F13F7A1608B5A2C776 /* Release */,
+				EB9E0B716CEA412840CB580260B8BCAE /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EA90F6CEBEED38A15F094A7CDA80AD08 /* Build configuration list for PBXProject "Record" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				741D14D3A6F8721369299B642D6788DE /* Debug */,
+				6F548877080C6865BAD1E89FF21A3032 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};
-	rootObject = 36EB2984AABFD64E1C7DB80B /* Project object */;
+	rootObject = 5F54EACC8B5E64D3DE8400219164F1E5 /* Project object */;
 }

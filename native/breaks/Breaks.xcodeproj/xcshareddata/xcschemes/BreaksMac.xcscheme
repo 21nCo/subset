@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "303F4B769285D796EA8F706B"
+               BlueprintIdentifier = "5D23D215B37276624776F111F5C47AA1"
                BuildableName = "Breaks.app"
                BlueprintName = "BreaksMac"
                ReferencedContainer = "container:Breaks.xcodeproj">
@@ -28,7 +28,7 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "D58CF3CB0E3C1AC0C935CCF2"
+               BlueprintIdentifier = "7335CAE0A96F5CAB9DB822EDB1A68FEC"
                BuildableName = "BreaksMacTests.xctest"
                BlueprintName = "BreaksMacTests"
                ReferencedContainer = "container:Breaks.xcodeproj">
@@ -44,7 +44,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "303F4B769285D796EA8F706B"
+            BlueprintIdentifier = "5D23D215B37276624776F111F5C47AA1"
             BuildableName = "Breaks.app"
             BlueprintName = "BreaksMac"
             ReferencedContainer = "container:Breaks.xcodeproj">
@@ -55,7 +55,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "D58CF3CB0E3C1AC0C935CCF2"
+               BlueprintIdentifier = "7335CAE0A96F5CAB9DB822EDB1A68FEC"
                BuildableName = "BreaksMacTests.xctest"
                BlueprintName = "BreaksMacTests"
                ReferencedContainer = "container:Breaks.xcodeproj">
@@ -77,7 +77,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "303F4B769285D796EA8F706B"
+            BlueprintIdentifier = "5D23D215B37276624776F111F5C47AA1"
             BuildableName = "Breaks.app"
             BlueprintName = "BreaksMac"
             ReferencedContainer = "container:Breaks.xcodeproj">
@@ -94,7 +94,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "303F4B769285D796EA8F706B"
+            BlueprintIdentifier = "5D23D215B37276624776F111F5C47AA1"
             BuildableName = "Breaks.app"
             BlueprintName = "BreaksMac"
             ReferencedContainer = "container:Breaks.xcodeproj">

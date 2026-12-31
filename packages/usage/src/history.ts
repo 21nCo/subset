@@ -6,6 +6,7 @@ import type { UsageStatus, UsageWindow } from './index.js';
  */
 export interface UsageHistory {
   schemaVersion: 1;
+  localSignInHistoryHidden?: boolean;
   /** accountId -> windowKey -> [observedAt epoch ms, used percent] in ascending time. */
   series: Record<string, Record<string, Array<[number, number]>>>;
 }
@@ -49,11 +50,10 @@ export function recordUsageHistory(history: UsageHistory, status: UsageStatus, n
     if (Object.keys(kept).length) series[accountId] = kept;
   }
   for (const account of status.accounts) {
-    const observed = account.observedAt ? Date.parse(account.observedAt) : NaN;
-    if (!Number.isFinite(observed) || observed < cutoff || observed > now) continue;
     const windows: Record<string, Array<[number, number]>> = series[account.id] ?? Object.create(null);
     for (const window of account.windows) {
-      if (window.usedPercent === null) continue;
+      const observed = Date.parse(window.asOf ?? account.observedAt ?? '');
+      if (window.usedPercent === null || !Number.isFinite(observed) || observed < cutoff || observed > now) continue;
       const key = historyWindowKey(window);
       const points = windows[key] ?? [];
       const last = points.at(-1);

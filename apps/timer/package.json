@@ -1,0 +1,21 @@
+{
+  "name": "@subset.dev/timer-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "build": "vite build && vite build --config vite.mcp-app.config.ts"
+  },
+  "dependencies": {
+    "@subset.dev/timer-core": "*",
+    "svelte": "^5.57.1",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "svelte-check": "^4.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.3"
+  }
+}

@@ -84,17 +84,31 @@ if (packageJson.private !== false) {
   fail(`${target.name} at ${target.path} is not marked private: false, so it is not ready to publish`);
 }
 
-if (packageJson.version !== version) {
+// A beta tag (<slug>-v<x.y.z>-beta.<n>, planned by the Beta builds workflow) publishes the package.json version
+// x.y.z with that suffix, so a beta needs no version commit.
+const beta = /^\d+\.\d+\.\d+$/.test(packageJson.version) && /^(\d+\.\d+\.\d+)-beta\.[1-9]\d*$/.exec(version)?.[1] === packageJson.version;
+
+// The live tag ruleset leaves tags with `-beta.` in their version to the beta rules, so such a tag must be a real beta
+// and never publish to `latest` or `next` (for example through `-beta.` in build metadata).
+if (!beta && version.includes('-beta.')) {
+  fail(`Tag version ${version} looks like a beta but is not ${packageJson.version}-beta.<n>`);
+}
+
+if (packageJson.version !== version && !beta) {
   fail(`Tag version ${version} does not match ${target.name}@${packageJson.version} in ${target.path}/package.json`);
 }
+
+// Only a hyphen before `+build` metadata marks a prerelease.
+let npmTag = version.split('+', 1)[0].includes('-') ? 'next' : 'latest';
+if (beta) npmTag = 'beta';
 
 await writeOutputs({
   pkg_slug: target.slug,
   pkg_name: target.name,
   pkg_version: packageJson.version,
   pkg_path: target.path,
-  // Only a hyphen before `+build` metadata marks a prerelease.
-  npm_tag: version.split('+', 1)[0].includes('-') ? 'next' : 'latest',
+  publish_version: version,
+  npm_tag: npmTag,
 });
 
 console.log(
@@ -103,7 +117,7 @@ console.log(
       tag,
       slug: target.slug,
       name: target.name,
-      version: packageJson.version,
+      version,
       path: target.path,
     },
     null,

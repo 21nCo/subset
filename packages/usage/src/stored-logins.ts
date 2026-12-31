@@ -9,8 +9,8 @@ import { fetchJson, jwtClaims, readSmallFile } from './local-auth.js';
 /**
  * Subscription usage for logins that Pi and OpenCode keep in their own auth.json (opt-in local
  * sign-ins only). Each tool refreshes its own tokens; Subset only reads them, so an expired token
- * asks the user to open the tool. ChatGPT and OpenCode Go usage come from endpoints those tools'
- * makers do not document; Claude usage reuses the Claude reader.
+ * asks the user to open the tool. ChatGPT usage uses an undocumented endpoint, OpenCode Go uses
+ * its documented usage endpoint, and Claude usage reuses the Claude reader.
  */
 export type StoredLoginTool = 'pi' | 'opencode' | 'omp' | 'hermes';
 export type StoredLoginKind = 'chatgpt' | 'claude' | 'opencode-go';
@@ -155,7 +155,7 @@ export function normalizeOpencodeGoUsage(input: unknown): UsageWindow[] {
   for (const [key, label, minutes] of [['rolling', 'five-hour quota', 300], ['weekly', 'weekly quota', 10080], ['monthly', 'monthly quota', 43200]] as const) {
     const entry = object(usage?.[key]);
     const resetsAt = typeof entry?.resetsAt === 'string' && Number.isFinite(Date.parse(entry.resetsAt)) ? new Date(entry.resetsAt).toISOString() : null;
-    const used = percent(entry?.percent);
+    const used = entry?.status === 'rate-limited' ? 100 : percent(entry?.percent);
     if (entry && (used !== null || resetsAt)) windows.push(windowFrom(key, label, minutes, used, resetsAt));
   }
   return windows;
@@ -179,7 +179,7 @@ export async function readStoredLoginProfile(profile: StoredLoginProfile, option
   }
   try {
     if (profile.login === 'claude') {
-      const result = await fetchClaudeUsage({ id: profile.id, label: profile.label, claudeConfigDir: '' }, token, { fetch: options.fetch, app: tool });
+      const result = await fetchClaudeUsage({ id: profile.id, label: profile.label, claudeConfigDir: '' }, token, { fetch: options.fetch, app: tool, undated: !entry.expires });
       if (result.kind !== 'ok') return result.kind === 'error' ? { ...fail(result.code, result.message, result.state), retryAfterMs: result.retryAfterMs } as UsageAccount : fail('stored_login_unreadable', 'No Claude login.');
       return { ...result.account, provider: profile.provider, service: 'claude-code', source, email: result.account.email ?? entry.email ?? null };
     }
@@ -188,6 +188,7 @@ export async function readStoredLoginProfile(profile: StoredLoginProfile, option
       const response = await fetchJson('https://chatgpt.com/backend-api/wham/usage', { headers: {
         Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'subset-usage/0.0.0', ...(accountId ? { 'ChatGPT-Account-Id': accountId } : {}),
       } }, { fetch: options.fetch });
+      if ((response.status === 401 || response.status === 403) && !entry.expires) return fail('stored_login_unclear', `ChatGPT did not accept ${tool}'s login. It may have run out. Open ${tool}, or sign in again there.`, 'unauthorized');
       if (response.status === 401 || response.status === 403) return fail('chatgpt_unauthorized', `ChatGPT rejected ${tool}'s login. Open ${tool} to sign in again.`, 'unauthorized');
       if (response.status === 429) return { ...fail('chatgpt_rate_limited', 'ChatGPT is rate-limiting usage checks. Subset will try again in a few minutes.'), retryAfterMs: response.retryAfterMs } as UsageAccount;
       if (response.status !== 200 || !object(response.json)) return fail('chatgpt_request_failed', 'Could not read ChatGPT usage for this login.');
@@ -198,9 +199,22 @@ export async function readStoredLoginProfile(profile: StoredLoginProfile, option
         errors: !usage.windows.length ? [{ code: 'missing_limits', message: 'ChatGPT returned no usage windows for this login.' }]
           : usage.incomplete ? [{ code: 'partial_limits', message: 'ChatGPT returned a usage window without usage or a reset time.' }] : [] };
     }
-    const response = await fetchJson('https://opencode.ai/zen/go/v1/usage', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }, { fetch: options.fetch });
-    if (response.status === 401 || response.status === 403) return fail('opencode_unauthorized', 'OpenCode rejected the Go key.', 'unauthorized');
-    if (response.status !== 200 || !object(response.json)) return fail('opencode_request_failed', 'Could not read OpenCode Go usage.');
+    const response = await fetchJson('https://opencode.ai/inference/go/v1/usage', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }, { fetch: options.fetch });
+    const failGo = (code: string, message: string, state: UsageAccount['state'],
+      kind: 'key_rejected' | 'no_permission' | 'plan_required' | 'rate_limited' | 'provider_down' | 'bad_answer') => ({
+      ...base, source, state, errors: [{ code, message, kind }], retryAfterMs: response.retryAfterMs,
+    });
+    if (response.status === 401) return failGo('opencode_unauthorized', 'OpenCode rejected the Go key.', 'unauthorized', 'key_rejected');
+    if (response.status === 403) {
+      if (object(object(response.json)?.error)?.type === 'EntitlementError') {
+        return failGo('opencode_unauthorized', 'This key has no OpenCode Go subscription.', 'unsupported', 'plan_required');
+      }
+      return failGo('opencode_unauthorized', 'OpenCode rejected the Go key.', 'unauthorized', 'no_permission');
+    }
+    if (response.status === 429) return failGo('opencode_request_failed', 'OpenCode is rate-limiting usage checks. Try again later.', 'unavailable', 'rate_limited');
+    if (response.status !== 200 || !object(response.json)) {
+      return failGo('opencode_request_failed', 'Could not read OpenCode Go usage.', 'unavailable', response.status >= 500 ? 'provider_down' : 'bad_answer');
+    }
     const windows = normalizeOpencodeGoUsage(response.json);
     return { ...base, source, plan: 'Go', observedAt: new Date().toISOString(), state: windows.length ? 'ok' : 'partial', windows,
       errors: windows.length ? [] : [{ code: 'missing_limits', message: 'OpenCode returned no Go usage windows.' }] };
