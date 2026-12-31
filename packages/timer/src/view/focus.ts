@@ -126,7 +126,7 @@ export function cardModel(snapshot: TimerSnapshot): CardModel {
   // Laps show on any timer that has them (stopwatches and lap-enabled countdowns), so a lap is visible at once.
   if (runtime.laps.length) parts.push(`Lap ${runtime.laps.length} · ${formatElapsed(runtime.laps[runtime.laps.length - 1].elapsedMs)}`);
   const detail = parts.length ? parts.join(' · ') : null;
-  const laps = runtime.laps.slice(-5).map((lap, index, recent) => ({ number: runtime.laps.length - recent.length + index + 1, elapsed: formatElapsed(lap.elapsedMs) })).reverse();
+  const laps = runtime.laps.map((lap, index) => ({ number: index + 1, elapsed: formatElapsed(lap.elapsedMs) })).reverse();
   let progress: number | null = null;
   if (step) progress = step.durationMs > 0 ? step.elapsedMs / step.durationMs : 1;
   else if (projection.totalMs) progress = projection.elapsedMs / projection.totalMs;

@@ -96,6 +96,10 @@ test('cardModel gives every style the same time, label, position, next step and 
   const run = cardModel(snapshotAt({ timer: { kind: 'stopwatch' } }, s(70), [['lap', s(30)]]));
   assert.deepEqual([run.time, run.label, run.detail, run.progress], ['1:10', 'Stopwatch', 'Lap 1 · 0:30', null]);
   assert.deepEqual(run.laps, [{ number: 1, elapsed: '0:30' }]);
+  const recorded = Array.from({ length: 999 }, (_, index) => ['lap', s(index + 1)]);
+  const longRun = cardModel(snapshotAt({ timer: { kind: 'stopwatch' } }, s(1_000), recorded));
+  assert.equal(longRun.laps.length, 999);
+  assert.deepEqual(longRun.laps.at(-1), { number: 1, elapsed: '0:01' });
   // A lap on a lap-enabled countdown shows next to its total, so pressing L always shows a change. A lap records
   // the time elapsed when it was taken.
   const amrap = cardModel(snapshotAt({ timer: { kind: 'countdown', durationMs: s(600), lapsEnabled: true } }, s(200), [['lap', s(90)], ['lap', s(150)]]));

@@ -139,7 +139,7 @@
     }
     // Space presses a focused button only when the person reached it with the keyboard; a button left focused by a
     // mouse click (or none) gets start, pause or resume.
-    if (event.key === ' ' && target instanceof HTMLButtonElement && target.matches(':focus-visible')) return;
+    if (event.key === ' ' && (target?.matches('.laps') || (target instanceof HTMLButtonElement && target.matches(':focus-visible')))) return;
     const control = keyControl(event, table);
     if (event.key === ' ') event.preventDefault();
     if (!control) return;
@@ -221,8 +221,9 @@
 
 {#snippet lapList()}
   <div class="steps">
-    <span class="caption">Latest laps</span>
-    <ol aria-label="Latest laps">
+    <span class="caption">Laps</span>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard access to the whole scrolling list) -->
+    <ol class="laps" tabindex="0" aria-label="Laps">
       {#each model.laps as lap (lap.number)}
         <li><span class="name">Lap {lap.number}</span><span class="len">{lap.elapsed}</span></li>
       {/each}
@@ -293,6 +294,7 @@
         <p class="time" style:--time-length={model.time.length} role="timer">{model.time}</p>
         {#if model.detail}<p class="detail">{model.detail}</p>{/if}
       </div>
+      {#if model.laps.length}{@render lapList()}{/if}
       <div class="display-foot">
         {@render controls()}
         <div class="grow">{@render strip()}</div>
@@ -375,6 +377,7 @@
 
   .steps { display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 0; }
   .steps ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+  .laps:focus-visible { outline: 2px solid transparent; box-shadow: var(--ui-focus-ring); }
   .steps li { display: flex; align-items: center; gap: var(--ui-space-3); padding: var(--ui-space-2) var(--ui-space-3); border-radius: var(--ui-radius-control); font-variant-numeric: tabular-nums; }
   .steps .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .steps .len { color: var(--ui-color-text-secondary); }
@@ -413,6 +416,7 @@
   .style-display .label { color: inherit; font-size: var(--ui-font-size-xl); letter-spacing: 0.16em; text-transform: uppercase; }
   .step-name { font-size: clamp(2.5rem, 7vw, 5.5rem); font-weight: var(--ui-font-weight-bold); line-height: 1; overflow-wrap: anywhere; }
   .style-display .time { font-size: min(clamp(6rem, 22vw, 17rem), calc(155cqi / var(--time-length))); font-weight: var(--ui-font-weight-medium); margin-top: var(--ui-space-3); }
+  .style-display .steps { max-height: max(8rem, calc(100dvh - 27rem)); }
   .display-foot { display: flex; align-items: center; gap: var(--ui-space-5); flex-wrap: wrap; }
   .display-foot .grow { flex: 1; min-width: 12rem; }
   .style-display .strip span { background: color-mix(in srgb, currentColor 22%, transparent); }

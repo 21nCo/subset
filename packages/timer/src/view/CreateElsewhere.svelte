@@ -12,10 +12,13 @@
   let { variant = 'collapsible' }: { variant?: 'collapsible' | 'plain' } = $props();
 
   const COMMANDS = [
+    { label: 'Install the Subset command once (requires Node.js 22.13 or later)', command: 'npm install -g subset.dev' },
     { label: 'A countdown', command: 'subset timer start 25m --name "Tea"' },
     { label: 'A preset (tabata, emom, hiit, pomodoro, amrap)', command: 'subset timer start tabata' },
     { label: 'A workout of named steps, with rests between them', command: 'subset timer start interval --step "Squats:40s" --step "Lunges:40s" --rest 20s' },
-    { label: 'A workout from a JSON file (or - for stdin)', command: 'subset timer start --file workout.json' },
+    { label: 'A workout from JSON (use --file workout.json to read a file)', command: `subset timer start --file - <<'JSON'
+{"kind":"interval","rounds":1,"segments":[{"label":"Squats","phase":"work","durationMs":40000}]}
+JSON` },
     { label: 'Your timers', command: 'subset timer list' }
   ];
   const AGENT_SETUP = [

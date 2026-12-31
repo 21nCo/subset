@@ -534,7 +534,8 @@ function checkSpec<Spec extends TimerSpec>(spec: Record<string, unknown>, errors
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const path = draftPath(issue.path);
-      errors[path] ??= issue.message;
+      const duration = String(issue.path.at(-1)) in DRAFT_FIELD;
+      errors[path] ??= duration && issue.code === 'too_small' ? 'Enter at least 1 second.' : issue.message;
     }
   }
   return Object.keys(errors).length || !parsed.success ? { ok: false, errors } : { ok: true, spec: parsed.data as Spec };
@@ -542,7 +543,7 @@ function checkSpec<Spec extends TimerSpec>(spec: Record<string, unknown>, errors
 
 function readDuration(text: string, field: string, errors: DraftErrors, required: boolean): number | undefined {
   const ms = parseDurationText(text);
-  if (ms === null) errors[field] = 'must be seconds, m:ss or h:mm:ss';
+  if (ms === null) errors[field] = 'Enter seconds, a time like 1:30, or units like 25m.';
   else if (ms === undefined && required) errors[field] = 'is required';
   return ms ?? undefined;
 }

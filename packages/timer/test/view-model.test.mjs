@@ -43,11 +43,25 @@ test('time formatting at its edges: 0, 59.9 s and 1 h', () => {
 });
 
 test('duration fields read seconds, m:ss and h:mm:ss, and write back what they read', () => {
-  const cases = { '20': 20_000, '0.5': 500, '1:30': 90_000, '0:59.9': 59_900, '90': 90_000, '1:00:00': 3_600_000, '24:00:00': 86_400_000, ' 2:05 ': 125_000 };
+  const cases = { '20': 20_000, '0.5': 500, '1:30': 90_000, '0:59.9': 59_900, '90': 90_000, '1:00:00': 3_600_000, '24:00:00': 86_400_000, ' 2:05 ': 125_000, '5m': 300_000, '1H30m30s': 5_430_000 };
   for (const [text, ms] of Object.entries(cases)) assert.equal(parseDurationText(text), ms, text);
   for (const text of ['', '   ']) assert.equal(parseDurationText(text), undefined, `blank ${JSON.stringify(text)}`);
-  for (const text of ['abc', '-5', '1:60', '1:60:00', '1::30', '5m', '1:2:3:4', '1e3']) assert.equal(parseDurationText(text), null, text);
+  for (const text of ['abc', '-5', '1:60', '1:60:00', '1::30', '5m1h', '1:2:3:4', '1e3']) assert.equal(parseDurationText(text), null, text);
   for (const ms of [500, 1_000, 20_000, 59_900, 3_600_000, 86_400_000]) assert.equal(parseDurationText(durationText(ms)), ms, String(ms));
+});
+
+test('zero durations say how much time is needed in every duration field', () => {
+  const message = 'Enter at least 1 second.';
+  const interval = emptyIntervalDraft();
+  interval.prep = '0:00';
+  interval.cooldown = '0s';
+  interval.segments[0].duration = '0';
+  assert.deepEqual(countdownSpecFrom({ ...emptyCountdownDraft(), duration: '0:00' }), {
+    ok: false, errors: { duration: message }
+  });
+  assert.deepEqual(intervalSpecFrom(interval), {
+    ok: false, errors: { prep: message, cooldown: message, 'segments.0.duration': message }
+  });
 });
 
 // The control table for every kind and state. "hidden" means the kind or the host's capabilities rule
