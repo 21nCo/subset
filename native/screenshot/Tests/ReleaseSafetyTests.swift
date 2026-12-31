@@ -96,8 +96,20 @@ final class ReleaseSafetyTests: XCTestCase {
         var displays = [main, side]
         var pointer = CGPoint(x: 1500, y: 400)
         var previousArea: CGRect? = CGRect(x: 1100, y: 100, width: 200, height: 100)
-        var appInUse: pid_t? = safari
-        var frontmost = safari
+        static let mail: pid_t = 300
+
+        var appInUse = AppInUse.other(safari)
+        /// Like macOS, tells the flow about every named app that comes forward, unless `delaysActivations` holds that back
+        /// until the picture is there.
+        var frontmost: pid_t? = safari {
+            didSet {
+                guard let frontmost, frontmost != oldValue else { return }
+                if delaysActivations { delayed.append(frontmost) } else { flow.noteActivation(of: frontmost) }
+            }
+        }
+        var delaysActivations = false
+        var runningApps = [safari: "Safari", mail: "Mail", screenshot: "Screenshot"]
+        private var delayed: [pid_t] = []
         /// How long the app takes to come back to the front. Nil: it never does.
         var returnsAfter: Duration? = .zero
         var givesPicture = true
@@ -109,17 +121,20 @@ final class ReleaseSafetyTests: XCTestCase {
         private var focusWasGivenBack = false
         private(set) var pictures: [URLCaptureTarget] = []
         private(set) var kept = 0
+        private(set) var names: [String?] = []
         private(set) var windowPicks = 0
         private(set) var messages: [String] = []
 
-        private lazy var flow = URLCaptureFlow(environment: .init(
+        private lazy var flow: URLCaptureFlow = URLCaptureFlow(environment: .init(
             displays: { self.displays },
             pointer: { self.pointer },
             previousArea: { self.previousArea },
+            ownApp: Self.screenshot,
             appInUse: { self.appInUse },
             frontmostApp: { self.frontmost },
+            appName: { self.runningApps[$0] },
             bringToFront: { app in
-                XCTAssertEqual(app, self.appInUse)
+                XCTAssertEqual(.other(app), self.appInUse)
                 self.focusWasGivenBack = true
                 self.updateFrontmost()
             },
@@ -127,7 +142,10 @@ final class ReleaseSafetyTests: XCTestCase {
                 self.pictures.append(target)
                 self.whileTakingPicture()
                 guard self.givesPicture else { return nil }
-                return { self.kept += 1 }
+                return { name in
+                    self.kept += 1
+                    self.names.append(name)
+                }
             },
             isSelecting: { self.isSelecting },
             pickWindow: { self.windowPicks += 1 },
@@ -135,11 +153,15 @@ final class ReleaseSafetyTests: XCTestCase {
             pause: { duration in
                 self.waited += duration
                 self.updateFrontmost()
+            },
+            waitForActivations: {
+                self.delayed.forEach(self.flow.noteActivation)
+                self.delayed = []
             }
         ))
 
         private func updateFrontmost() {
-            if focusWasGivenBack, let returnsAfter, waited >= returnsAfter, let appInUse { frontmost = appInUse }
+            if focusWasGivenBack, let returnsAfter, waited >= returnsAfter, case let .other(app) = appInUse { frontmost = app }
         }
 
         /// - Parameter whileStarting: what happens between the link and the end of the start, when the link starts Screenshot.
@@ -289,28 +311,112 @@ final class ReleaseSafetyTests: XCTestCase {
     }
 
     func testTheAppInUseIsTheOneBeforeTheLinkBroughtScreenshotForward() {
-        func app(frontmost: pid_t?, ownFrontTime: Duration?, hasOwnWindow: Bool) -> pid_t? {
+        func app(frontmost: pid_t?, ownFrontTime: Duration?, hasOwnWindow: Bool, hasEarlierApp: Bool = true) -> AppInUse {
             URLCaptureFlow.appInUse(
-                frontmost: frontmost, own: FakeMac.screenshot, lastOther: FakeMac.safari,
+                frontmost: frontmost, own: FakeMac.screenshot, lastOther: hasEarlierApp ? FakeMac.safari : nil,
                 ownFrontTime: ownFrontTime, hasOwnWindow: hasOwnWindow
             )
         }
-        XCTAssertEqual(app(frontmost: 300, ownFrontTime: nil, hasOwnWindow: true), 300)
+        XCTAssertEqual(app(frontmost: 300, ownFrontTime: nil, hasOwnWindow: true), .other(300))
         // A Screenshot window was open behind the app when the link brought Screenshot forward.
-        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: .milliseconds(50), hasOwnWindow: true), FakeMac.safari)
-        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: nil, hasOwnWindow: true), FakeMac.safari)
-        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: .seconds(60), hasOwnWindow: false), FakeMac.safari)
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: .milliseconds(50), hasOwnWindow: true), .other(FakeMac.safari))
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: nil, hasOwnWindow: true), .other(FakeMac.safari))
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: .seconds(60), hasOwnWindow: false), .other(FakeMac.safari))
         // The person was using a Screenshot window.
-        XCTAssertNil(app(frontmost: FakeMac.screenshot, ownFrontTime: .seconds(60), hasOwnWindow: true))
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: .seconds(60), hasOwnWindow: true), .screenshot)
+        // No app is named: not the same as Screenshot in front.
+        XCTAssertEqual(app(frontmost: nil, ownFrontTime: nil, hasOwnWindow: false), .unknown)
+        XCTAssertEqual(app(frontmost: nil, ownFrontTime: .seconds(60), hasOwnWindow: true), .unknown)
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: nil, hasOwnWindow: false, hasEarlierApp: false), .unknown)
+        // Screenshot is named, has a window and no app was in front before it.
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: nil, hasOwnWindow: true, hasEarlierApp: false), .screenshot)
+    }
+
+    func testAnotherAppInFrontDuringThePictureKeepsNothingAndSaysSo() async throws {
+        let safari = FakeMac.safari, mail = FakeMac.mail
+        let changes: [(String, [pid_t?])] = [
+            ("stays", [mail]), ("goes back", [mail, safari]), ("Screenshot after it", [mail, FakeMac.screenshot]), ("no named app", [nil]),
+        ]
+        for link in ["capture-fullscreen", "capture-previous-area"] {
+            for (change, apps) in changes {
+                for delaysActivations in [false, true] {
+                    let mac = FakeMac()
+                    mac.whileTakingPicture = {
+                        mac.delaysActivations = delaysActivations
+                        for app in apps { mac.frontmost = app }
+                    }
+                    try await mac.open(link)
+                    XCTAssertEqual(mac.pictures.count, 1, "\(link) \(change)")
+                    XCTAssertEqual(mac.names, [], "\(link) \(change)")
+                    assertNothingCaptured(mac, message: URLCaptureFlow.appNotInFrontMessage)
+                }
+            }
+        }
+    }
+
+    func testAPictureWithTheSameAppInFrontIsKeptUnderItsName() async throws {
+        let safari = FakeMac.safari, screenshot = FakeMac.screenshot
+        // Screenshot's own windows and its overlay are not another app.
+        for apps in [[], [screenshot], [screenshot, safari]] {
+            let mac = FakeMac()
+            mac.whileTakingPicture = { for app in apps { mac.frontmost = app } }
+            // An app that came and went before the picture is not in it.
+            mac.whileAsking = { mac.frontmost = FakeMac.mail }
+            try await mac.open("capture-fullscreen")
+            XCTAssertEqual(mac.kept, 1, "\(apps)")
+            XCTAssertEqual(mac.names, ["Safari"], "\(apps)")
+            XCTAssertEqual(mac.messages, [], "\(apps)")
+        }
+    }
+
+    func testALinkWithNoNamedAppInFrontCapturesNothingAndSaysSo() async throws {
+        for link in ["capture-fullscreen", "capture-previous-area", "capture-window"] {
+            let mac = FakeMac()
+            mac.appInUse = .unknown
+            mac.frontmost = nil
+            try await mac.open(link)
+            XCTAssertEqual(mac.pictures, [], link)
+            assertNothingCaptured(mac, message: URLCaptureFlow.unknownAppMessage)
+        }
     }
 
     func testALinkCapturesWhenScreenshotItselfWasInFront() async throws {
         let mac = FakeMac()
-        mac.appInUse = nil
+        mac.appInUse = .screenshot
         mac.frontmost = FakeMac.screenshot
         try await mac.open("capture-fullscreen")
         XCTAssertEqual(mac.kept, 1)
+        XCTAssertEqual(mac.names, ["Screenshot"])
         XCTAssertEqual(mac.messages, [])
+    }
+
+    func testALinkKeepsNothingWhenAnotherAppReplacesScreenshotInFront() async throws {
+        for link in ["capture-fullscreen", "capture-previous-area", "capture-window"] {
+            for app in [FakeMac.mail, nil] {
+                let mac = FakeMac()
+                mac.appInUse = .screenshot
+                mac.whileAsking = { mac.frontmost = app }
+                try await mac.open(link)
+                XCTAssertEqual(mac.pictures, [], link)
+                assertNothingCaptured(mac, message: URLCaptureFlow.appNotInFrontMessage)
+            }
+        }
+        let late = FakeMac()
+        late.appInUse = .screenshot
+        late.whileTakingPicture = { late.frontmost = FakeMac.mail }
+        try await late.open("capture-fullscreen")
+        XCTAssertEqual(late.pictures.count, 1)
+        assertNothingCaptured(late, message: URLCaptureFlow.appNotInFrontMessage)
+    }
+
+    func testTheNameIsKeptWhenTheAppQuitsAfterThePicture() async throws {
+        let mac = FakeMac()
+        mac.whileTakingPicture = {
+            mac.frontmost = FakeMac.screenshot
+            mac.runningApps[FakeMac.safari] = nil
+        }
+        try await mac.open("capture-fullscreen")
+        XCTAssertEqual(mac.names, ["Safari"])
     }
 
     func testARefusedQuestionCapturesNothingAndGivesTheFocusBack() async throws {
