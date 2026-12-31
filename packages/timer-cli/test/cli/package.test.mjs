@@ -28,7 +28,7 @@ test('the manifest is ready to publish as @subset.dev/timer 0.1.1 with the subse
   );
   // Workspaces are bundled. Only Devroll, which starts its own programs, is optional at runtime.
   assert.equal(manifest.dependencies, undefined);
-  assert.deepEqual(manifest.optionalDependencies, { '@devroll/dev': '0.1.1' });
+  assert.deepEqual(manifest.optionalDependencies, { '@devroll/dev': '0.2.0' });
   const releases = JSON.parse(readFileSync(join(PACKAGE_ROOT, '../../release-packages.json'), 'utf8'));
   assert.deepEqual(releases.find((entry) => entry.slug === 'timer'), { slug: 'timer', path: 'packages/timer-cli', name: '@subset.dev/timer', inputs: ['packages/timer-cli', 'packages/timer', 'apps/timer', 'packages/local-access', 'packages/ui'] });
 });
