@@ -23,8 +23,10 @@
       showAgain: () => Promise<void>;
     };
     now: number;
+    /** The page was let in before: it says that the program no longer knows this browser. */
+    again?: boolean;
   }
-  let { access, product, description, startCommand, mark, now }: Props = $props();
+  let { access, product, description, startCommand, mark, now, again = false }: Props = $props();
 
   const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   const step = $derived(access.gate?.step ?? 'ask');
@@ -62,8 +64,8 @@
   <div class="mark">{@render mark()}<b>{product}</b></div>
   {#if step === 'ask'}
     {#if access.about}
-      <h1>{access.name} isn’t allowed yet</h1>
-      <p>{Computer} asks whether you want that. Choose Allow there, and {access.inText} can {description}.</p>
+      <h1>{access.name} {again ? 'has to be allowed again' : 'isn’t allowed yet'}</h1>
+      <p>{#if again}{product} no longer knows {access.inText}. It may have been started again. {/if}{Computer} asks whether you want that. Choose Allow there, and {access.inText} can {description}.</p>
       <Button variant="primary" disabled={access.asking} onclick={() => void access.ask()}>Use this browser</Button>
     {/if}
   {:else if step === 'waiting'}

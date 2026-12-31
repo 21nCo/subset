@@ -39,7 +39,10 @@
   let known = $state.raw(emptyBoardState());
   const board = $derived(read.ok ? boardView(read.result, known) : null);
   let clock = $state(untrack(() => now()));
-  const projected = $derived(board ? board.timers.map((timer) => reproject(timer, clock)) : []);
+  // While the result is stale nobody can say what the timers do now, so they stand where they were.
+  let heldAt = $state<number | null>(null);
+  $effect(() => { heldAt = stale ? untrack(now) : null; });
+  const projected = $derived(board ? board.timers.map((timer) => reproject(timer, heldAt ?? clock)) : []);
 
   let failure = $state<ActionFailure | null>(null);
   let busy = $state<Record<string, boolean>>({});

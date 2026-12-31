@@ -33,12 +33,13 @@
 
   let now = $state(Date.now());
   let stopFollowing: (() => void) | undefined;
+  let shown = $state(false);
   const access = new Access({
     client: () => browser,
     fallbackCommand: 'subset timer',
     product: 'Subset Timer',
     enabled: () => true,
-    forget: () => { result = null; },
+    forget: () => { shown ||= result !== null; result = null; },
     tick: () => { now = Date.now(); },
     say: () => {},
     load: follow,
@@ -66,7 +67,7 @@
 <div class="ui-root page" {...appearanceAttributes(appearance)}>
   <Tooltips />
   {#if access.gate}
-    <BrowserGate {access} {now} product="Subset Timer" description="show and change your timers" startCommand={access.command + ' serve'}>
+    <BrowserGate {access} {now} again={shown} product="Subset Timer" description="show and change your timers" startCommand={access.command + ' serve'}>
       {#snippet mark()}<Icon icon={TimerIcon} size={32} />{/snippet}
     </BrowserGate>
   {:else}
