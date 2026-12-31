@@ -231,6 +231,18 @@ test('after its time the window goes away and a late yes counts for nothing', { 
   assert.deepEqual(made.answer(id, secret), { state: 'late' });
 });
 
+test('a yes after the deadline counts for nothing, also when the end of the window is reported late', async (t) => {
+  for (const [after, again, state] of [[119_999, false, 'yes'], [120_000, false, 'late'], [120_000, true, 'late']]) {
+    const { made, clock, ask, answer } = requests(t);
+    const { id, secret } = await ask();
+    // Showing the window again gives no new time.
+    if (again) { clock.at += 60_000; made.show(id, secret); await soon(); clock.at -= 60_000; }
+    clock.at += after;
+    await answer('yes');
+    assert.equal(made.answer(id, secret).state, state);
+  }
+});
+
 test('one window at a time: the next opens when the first is answered', async (t) => {
   const { made, dialogs, ask, answer } = requests(t);
   const first = await ask('Safari');

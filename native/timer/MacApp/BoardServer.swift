@@ -66,6 +66,8 @@ final class BoardServer {
     struct Limits {
         var start = Duration.seconds(45)
         var link = Duration.seconds(10)
+        /// How long one that gave no link may take to end by itself, for example to give back the board's name.
+        var end = Duration.seconds(5)
     }
 
     let process = Process()
@@ -83,6 +85,7 @@ final class BoardServer {
     /// Set once this app has ended the server.
     private(set) var isStopping = false
     private var timeout: Task<Void, Never>?
+    private var killing: Task<Void, Never>?
     private var asked: BrowserRequest?
 
     static let noAnswer = "The Timer board did not answer, so it was stopped. Choose Open Board to start it again."
@@ -204,11 +207,17 @@ final class BoardServer {
         timeout?.cancel()
         timeout = Task { [weak self] in
             guard (try? await Task.sleep(for: time)) != nil, let self, isOpening else { return }
+            killLater()
             stop()
             onProblem(Self.noAnswer)
-            // One that hangs does not hear the signal either.
-            try? await Task.sleep(for: .seconds(5))
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+    }
+
+    /// One that hangs does not hear the signal of `stop` either. A task of its own: `stop` cancels the one of `limit`.
+    private func killLater() {
+        killing = Task { [process, limits] in
+            guard (try? await Task.sleep(for: limits.end)) != nil, process.isRunning else { return }
+            kill(process.processIdentifier, SIGKILL)
         }
     }
 
@@ -224,6 +233,7 @@ final class BoardServer {
 
     private func ended(_ status: Int32, _ errors: String) {
         let failed = !isStopping && (process.terminationReason != .exit || status != 0 || isOpening)
+        killing?.cancel()
         close()
         onEnd(failed ? Self.failureMessage(failure, errors: errors, status: status) : nil)
     }

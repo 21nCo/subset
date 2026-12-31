@@ -10,15 +10,18 @@ private struct FakeServe {
     let runtime: Runtime
     private let launchFile: URL
     private let heardFile: URL
+    private let markFile: URL
 
     init(_ body: String) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("timer-board-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         launchFile = directory.appendingPathComponent("launches")
         heardFile = directory.appendingPathComponent("heard")
+        markFile = directory.appendingPathComponent("mark")
         let script = directory.appendingPathComponent("cli.sh")
         try """
             echo "$@" >> '\(launchFile.path)'
+            mark() { echo "$1" >> '\(markFile.path)'; }
             next() { IFS= read -r line || exit 0; printf '%s\\n' "$line" >> '\(heardFile.path)'; }
             \(body)
             while :; do next; done
@@ -29,6 +32,8 @@ private struct FakeServe {
 
     private func lines(_ file: URL) -> [String] { ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
     var launches: [String] { lines(launchFile) }
+    /// What `body` wrote with `mark`.
+    var marks: [String] { lines(markFile) }
     /// What the app wrote, each line as a dictionary of texts.
     var heard: [[String: String]] {
         lines(heardFile).map { line in
@@ -155,6 +160,39 @@ struct BoardTests {
             try await eventually { board.controller.board == nil }
             #expect(board.opened.isEmpty)
         }
+    }
+
+    @Test func aServerThatGivesNoLinkHasTimeToEndByItself() async throws {
+        let board = try Board("trap 'sleep 1; mark released; exit 0' TERM; mark up; while :; do sleep 0.1; done", limits: .init(start: .milliseconds(800)))
+        board.open()
+        let process = try #require(board.controller.board?.process)
+        try await eventually { !board.errors.isEmpty }
+        try await eventually { !process.isRunning }
+        #expect(board.serve.marks == ["up", "released"])
+        #expect(process.terminationReason == .exit)
+    }
+
+    @Test func aServerThatDoesNotHearTheSignalIsKilledWhenItsTimeIsOver() async throws {
+        let board = try Board("trap '' TERM; mark up; while :; do sleep 0.1; done", limits: .init(start: .milliseconds(800), end: .milliseconds(600)))
+        board.open()
+        let process = try #require(board.controller.board?.process)
+        try await eventually { !board.errors.isEmpty }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(process.isRunning)
+        try await eventually { !process.isRunning }
+        #expect(process.terminationReason == .uncaughtSignal)
+        #expect(process.terminationStatus == SIGKILL)
+    }
+
+    @Test func aServerThatHasEndedIsNotKept() async throws {
+        let board = try Board("\(ready); next; \(link("one"))")
+        board.open()
+        weak var server = board.controller.board
+        #expect(server != nil)
+        try await eventually { !board.opened.isEmpty }
+        board.controller.stopBoard()
+        try await eventually { board.controller.board == nil }
+        try await eventually { server == nil }
     }
 
     @Test func aBrowserMacOSCannotOpenIsSaidAndTheServerKeepsRunning() async throws {

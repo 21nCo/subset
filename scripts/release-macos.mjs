@@ -318,7 +318,8 @@ function resolveTeam(options, manifest) {
 function prepareInputs(manifest, appId) {
   if (manifest.workspaces) {
     run('npm', ['ci', '--no-audit', '--no-fund']);
-    for (const name of manifest.workspaces) run('npm', ['run', 'build', `--workspace=${name}`]);
+    // One that is bundled from its source, such as @subset.dev/local-access, has nothing to build.
+    for (const name of manifest.workspaces) run('npm', ['run', 'build', '--if-present', `--workspace=${name}`]);
   }
   if (manifest.prepare) {
     const appDir = path.join(repoRoot, 'native', appId);

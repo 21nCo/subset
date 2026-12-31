@@ -14,6 +14,7 @@
   import AllowedBrowsers from '@subset.dev/ui/components/AllowedBrowsers.svelte';
   import Icon from '@subset.dev/ui/components/Icon.svelte';
   import SiteFooter from '@subset.dev/ui/components/SiteFooter.svelte';
+  import Tooltips from '@subset.dev/ui/components/Tooltips.svelte';
   import { appearanceAttributes, rememberAppearance } from '@subset.dev/ui';
   import type { TimerBoardResult } from '@subset.dev/timer-core';
   import TimerBoard from '@subset.dev/timer-core/view';
@@ -63,6 +64,7 @@
 </script>
 
 <div class="ui-root page" {...appearanceAttributes(appearance)}>
+  <Tooltips />
   {#if access.gate}
     <BrowserGate {access} {now} product="Subset Timer" description="show and change your timers" startCommand={access.command + ' serve'}>
       {#snippet mark()}<Icon icon={TimerIcon} size={32} />{/snippet}

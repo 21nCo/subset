@@ -61,14 +61,14 @@ export function createSession({ directory, file, pagePrefix, product, cookie: co
     browsers.accepts(request.headers.cookie, request.headers['x-subset-session'], { https, port, name: browserName(request.headers) });
 
   async function handle(request, response, { path, origin, ownOrigin, https }, { port, command, version, json }) {
-    const letBrowserIn = () => letIn(request, response, https, port);
+    // A browser that is allowed already stays the one it is, also when another of its tabs was let in meanwhile.
+    const letBrowserIn = () => (signedIn(request, https, port) ? request.headers['x-subset-session'] : letIn(request, response, https, port));
     if (path === '/api/session' && request.method === 'POST') {
       if (origin !== ownOrigin) { response.writeHead(403).end(); return true; }
       const nonce = (await readJson(request))?.nonce;
       if (!links.use(nonce)) { json(response, 401, { error: 'This link was already used.' }); return true; }
       removeOpeningPages(directory, pagePrefix, nonce);
-      // A browser that is allowed already stays the one it is.
-      json(response, 200, { session: signedIn(request, https, port) ? request.headers['x-subset-session'] : await letBrowserIn() }); return true;
+      json(response, 200, { session: await letBrowserIn() }); return true;
     }
     if (path === '/api/access' && request.method === 'GET') {
       json(response, 200, { browser: browserName(request.headers), command, platform: system, version }); return true;

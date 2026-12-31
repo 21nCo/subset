@@ -178,7 +178,8 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
     request.controller = controller;
     const { name, number } = request;
     // An answer counts only for the window that is open now: not after its time, and not from one that was replaced.
-    const answered = (state) => { if (request.controller === controller && !controller.signal.aborted) finish(request, state); };
+    // The end of its time can be reported late, so a yes is held against the deadline itself.
+    const answered = (state) => { if (request.controller === controller && !controller.signal.aborted) finish(request, state === 'yes' && now() >= request.deadline ? 'late' : state); };
     Promise.resolve().then(() => confirm({ name, number, signal: controller.signal }))
       .then((answer) => answered(['yes', 'late', 'unavailable'].includes(answer) ? answer : 'no'), () => answered('no'));
   }
@@ -190,6 +191,7 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
       if (now() - request.seenAt > SEEN_MS) { forget(request); continue; }
       current = request;
       request.state = 'waiting';
+      request.deadline = now() + windowMs;
       request.timer = setTimeout(() => finish(request, 'late'), windowMs);
       show(request);
     }

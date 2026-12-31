@@ -116,3 +116,9 @@ test('the narrow Ring card keeps the workout menu on the controls row', async ({
   expect(resume && menu && Math.abs(resume.y + resume.height / 2 - menu.y - menu.height / 2)).toBeLessThan(1);
   expect(menu!.x).toBeGreaterThan(resume!.x);
 });
+
+test('the address in the footer says that it is not live yet', async ({ page, board }) => {
+  await page.goto(board.url);
+  await page.getByText('timer.subset.dev').hover();
+  await expect(page.getByText('Not live yet')).toBeVisible();
+});

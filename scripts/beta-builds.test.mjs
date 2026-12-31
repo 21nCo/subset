@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { betaOptOuts, currentBeta, marketingVersion, nextBuildNumber, optedOut, planTarget } from './beta-builds.mjs';
@@ -92,6 +93,28 @@ test('plans a beta of System like any other app', () => {
   const system = plan('--only', 'macos/system');
   assert.deepEqual(system.skipped, []);
   assert.deepEqual(system.builds.map((build) => build.name), ['macos/system']);
+});
+
+test('an app that brings npm workspaces lists every one whose code it brings, so a change to any of them builds a beta', () => {
+  const root = new URL('../', import.meta.url);
+  const read = (path) => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
+  const workspaces = new Map();
+  for (const parent of ['packages', 'apps']) {
+    for (const name of readdirSync(new URL(parent, root))) {
+      const path = `${parent}/${name}/package.json`;
+      if (existsSync(new URL(path, root))) workspaces.set(read(path).name, read(path));
+    }
+  }
+  for (const id of readdirSync(new URL('native', root))) {
+    if (!existsSync(new URL(`native/${id}/macos-release.json`, root))) continue;
+    const listed = read(`native/${id}/macos-release.json`).workspaces ?? [];
+    const needed = new Set(listed);
+    for (const name of needed) {
+      const { dependencies, devDependencies } = workspaces.get(name);
+      for (const other of Object.keys({ ...dependencies, ...devDependencies })) if (workspaces.has(other)) needed.add(other);
+    }
+    assert.deepEqual([...needed].sort(), [...listed].sort(), id);
+  }
 });
 
 test('the beta guard accepts the scoped and unscoped names it publishes, and nothing that could leave the registry path', () => {

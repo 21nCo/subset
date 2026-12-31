@@ -247,7 +247,8 @@ final class TimerController {
     func openBoard(_ runtime: Runtime) {
         if let board { return board.openBoard() }
         do {
-            var started: BoardServer?
+            // The server holds this call-back, so it must not hold the server.
+            weak var started: BoardServer?
             let server = try BoardServer(runtime: runtime, dataDir: paths.dataDir, limits: boardLimits, prompt: browserPrompt, open: openURL) { [weak self] problem in
                 guard let self else { return }
                 if board === started { board = nil }

@@ -24,3 +24,31 @@ for (const [size, width] of [['desktop', 1280], ['phone', 390]] as const) {
     await expect(page.getByRole('article', { name: 'Practice' })).toBeVisible();
   });
 }
+
+test('a refused creation says why inside the window and keeps what was typed', async ({ page, board }) => {
+  const message = 'There are already 50 timers.';
+  await page.route('**/api/ops/create', (route) => route.fulfill({ status: 409, json: { error: { code: 'limit_reached', message } } }));
+  await page.goto(board.url);
+  const open = page.locator('header').getByRole('button', { name: 'New timer', exact: true });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'New timer' });
+  await dialog.getByRole('radio', { name: 'Duration' }).click();
+  await dialog.getByRole('textbox', { name: 'Duration' }).fill('12:34');
+  await dialog.getByRole('textbox', { name: 'Name (optional)' }).fill('Practice');
+  await dialog.getByRole('button', { name: 'Add timer' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(`Create failed: ${message}`);
+  await expect(dialog.getByRole('textbox', { name: 'Duration' })).toHaveValue('12:34');
+  await expect(dialog.getByRole('textbox', { name: 'Name (optional)' })).toHaveValue('Practice');
+  await page.unroute('**/api/ops/create');
+  await dialog.getByRole('button', { name: 'Add timer' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('article', { name: 'Practice' })).toBeVisible();
+  // One that was given up leaves no message behind.
+  await page.route('**/api/ops/create', (route) => route.fulfill({ status: 409, json: { error: { code: 'limit_reached', message } } }));
+  await open.click();
+  await dialog.getByRole('button', { name: 'Add timer' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(message)).toHaveCount(0);
+});

@@ -279,7 +279,10 @@
     return listed && readPresets(listed);
   }
 
-  const boardFailure = $derived(failure && !projected.some((timer) => timer.definition.id === failure?.timerId) ? failure : null);
+  // The New timer window covers the board, so what went wrong there shows inside it, until it closes.
+  const isCreateFailure = (item: ActionFailure | null) => item?.operation === 'create' || item?.operation === 'presets.list';
+  const createFailure = $derived(createOpen && failure && isCreateFailure(failure) ? failureText(failure) : null);
+  const boardFailure = $derived(failure && !createFailure && !projected.some((timer) => timer.definition.id === failure?.timerId) ? failure : null);
 </script>
 
 <!-- Cancels a held Enter's repeated clicks and submits on every control (`cancelsRepeat`). -->
@@ -382,11 +385,12 @@
     </div>
 
     {#if capabilities.create && density === 'full'}
-      <Dialog title="New timer" bind:open={createOpen}>
+      <Dialog title="New timer" bind:open={createOpen} onclose={() => { if (isCreateFailure(failure)) failure = null; }}>
         <CreateTimer
           {density}
           variant="dialog"
           busy={busy.create ?? false}
+          failure={createFailure}
           {loadPresets}
           oncreate={async (input) => (await run('create', input, null)) !== null}
           oncreated={() => (createOpen = false)}

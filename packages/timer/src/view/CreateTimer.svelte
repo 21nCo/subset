@@ -17,6 +17,8 @@
   interface Props {
     density: TimerBoardDensity;
     busy: boolean;
+    /** Why the host refused the last one, shown beside the button; what was typed stays. */
+    failure?: string | null;
     /** Built-in and saved presets, or null when the host could not list them and the built-ins stay. */
     loadPresets: () => Promise<Preset[] | null>;
     /** Runs `create`; resolves to whether it succeeded. */
@@ -27,7 +29,7 @@
     oncreated?: () => void;
   }
 
-  let { density, busy, loadPresets, oncreate, variant = 'inline', oncreated }: Props = $props();
+  let { density, busy, failure = null, loadPresets, oncreate, variant = 'inline', oncreated }: Props = $props();
   const uid = $props.id();
 
   const MODES: { value: CreateMode; label: string }[] = [
@@ -143,6 +145,7 @@
         <IntervalEditor bind:draft={interval} {errors} />
       {/if}
 
+      {#if failure}<p class="error" role="alert">{failure}</p>{/if}
       <Button type="submit" class="submit" variant="primary" disabled={busy}>Add timer</Button>
     </form>
   {/if}
@@ -255,6 +258,7 @@
   form :global(.submit) { justify-self: start; }
   .dialog :global(.submit) { justify-self: end; }
   .error {
+    margin: 0;
     color: var(--ui-color-danger-text);
   }
 </style>
