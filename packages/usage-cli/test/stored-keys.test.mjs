@@ -50,6 +50,31 @@ async function replaceKey(accounts, id, key) {
   await accounts.saveKeys(id, candidate);
 }
 
+test('a queued key removal leaves the key in place if permission is withdrawn', { timeout: 20_000 }, async (t) => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const { accounts, memory, settled } = await fixture(t, {
+    fail(operation) {
+      if (operation !== 'set' || memory.entries.size === 0) return;
+      entered.resolve();
+      return release.promise;
+    },
+  });
+  const { id } = await accounts.addProvider(kinds.openrouter.input('test-key-one'));
+  const saving = accounts.addProvider(kinds.openrouter.input('test-key-two'));
+  await entered.promise;
+  let allowed = true;
+  const removing = accounts.removeKeys(id, () => {
+    if (!allowed) throw new Error('The browser was removed.');
+  });
+  allowed = false;
+  release.resolve();
+  await saving;
+  await assert.rejects(removing, /The browser was removed/);
+  assert.deepEqual([...memory.entries.values()].sort(), ['test-key-one', 'test-key-two']);
+  await settled();
+});
+
 for (const [kind, { input }] of Object.entries(kinds)) {
   test(`${kind}: a pasted key is added, replaced, removed, and goes with its account`, { timeout: 20_000 }, async (t) => {
     const { accounts, memory, settled } = await fixture(t);

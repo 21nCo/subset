@@ -150,7 +150,7 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
       catch (error) { ended = { error }; throw error; }
     };
     try {
-      if (fresh.size) asked();
+      asked();
       for (const [name, key] of fresh) { await keyStore.set(name, key, stored ? undefined : asked); stored = true; }
     } catch (error) {
       if (ended) { await write(names).catch(() => {}); throw ended.error; }
