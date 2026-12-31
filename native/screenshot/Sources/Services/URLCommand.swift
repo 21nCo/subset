@@ -57,16 +57,17 @@ struct URLCommandHandler {
     /// True while a question, an error or a file panel is open. Requests are then dropped instead
     /// of queued, so opening URLs repeatedly can neither pile up questions nor captures.
     let isBusy: @MainActor () -> Bool
-    /// Runs before the question, while the screen is still as it was when the link was opened.
-    var willAsk: @MainActor (URLCommand) -> Void = { _ in }
+    /// Runs before the question, while the screen is still as it was when the link was opened. A link that waited brings
+    /// the screen noted when it arrived.
+    var willAsk: @MainActor (URLCommand, URLCaptureTarget?) -> Void = { _, _ in }
     let confirm: @MainActor (String) -> Bool
     let perform: @MainActor (URLCommand) -> Void
 
-    func open(_ urls: [URL]) {
+    func open(_ urls: [URL], screen: URLCaptureTarget? = nil) {
         // One request, one action: the rest of a batch is ignored.
         guard !isBusy(), let command = urls.lazy.compactMap(URLCommand.init(url:)).first else { return }
         if let question = command.confirmationQuestion {
-            willAsk(command)
+            willAsk(command, screen)
             guard confirm(question) else { return }
         }
         perform(command)
@@ -100,6 +101,18 @@ struct URLCaptureTarget: Equatable {
     /// Whether the target is still the same place. A change to another display does not matter.
     func isInPlace(in displays: [DisplayState]) -> Bool {
         display.map(displays.contains) ?? false
+    }
+}
+
+/// Links that arrive before Screenshot is set up, and the screen that was under the pointer when they did.
+struct WaitingLinks {
+    private(set) var urls: [URL] = []
+    /// Belongs to the first link with a known command, the one `URLCommandHandler` runs.
+    private(set) var screen: URLCaptureTarget?
+
+    mutating func add(_ urls: [URL], screen: URLCaptureTarget) {
+        self.urls += urls
+        if self.screen == nil, urls.contains(where: { URLCommand(url: $0) != nil }) { self.screen = screen }
     }
 }
 
@@ -155,10 +168,11 @@ final class URLCaptureFlow {
     }
 
     /// Call before the question opens.
-    func fixTarget(of command: URLCommand) {
+    /// - Parameter screen: the screen noted when the link arrived, if it had to wait.
+    func fixTarget(of command: URLCommand, screen: URLCaptureTarget? = nil) {
         app = environment.appInUse()
         target = switch command {
-        case .captureFullscreen: .screen(at: environment.pointer(), in: environment.displays())
+        case .captureFullscreen: screen ?? .screen(at: environment.pointer(), in: environment.displays())
         case .capturePreviousArea: environment.previousArea().map { .area($0, in: environment.displays()) }
         default: nil
         }

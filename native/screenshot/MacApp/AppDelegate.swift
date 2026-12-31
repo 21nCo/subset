@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // turn a selection into a recording nor change what the picture shows.
             NSApp.modalWindow != nil || self?.urlCapture.isRunning == true || self?.appState.regionController.isSelecting == true
         },
-        willAsk: { [weak self] command in self?.urlCapture.fixTarget(of: command) },
+        willAsk: { [weak self] command, screen in self?.urlCapture.fixTarget(of: command, screen: screen) },
         confirm: { [weak self] question in self?.confirmURLCommand(question) ?? false },
         perform: { [weak self] command in self?.run(command) }
     )
@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Nil while another app is in front.
     private var inFrontSince: ContinuousClock.Instant?
     /// URLs that launched the app arrive before it is set up; they wait here until it is.
-    private var urlsBeforeLaunch: [URL]? = []
+    private var linksBeforeLaunch: WaitingLinks? = WaitingLinks()
     private static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -107,9 +107,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         #endif
 
-        let waiting = urlsBeforeLaunch ?? []
-        urlsBeforeLaunch = nil
-        urlCommands.open(waiting)
+        let waiting = linksBeforeLaunch ?? WaitingLinks()
+        linksBeforeLaunch = nil
+        urlCommands.open(waiting.urls, screen: waiting.screen)
     }
 
     /// A capture history that could not be read, and a recording that was cut off.
@@ -147,8 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if urlsBeforeLaunch != nil {
-            urlsBeforeLaunch?.append(contentsOf: urls)
+        if linksBeforeLaunch != nil {
+            linksBeforeLaunch?.add(urls, screen: .screen(at: NSEvent.mouseLocation, in: ScreenCaptureService.displayStates()))
         } else {
             urlCommands.open(urls)
         }

@@ -142,11 +142,12 @@ final class ReleaseSafetyTests: XCTestCase {
             if focusWasGivenBack, let returnsAfter, waited >= returnsAfter, let appInUse { frontmost = appInUse }
         }
 
-        func open(_ name: String, answer: Bool = true) async throws {
+        /// - Parameter whileStarting: what happens between the link and the end of the start, when the link starts Screenshot.
+        func open(_ name: String, answer: Bool = true, whileStarting: (() -> Void)? = nil) async throws {
             var capture: Task<Void, Never>?
             let handler = URLCommandHandler(
                 isBusy: { self.flow.isRunning },
-                willAsk: { self.flow.fixTarget(of: $0) },
+                willAsk: { self.flow.fixTarget(of: $0, screen: $1) },
                 confirm: { _ in
                     // The question brings Screenshot to the front.
                     self.frontmost = Self.screenshot
@@ -157,7 +158,17 @@ final class ReleaseSafetyTests: XCTestCase {
                 perform: { capture = self.flow.run($0) }
             )
             let url = try XCTUnwrap(URL(string: "subset-screenshot://\(name)"))
-            handler.open([url])
+            if let whileStarting {
+                var waiting = WaitingLinks()
+                waiting.add([URL(string: "subset-screenshot://unknown")!], screen: .screen(at: .zero, in: displays))
+                waiting.add([url], screen: .screen(at: pointer, in: displays))
+                whileStarting()
+                // A later link is dropped, and so is its screen.
+                waiting.add([url], screen: .screen(at: pointer, in: displays))
+                handler.open(waiting.urls, screen: waiting.screen)
+            } else {
+                handler.open([url])
+            }
             // Until the picture is taken, another link is dropped.
             let running = capture
             if running != nil { handler.open([url]) }
@@ -180,6 +191,20 @@ final class ReleaseSafetyTests: XCTestCase {
         XCTAssertEqual(mac.pictures, [URLCaptureTarget(area: nil, display: FakeMac.side)])
         XCTAssertEqual(mac.kept, 1)
         XCTAssertEqual(mac.messages, [])
+    }
+
+    func testALinkThatStartsScreenshotCapturesTheScreenItArrivedOn() async throws {
+        let mac = FakeMac()
+        try await mac.open("capture-fullscreen", whileStarting: { mac.pointer = CGPoint(x: 100, y: 100) })
+        XCTAssertEqual(mac.pictures, [URLCaptureTarget(area: nil, display: FakeMac.side)])
+        XCTAssertEqual(mac.kept, 1)
+        XCTAssertEqual(mac.messages, [])
+
+        // That screen is gone before Screenshot can ask.
+        let unplugged = FakeMac()
+        try await unplugged.open("capture-fullscreen", whileStarting: { unplugged.displays = [FakeMac.main] })
+        XCTAssertEqual(unplugged.pictures, [])
+        assertNothingCaptured(unplugged, message: URLCaptureFlow.displaysChangedMessage)
     }
 
     func testALinkCapturesThePreviousAreaItWasOpenedWith() async throws {
