@@ -128,6 +128,25 @@ test('the first failed write reports capture_failed at once, and stop fails with
   await assert.rejects(capture.stop(), (error) => error.code === 'capture_failed' && /test-disk-full/.test(error.message));
 });
 
+test('a failed write is reported at once even when the file never finishes closing', async (t) => {
+  const outputPath = await setup(t);
+  const page = fakePage();
+  // A real file on a drive that is gone: the write fails and the close never answers. The teardown closes the file.
+  let descriptor;
+  t.after(() => fs.closeSync(descriptor));
+  const openStream = (file) => fs.createWriteStream(file, {
+    fs: {
+      open: fs.open,
+      write: (...args) => args.at(-1)(new Error('test-drive-gone')),
+      close: (fd) => { descriptor = fd; },
+    },
+  });
+  const capture = await begunCapture(page, outputPath, { openStream, closeTimeoutMs: 20 });
+  const failure = await Promise.race([capture.failed, new Promise((resolve) => setTimeout(() => resolve(null), 1_000))]);
+  assert.equal(failure?.code, 'capture_failed');
+  assert.match(failure.message, /could not be written to disk, so it stopped there: test-drive-gone/);
+});
+
 test('a recording marked broken (a new meeting document) fails at once and on stop, keeping the file', async (t) => {
   const outputPath = await setup(t);
   const page = fakePage();

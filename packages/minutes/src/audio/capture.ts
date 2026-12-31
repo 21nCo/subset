@@ -258,6 +258,7 @@ export async function installAudioCapture(page: Page, outputPath: string, option
     failure = new MinutesError('capture_failed', message);
     reportFailure(failure);
   };
+  // Errors of opening and closing the file; a failed write is also reported by the write itself (see below).
   stream.on('error', (error) => {
     writeError ??= error;
     fail(writeFailureMessage(error));
@@ -289,7 +290,12 @@ export async function installAudioCapture(page: Page, outputPath: string, option
       if (writeError) return;
       const chunk = Buffer.from(base64, 'base64');
       bytes += chunk.length;
-      stream.write(chunk);
+      // The write's own answer comes before the file is closed, and closing can hang on a drive that is gone.
+      stream.write(chunk, (error) => {
+        if (!error) return;
+        writeError ??= error;
+        fail(writeFailureMessage(error));
+      });
     });
     await page.exposeFunction(TRACK_BINDING, () => { remoteTracks += 1; });
     // A binding, not a function, so the calling frame is known: only the main frame's documents count, never an
