@@ -45,7 +45,7 @@ struct MenuBarLabel: View {
             Label {
                 Text(controller.menuBarText)
             } icon: {
-                Image(nsImage: controller.menuBarSymbol.image)
+                Image(nsImage: controller.menuBarSymbol.imageBesideText)
             }
             .labelStyle(.titleAndIcon)
             .monospacedDigit()

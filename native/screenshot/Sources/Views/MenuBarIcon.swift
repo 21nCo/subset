@@ -5,6 +5,13 @@ enum MenuBarIcon: String, CaseIterable {
     case ready = "MenuBarReady"
     case recording = "MenuBarRecording"
 
+    @MainActor var imageBesideText: NSImage {
+        switch self {
+        case .ready: image
+        case .recording: MenuBarIconSpacing.withTrailingSpace(image)
+        }
+    }
+
     /// The template image, 18 by 18 points. Each image is made once and kept.
     @MainActor var image: NSImage {
         if let image = Self.images[self] { return image }

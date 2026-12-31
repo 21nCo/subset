@@ -470,7 +470,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Ready")
 
         appState.isRecording = true
-        XCTAssertTrue(button.image === MenuBarIcon.recording.image)
+        let recordingIcon = MenuBarIcon.recording
+        XCTAssertTrue(button.image === recordingIcon.imageBesideText)
+        XCTAssertEqual(button.image?.size.width,
+                       recordingIcon.image.size.width + MenuBarIconSpacing.sideMarkTrailingSpace)
+        XCTAssertEqual(button.image?.size.height, recordingIcon.image.size.height)
+        XCTAssertTrue(recordingIcon.imageBesideText.isTemplate)
         XCTAssertEqual(button.title, "00:00")
         appState.recordingDuration = 65.4
         XCTAssertEqual(button.title, "01:05")

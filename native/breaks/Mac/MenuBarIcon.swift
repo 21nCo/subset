@@ -11,6 +11,15 @@ enum MenuBarIcon: String, CaseIterable {
     case hardStopExtended = "MenuBarHardStopExtended"
     case hardStopAfterCall = "MenuBarHardStopAfterCall"
 
+    @MainActor var imageBesideText: NSImage {
+        switch self {
+        case .focusing, .inABreak:
+            image
+        case .offHours, .breakComing, .paused, .hardStop, .hardStopExtended, .hardStopAfterCall:
+            MenuBarIconSpacing.withTrailingSpace(image)
+        }
+    }
+
     /// The state in words, for VoiceOver.
     var title: String {
         switch self {

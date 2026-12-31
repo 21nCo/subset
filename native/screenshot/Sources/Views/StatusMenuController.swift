@@ -27,7 +27,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private func show(_ status: MenuBarStatus) {
         guard let button = statusItem.button else { return }
         statusItem.length = status.icon == .recording ? NSStatusItem.variableLength : NSStatusItem.squareLength
-        button.image = status.icon.image
+        button.image = status.text.isEmpty ? status.icon.image : status.icon.imageBesideText
         button.imagePosition = status.text.isEmpty ? .imageOnly : .imageLeading
         button.title = status.text
         button.setAccessibilityLabel(status.accessibilityLabel)

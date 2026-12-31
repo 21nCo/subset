@@ -622,6 +622,22 @@ final class MacBreakControllerTests: XCTestCase {
         XCTAssertEqual(pictures.count, MenuBarIcon.allCases.count)
     }
 
+    func testMenuBarAddsTrailingSpaceOnlyToIconsWithSideMarks() {
+        let iconsWithSideMarks: Set<MenuBarIcon> = [
+            .offHours, .breakComing, .paused, .hardStop, .hardStopExtended, .hardStopAfterCall,
+        ]
+        for icon in MenuBarIcon.allCases {
+            let original = icon.image
+            let image = icon.imageBesideText
+            let extraWidth = iconsWithSideMarks.contains(icon) ? MenuBarIconSpacing.sideMarkTrailingSpace : 0
+            XCTAssertEqual(image.size.width, original.size.width + extraWidth, "\(icon)")
+            XCTAssertEqual(image.size.height, original.size.height, "\(icon)")
+            XCTAssertEqual(image === original, extraWidth == 0, "\(icon)")
+            XCTAssertTrue(image === icon.imageBesideText, "\(icon)")
+            XCTAssertTrue(image.isTemplate, "\(icon)")
+        }
+    }
+
     // MARK: - Emergency exit
 
     func testEmergencyExitEndsAStopWithoutAnEscapeHatch() {

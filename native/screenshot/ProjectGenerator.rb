@@ -85,6 +85,7 @@ end
 
 require "pathname"
 add_swift_tree(sources_group, app_target, File.join(__dir__, "Sources"))
+app_target.add_file_references([main_group.new_file("../shared/macos/MenuBarIconSpacing.swift")])
 Dir.glob(File.join(__dir__, "MacApp", "*.swift")).sort.each do |path|
   ref = mac_group.new_file(File.basename(path))
   app_target.add_file_references([ref])
