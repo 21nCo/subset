@@ -222,10 +222,28 @@ final class SettingsMemoryTests: XCTestCase {
         controller.settings.desktop.showsMenuBarCountdown = true
         controller.pause(for: 1_800)
         assertCurrent("Paused for a time")
+        controller.resume()
         controller.pause()
         assertCurrent("Paused")
+        XCTAssertEqual(model.label.accessibilityLabel, "Breaks: Paused. Paused")
         controller.resume()
         assertCurrent("Resumed")
+    }
+
+    func testHardStopShowsItsTextWhileTheCountdownIsHidden() {
+        // Hidden by an extension, so no overlay is shown.
+        let controller = makeController { $0.desktop.showsMenuBarCountdown = false } snapshot: {
+            $0.activeHardStop = ActiveHardStop(
+                id: UUID(), name: "Lunch", occurrence: self.clock, occurrenceKey: 1, startedAt: self.clock,
+                endsAt: self.clock.addingTimeInterval(1_800), escapeHatch: .extend(minutes: 15, times: 3),
+                extensionsUsed: 1, extendedUntil: self.clock.addingTimeInterval(1_200)
+            )
+        }
+        settle()
+        XCTAssertEqual(controller.menuBarLabelModel.label.text, "Extended · 20:00")
+        advance(controller, by: 1_801)
+        settle()
+        XCTAssertNil(controller.menuBarLabelModel.label.text, "The stop has ended")
     }
 
     func testObservationRegistrationsStayConstant() throws {
