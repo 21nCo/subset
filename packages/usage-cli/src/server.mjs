@@ -169,7 +169,7 @@ function checkProfile(profile, replacing = false) {
   // A pasted key has a new reference each time, so its keyed digest tells a repeated check from a new one.
   const pasted = accounts.secretsOf(profile);
   const probe = replacing && adapter.kind === 'key' && adapter.info.credentials.length > 1 ? new Map() : null;
-  const key = pasted ? JSON.stringify([!!probe, profile.provider, profile.scope, profile.cursorUserId, ...Object.entries(credentialsOf(profile))
+  const key = pasted ? JSON.stringify([replacing, profile.provider, profile.scope, profile.cursorUserId, ...Object.entries(credentialsOf(profile))
     .map(([slot, name]) => [slot, pasted.has(name) ? createHmac('sha256', checkSalt).update(pasted.get(name)).digest('hex') : name])])
     : adapter.kind === 'key' ? adapter.sourceKey(profile)
     : JSON.stringify([profile.provider, profile.credentialEnv, profile.cursorUserId]);
@@ -183,10 +183,11 @@ function checkProfile(profile, replacing = false) {
     for (const measure of measuresOf(account)) gives.add(measure.type);
     if (probe) {
       const credentials = credentialsOf(profile);
-      const failed = adapter.calls.find(({ id, keySlot }) => pasted.has(credentials[keySlot]) && probe.get(id) !== true);
+      const needsScope = (id) => result.parts?.find(({ callId }) => callId === id)?.missing?.some(({ reason }) => reason === 'needs_scope');
+      const failed = adapter.calls.find(({ id, keySlot }) => pasted.has(credentials[keySlot]) && probe.get(id) !== true
+        && !(replacing === 'copy' && needsScope(id)));
       if (failed) {
-        const needsScope = result.parts?.find(({ callId }) => callId === failed.id)?.missing?.some(({ reason }) => reason === 'needs_scope');
-        const errors = needsScope
+        const errors = needsScope(failed.id)
           ? [{ code: 'wrong_scope', kind: 'wrong_scope', message: 'The team ID is required to check the new team token.' }, ...account.errors]
           : account.errors.length ? account.errors : [{ code: 'key_unchecked', kind: 'bad_answer', message: 'The provider did not confirm the changed key.' }];
         return { state: 'unavailable', errors, gives: [] };
@@ -775,7 +776,7 @@ if (flag('--help') || flag('-h')) {
         if (keysMatch && request.method === 'PUT') {
           const { unchecked, ...input } = await readBody() ?? {};
           const candidate = await accounts.keysCandidate(keysMatch[1], input);
-          const check = unchecked === true ? null : await checkProfile(candidate, true);
+          const check = unchecked === true ? null : await checkProfile(candidate, input.fromVariables === true ? 'copy' : 'replace');
           // The old key goes on working until the provider took the new one and it is saved.
           const saved = !check || accepted(check);
           if (saved) stillIn();

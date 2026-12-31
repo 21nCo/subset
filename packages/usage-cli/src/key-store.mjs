@@ -58,13 +58,14 @@ export function createKeyStore({ service = 'Subset Usage', load = () => import('
   function call(run) {
     const next = tail.then(async () => {
       let timer;
+      let expired = false;
       const limit = timeoutMs + Math.min(timeoutMs, 5_000);
       const deadline = performance.now() + limit;
       const late = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new KeyStoreError('failed')), limit);
+        timer = setTimeout(() => { expired = true; reject(new KeyStoreError('failed')); }, limit);
       });
       const ready = open().then((store) => {
-        if (performance.now() >= deadline) throw new KeyStoreError('failed');
+        if (expired || performance.now() >= deadline) throw new KeyStoreError('failed');
         return run(store);
       });
       try { return await Promise.race([ready, late]); }
@@ -92,6 +93,6 @@ export function createKeyStore({ service = 'Subset Usage', load = () => import('
     /** `still` is called when the turn of this call has come, and stops it by throwing. */
     set: (name, key, still) => call(async (store) => { still?.(); await store.set(name, key); }),
     /** @returns {Promise<boolean>} false when there was no such key */
-    remove: (name) => call(async (store) => await store.remove(name) === true),
+    remove: (name, still) => call(async (store) => { still?.(); return await store.remove(name) === true; }),
   };
 }

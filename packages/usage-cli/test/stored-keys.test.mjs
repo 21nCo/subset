@@ -239,6 +239,21 @@ test('another profiles file reports a shared key still awaiting deletion', async
   assert.equal(memory.entries.size, 0);
 });
 
+test('a shared key retry skips unrelated pending keys with a recorded account', async (t) => {
+  const refused = new Set();
+  const { root, memory, accounts } = await fixture(t, { fail: (operation, name) => operation === 'remove' && refused.has(name) ? 'locked' : undefined });
+  const unrelated = await accounts.addProvider(kinds.openrouter.input('test-key-unrelated'));
+  const wanted = await accounts.addProvider(kinds.openrouter.input('test-key-wanted'));
+  const [otherName, wantedName] = memory.entries.keys();
+  refused.add(otherName);
+  refused.add(wantedName);
+  for (const { id } of [unrelated, wanted]) await assert.rejects(accounts.removeKeys(id), { code: 'key_left' });
+  refused.delete(wantedName);
+  const second = createAccounts({ profilesFile: join(root, 'work.json'), snapshotRoot: join(root, 'snapshots'), keyStore: memory });
+  assert.deepEqual(await second.removeKeys(wanted.id), { id: wanted.id });
+  assert.deepEqual([...memory.entries.keys()], [otherName]);
+});
+
 test('an account name containing an old key reference does not keep it in the store', async (t) => {
   const { accounts, memory } = await fixture(t);
   const { id } = await accounts.addProvider(kinds.openrouter.input('test-key-old'));

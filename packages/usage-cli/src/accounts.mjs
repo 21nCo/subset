@@ -176,7 +176,7 @@ export function createAccounts({
     return withAccountLock(directory, async () => {
       const existing = await presentProfiles();
       const keys = await keyAccounts(directory, existing, true);
-      const { next, result, saveError, saveKeyAccount, fresh, old, left } = await change(existing, keys);
+      const { next, result, saveError, saveKeyAccount, fresh, old, account, left } = await change(existing, keys);
       const save = async () => {
         await saveKeyAccount?.();
         try {
@@ -187,7 +187,7 @@ export function createAccounts({
         }
       };
       // Accounts that read variables never come near the key store.
-      if (fresh?.size || old?.length) await keyChanges.change({ fresh, old, left, save, still });
+      if (fresh?.size || old?.length) await keyChanges.change({ fresh, old, account, left, save, still });
       else { still?.(); await save(); }
       return result;
     });
@@ -298,7 +298,7 @@ export function createAccounts({
       const profile = (await presentProfiles()).find((item) => item.id === id);
       if (!profile) return changeSettings(async (_, keys) => {
         asked();
-        return { saveKeyAccount: () => keys.change(id, null), result: { id }, old: keys.storedNames(id), left: accountKeyLeft };
+        return { saveKeyAccount: () => keys.change(id, null), result: { id }, account: id, old: keys.storedNames(id), left: accountKeyLeft };
       }, asked);
       await changeSettings(async (existing) => {
         if (!existing.some((item) => item.id === id && sourceKey(item) === sourceKey(profile))) throw new Error('Account was not found.');
@@ -307,7 +307,7 @@ export function createAccounts({
         begun = hadCollector;
         try { await uninstallCollector(id); }
         catch { throw new Error('Could not restore the CLI status line for this account. Fix its settings.json, then remove the account again.'); }
-        return { next: existing.filter((item) => item.id !== id), old: storedNamesIn(profile), left: accountKeyLeft,
+        return { next: existing.filter((item) => item.id !== id), account: id, old: storedNamesIn(profile), left: accountKeyLeft,
           saveError: hadCollector ? collectorOffAfterFailedRemoval : undefined };
       }, asked);
       await rm(runFile(id), { force: true }).catch(() => {});
@@ -485,7 +485,7 @@ export function createAccounts({
   /** What to save when an account gets other credentials, in whichever file it stands. */
   function rekeyed(existing, keys, profile, credentials, copiedFrom) {
     const kept = Object.values(credentials);
-    const change = { result: { id: profile.id }, left: oldKeyLeft,
+    const change = { result: { id: profile.id }, account: profile.id, left: oldKeyLeft,
       old: storedNamesIn(credentialsOf(profile)).filter((name) => !kept.includes(name)) };
     if (profile.credentials) return { ...change, saveKeyAccount: () => keys.change(profile.id, { credentials, copiedFrom }) };
     return { ...change, next: existing.map((item) => item === profile ? { ...withCredentials(item, credentials), copiedFrom } : item) };
@@ -517,7 +517,7 @@ export function createAccounts({
         // Asked again after the store did not delete the key: only its answer says that the key is gone.
         const others = keys.profiles.includes(profile) ? await otherKeyChanges() : [];
         for (const changes of [keyChanges, ...others]) {
-          const left = await changes.sweep({ keepList: changes !== keyChanges, still });
+          const left = await changes.sweep({ keepList: changes !== keyChanges, still, account: id });
           if (!left || left.length) throw keyLeft(oldKeyLeft);
         }
         return { result: { id } };

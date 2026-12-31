@@ -501,7 +501,10 @@ test('a pasted key goes to the key store only, and never comes back', { timeout:
 });
 
 for (const scoped of [false, true]) test(`checked Vercel key save requires its own budget answer (scope: ${scoped})`, { timeout: 30_000 }, async (t) => {
-  const { at, server, json } = await start(t, { provider: `export const answer = (url, headers) => {
+  const { at, server, json } = await start(t, { provider: `
+  process.env.TEST_AI_GATEWAY_API_KEY = 'test-key-variable-gateway';
+  process.env.TEST_VERCEL_TOKEN = 'test-key-variable-team';
+  export const answer = (url, headers) => {
     if (url === 'https://ai-gateway.vercel.sh/v1/credits') return { body: { balance: '12' } };
     if (url.startsWith('https://api.vercel.com/ai-gateway/budgets/list')) {
       return ['Bearer test-key-good-team', 'Bearer test-key-two'].includes(headers.Authorization) ? { body: { budgets: [] } } : { status: 401, body: {} };
@@ -522,6 +525,13 @@ for (const scoped of [false, true]) test(`checked Vercel key save requires its o
   assert.equal(await stored(), before);
   if (scoped) assert.equal((await json(path, 'PUT', { keys: { team: 'test-key-good-team' } })).body.saved, true);
   assert.equal((await json(path, 'PUT', { keys: { team: 'test-key-refused' }, unchecked: true })).body.saved, true);
+  if (!scoped) {
+    const added = await json('/api/profiles', 'POST', { provider: 'vercel-ai-gateway',
+      credentials: { gateway: 'TEST_AI_GATEWAY_API_KEY', team: 'TEST_VERCEL_TOKEN' } });
+    assert.equal(added.status, 201);
+    const copied = await json(`/api/profiles/${added.body.id}/keys`, 'PUT', { fromVariables: true });
+    assert.equal(copied.body.saved, true);
+  }
 });
 
 test('a check that nobody answered is made again, an answered one is not', { timeout: 30_000 }, async (t) => {

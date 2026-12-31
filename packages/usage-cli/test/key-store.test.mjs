@@ -74,6 +74,16 @@ test('a removal whose store opens after the deadline never runs', { timeout: 5_0
   assert.equal(await store.get('NAME'), 'test-key-one');
 });
 
+test('queued key removal checks permission after the store opens', { timeout: 5_000 }, async () => {
+  const memory = createMemoryKeyStore({ entries: new Map([['NAME', 'test-key-one']]) });
+  const pending = Promise.withResolvers();
+  const store = createKeyStore({ load: async () => ({ openKeyStore: () => pending.promise }) });
+  const queued = store.remove('NAME', () => { throw new Error('Permission was withdrawn.'); });
+  pending.resolve(memory);
+  await assert.rejects(queued, reason('failed'));
+  assert.equal(await store.get('NAME'), 'test-key-one');
+});
+
 test('calls run one after the other', { timeout: 5_000 }, async () => {
   let active = 0;
   let most = 0;
