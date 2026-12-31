@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         displays: ScreenCaptureService.displayStates,
         pointer: { NSEvent.mouseLocation },
         previousArea: { [appState] in appState.captureService.previousArea },
-        appInUse: Self.appInUse,
+        appInUse: { [weak self] in self?.appInUse() },
         frontmostApp: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
         bringToFront: { processID in
             guard let app = NSRunningApplication(processIdentifier: processID) else { return }
@@ -30,12 +30,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             app.activate()
         },
         takePicture: { [appState] target in await appState.takePicture(of: target) },
+        isSelecting: { [appState] in appState.regionController.isSelecting },
         pickWindow: { [appState] in appState.captureWindow(allowsUpload: false) },
         tell: { [appState] message in appState.showError(message) }
     ))
+    private var lastOtherApp: NSRunningApplication?
+    /// Nil while another app is in front.
+    private var inFrontSince: ContinuousClock.Instant?
     /// URLs that launched the app arrive before it is set up; they wait here until it is.
     private var urlsBeforeLaunch: [URL]? = []
     private static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let workspace = NSWorkspace.shared
+        // A link that starts Screenshot may already have brought it forward; the earlier app then still owns the menu bar.
+        lastOtherApp = [workspace.frontmostApplication, workspace.menuBarOwningApplication].compactMap { $0 }.first { $0 != .current }
+        workspace.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            MainActor.assumeIsolated { self?.noteActivation(of: app) }
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -365,15 +381,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// The app the person is using, or nil when that is Screenshot. Opening a link can bring Screenshot forward before the
-    /// question; with no window of its own open, the app that still owns the menu bar is then the one in use.
-    private static func appInUse() -> pid_t? {
-        let workspace = NSWorkspace.shared
-        var app = workspace.frontmostApplication
-        if app == .current, !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
-            app = workspace.menuBarOwningApplication
+    private func appInUse() -> pid_t? {
+        URLCaptureFlow.appInUse(
+            frontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            own: ProcessInfo.processInfo.processIdentifier,
+            lastOther: lastOtherApp.flatMap { $0.isTerminated ? nil : $0.processIdentifier },
+            ownFrontTime: inFrontSince.map { .now - $0 },
+            hasOwnWindow: NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
+        )
+    }
+
+    /// Remembers which app was in front before Screenshot, for `appInUse`.
+    private func noteActivation(of app: NSRunningApplication) {
+        if app == .current {
+            inFrontSince = .now
+        } else {
+            lastOtherApp = app
+            inFrontSince = nil
         }
-        return app == .current ? nil : app?.processIdentifier
     }
 
     private func confirmURLCommand(_ question: String) -> Bool {

@@ -101,6 +101,7 @@ final class ReleaseSafetyTests: XCTestCase {
         /// How long the app takes to come back to the front. Nil: it never does.
         var returnsAfter: Duration? = .zero
         var givesPicture = true
+        var isSelecting = false
         var whileAsking: () -> Void = {}
         var whileTakingPicture: () -> Void = {}
 
@@ -128,6 +129,7 @@ final class ReleaseSafetyTests: XCTestCase {
                 guard self.givesPicture else { return nil }
                 return { self.kept += 1 }
             },
+            isSelecting: { self.isSelecting },
             pickWindow: { self.windowPicks += 1 },
             tell: { self.messages.append($0) },
             pause: { duration in
@@ -252,6 +254,29 @@ final class ReleaseSafetyTests: XCTestCase {
                 XCTAssertEqual(mac.waited, .seconds(1), link)
             }
         }
+    }
+
+    func testAWindowLinkLeavesASelectionStartedMeanwhileOpen() async throws {
+        let mac = FakeMac()
+        mac.whileAsking = { mac.isSelecting = true }
+        try await mac.open("capture-window")
+        assertNothingCaptured(mac, message: nil)
+    }
+
+    func testTheAppInUseIsTheOneBeforeTheLinkBroughtScreenshotForward() {
+        func app(frontmost: pid_t?, ownFrontTime: Duration?, hasOwnWindow: Bool) -> pid_t? {
+            URLCaptureFlow.appInUse(
+                frontmost: frontmost, own: FakeMac.screenshot, lastOther: FakeMac.safari,
+                ownFrontTime: ownFrontTime, hasOwnWindow: hasOwnWindow
+            )
+        }
+        XCTAssertEqual(app(frontmost: 300, ownFrontTime: nil, hasOwnWindow: true), 300)
+        // A Screenshot window was open behind the app when the link brought Screenshot forward.
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: .milliseconds(50), hasOwnWindow: true), FakeMac.safari)
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: nil, hasOwnWindow: true), FakeMac.safari)
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: .seconds(60), hasOwnWindow: false), FakeMac.safari)
+        // The person was using a Screenshot window.
+        XCTAssertNil(app(frontmost: FakeMac.screenshot, ownFrontTime: .seconds(60), hasOwnWindow: true))
     }
 
     func testALinkCapturesWhenScreenshotItselfWasInFront() async throws {

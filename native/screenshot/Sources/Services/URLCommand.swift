@@ -118,6 +118,7 @@ final class URLCaptureFlow {
         let bringToFront: @MainActor (pid_t) -> Void
         /// Takes the picture and returns what saves, copies or shows it. Nil when no picture could be taken.
         let takePicture: @MainActor (URLCaptureTarget) async -> (@MainActor () -> Void)?
+        let isSelecting: @MainActor () -> Bool
         let pickWindow: @MainActor () -> Void
         let tell: @MainActor (String) -> Void
         var pause: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
@@ -141,6 +142,16 @@ final class URLCaptureFlow {
 
     init(environment: Environment) {
         self.environment = environment
+    }
+
+    /// The app the person was using when a link was opened. Nil when that was Screenshot itself. Opening a link can bring
+    /// Screenshot forward before the question; `lastOther` is then the app in use, also when a Screenshot window was open
+    /// behind it.
+    /// - Parameter ownFrontTime: how long Screenshot has been in front. Nil when it only just came forward.
+    static func appInUse(frontmost: pid_t?, own: pid_t, lastOther: pid_t?, ownFrontTime: Duration?, hasOwnWindow: Bool) -> pid_t? {
+        guard frontmost == own else { return frontmost }
+        let cameForwardForLink = ownFrontTime.map { $0 < .seconds(1) } ?? true
+        return hasOwnWindow && !cameForwardForLink ? nil : lastOther
     }
 
     /// Call before the question opens.
@@ -176,7 +187,8 @@ final class URLCaptureFlow {
         }
         // The person picks the window now, on the displays as they are now.
         guard command != .captureWindow else {
-            environment.pickWindow()
+            // A selection the person started meanwhile is newer than the link and stays open.
+            if !environment.isSelecting() { environment.pickWindow() }
             return
         }
         guard let target else {

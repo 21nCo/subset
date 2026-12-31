@@ -92,7 +92,7 @@ Debug builds accept launch arguments that capture, record, and take window snaps
 - `capture-fullscreen`, `capture-previous-area`, and `capture-window` ask first. ⌘Return captures, Esc cancels, and Return alone does nothing, because the question can appear while you are typing.
 - The screen under the pointer, or the previous area, is fixed when the link is opened, before the question. If that display is gone, or has another position, size or scale by the time of the capture, nothing is captured and Screenshot says so.
 - After the question, the app that was in front has one second to come back to the front. If it does not, nothing is captured (and no window can be picked), and Screenshot says so. If Screenshot itself was in front, the capture goes ahead.
-- `capture-window` has nothing to fix beforehand: you pick the window after the question.
+- `capture-window` has nothing to fix beforehand: you pick the window after the question. If you start another selection before the window selection opens, yours stays.
 - The other captures and recordings wait until you drag out an area; Esc or a right-click cancels.
 - Requests that arrive while a question, an error, a file panel, or a selection is open are dropped, so repeated URLs cannot pile up captures.
 - After you agree, the after-capture actions from Settings > General run, except Upload.
