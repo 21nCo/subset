@@ -56,9 +56,9 @@ struct StateTests {
         #expect(item.button?.image != nil)
 
         let now = 4_102_444_800_000
-        controller.handle(try timerEvent(.stopwatch, startedAt: now - 750, now: now))
+        controller.handle(try timerEvent([timer(.stopwatch, startedAt: now - 750)], now: now))
         #expect(menu.ticker == nil, "A closed menu doesn't show running stopwatch time")
-        controller.handle(try timerEvent(.countdown, startedAt: now - 750, now: now))
+        controller.handle(try timerEvent([timer(.countdown, startedAt: now - 750)], now: now))
         #expect(item.button?.image == nil)
         #expect(item.button?.title == "0:03")
         #expect(menu.ticker?.fireDate == initial.addingTimeInterval(0.25))
@@ -82,7 +82,7 @@ struct StateTests {
         var time = initial
         let menu = StatusMenuController(controller: controller, item: item, clock: { time })
         let now = 4_102_444_800_000
-        controller.handle(try timerEvent(.countdown, startedAt: now - 750, now: now))
+        controller.handle(try timerEvent([timer(.countdown, startedAt: now - 750)], now: now))
         let oldTick = try #require(menu.ticker)
 
         time = initial.addingTimeInterval(1.5)
@@ -97,13 +97,61 @@ struct StateTests {
         #expect(menu.ticker == nil)
     }
 
-    private func timerEvent(_ kind: TimerKind, startedAt: Int, now: Int) throws -> EventSubscription.Update {
-        let definition = TimerDefinition(kind: kind, id: "test-timer", name: "Pasta", sound: false, countdownTicks: false,
-                                         createdAt: startedAt, durationMs: kind == .countdown ? 3000 : nil)
+    @Test func aSystemClockCorrectionRefreshesTheCountdownWithoutWaitingForItsOldDeadline() throws {
+        let controller = TimerController()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        item.isVisible = false
+        let initial = Date(timeIntervalSince1970: 4_102_444_800)
+        var time = initial
+        let menu = StatusMenuController(controller: controller, item: item, clock: { time })
+        let now = 4_102_444_800_000
+        controller.handle(try timerEvent([timer(.countdown, startedAt: now)], now: now))
+
+        time = initial.addingTimeInterval(-3600)
+        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        #expect(item.button?.title == "0:03")
+        let oldTick = try #require(menu.ticker)
+
+        time = initial.addingTimeInterval(1.5)
+        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        #expect(!oldTick.isValid)
+        #expect(item.button?.title == "0:02")
+        #expect(menu.ticker?.fireDate == initial.addingTimeInterval(2))
+    }
+
+    @Test(arguments: [false, true])
+    func anEarlierEndTakesOverWhileTheSelectedCountdownWaitsForItsStart(_ competitorFirst: Bool) throws {
+        let controller = TimerController()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        item.isVisible = false
+        let now = 4_102_444_800_000
+        var time = Date(timeIntervalSince1970: Double(now) / 1000)
+        let menu = StatusMenuController(controller: controller, item: item, clock: { time })
+        let waiting = timer(.countdown, name: "Pasta", startedAt: now + 4000)
+        let counting = timer(.countdown, name: "Soup", startedAt: now - 1000, duration: 6000)
+        let timers = competitorFirst ? [counting, waiting] : [waiting, counting]
+        controller.handle(try timerEvent(timers, now: now))
+        #expect(item.button?.accessibilityLabel() == "Timer: Pasta, 0:03 left")
+
+        let change = now + (competitorFirst ? 2000 : 2001)
+        #expect(menu.ticker?.fireDate == Date(timeIntervalSince1970: Double(change) / 1000))
+        time = Date(timeIntervalSince1970: Double(change) / 1000)
+        menu.ticker?.fire()
+        #expect(item.button?.accessibilityLabel() == "Timer: Soup, 0:03 left")
+    }
+
+    private func timer(_ kind: TimerKind, name: String = "Pasta", startedAt: Int, duration: Int = 3000) -> StoredTimer {
+        let definition = TimerDefinition(kind: kind, id: name, name: name, sound: false, countdownTicks: false,
+                                         createdAt: startedAt, durationMs: kind == .countdown ? duration : nil)
         let runtime = TimerRuntime(status: .running, startedAt: startedAt, accumulatedMs: 0, laps: [], skippedMs: 0)
-        let projected = Projection.project(StoredTimer(definition: definition, runtime: runtime), now: now)
-        let timer = TimerSnapshot(definition: definition, runtime: runtime, projection: projected)
-        let board = TimerBoard(schemaVersion: 1, observedAt: now, timers: [timer])
+        return StoredTimer(definition: definition, runtime: runtime)
+    }
+
+    private func timerEvent(_ timers: [StoredTimer], now: Int) throws -> EventSubscription.Update {
+        let snapshots = timers.map { TimerSnapshot(definition: $0.definition, runtime: $0.runtime, projection: Projection.project($0, now: now)) }
+        let board = TimerBoard(schemaVersion: 1, observedAt: now, timers: snapshots)
         let result = AgentTimerResult(structuredContent: board, text: "", viewId: "subset.timer.board@1")
         return .event(ServerSentEvent(event: "state", data: String(decoding: try JSONEncoder().encode(result), as: UTF8.self)))
     }

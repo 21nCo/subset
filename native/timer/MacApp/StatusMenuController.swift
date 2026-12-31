@@ -31,14 +31,25 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         controller.onChange = { [weak self] in self?.tick(rebuildMenu: true) }
         controller.onError = { [weak self] message in self?.showError(message) }
         NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil
+            self, selector: #selector(clockChanged), name: NSWorkspace.didWakeNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(clockChanged), name: .NSSystemClockDidChange, object: nil
         )
         tick()
     }
 
     private var now: Int { Int((clock().timeIntervalSince1970 * 1000).rounded(.down)) }
 
-    @objc private func wake(_ notification: Notification) { tick() }
+    @objc nonisolated private func clockChanged(_ notification: Notification) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { tick() }
+        } else {
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+        }
+    }
 
     struct Presentation {
         var title: String
@@ -62,7 +73,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         if let soonest {
             let time = TimerFormat.duration(soonest.remainingMs, rounding: .up)
             nextPresentation = Presentation(title: time, label: "Timer: \(soonest.timer.definition.name), \(time) left")
-            nextChange = Self.countdownChange(soonest.remainingMs, from: max(now, soonest.timer.runtime.startedAt ?? now))
+            nextChange = nextStatusChange(soonest.timer, remaining: soonest.remainingMs, now: now)
         } else {
             nextPresentation = Presentation(title: "", label: statusLabel())
         }
@@ -109,6 +120,30 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private static func countdownChange(_ remaining: Int, from now: Int) -> Int? {
         guard remaining > 0 else { return nil }
         return now + (remaining - 1) % 1000 + 1
+    }
+
+    private func nextStatusChange(_ selected: StoredTimer, remaining: Int, now: Int) -> Int? {
+        let start = selected.runtime.startedAt ?? now
+        guard var next = Self.countdownChange(remaining, from: max(now, start)) else { return nil }
+        guard start > now else { return next }
+
+        // After a clock rollback, the selected timer's remaining time holds steady until its recorded start.
+        // Another countdown can become shorter in that gap. On a tie, the first timer in the list wins.
+        var precedesSelected = true
+        for timer in controller.timers {
+            if timer.definition.id == selected.definition.id {
+                precedesSelected = false
+                continue
+            }
+            guard let otherStart = timer.runtime.startedAt, otherStart < start else { continue }
+            let projected = Projection.project(timer, now: now)
+            guard projected.status == .running, let otherRemaining = projected.remainingMs else { continue }
+            // With one millisecond left, a later timer reaching zero has finished and can't take the lead.
+            guard precedesSelected || remaining > 1 else { continue }
+            let lead = max(now, otherStart) + (otherRemaining - remaining) + (precedesSelected ? 0 : 1)
+            if lead <= start { next = min(next, lead) }
+        }
+        return next
     }
 
     private static func rowChange(_ timer: StoredTimer, now: Int) -> Int? {
