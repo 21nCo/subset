@@ -35,3 +35,25 @@ for (const style of ['meter', 'display', 'ring'] as const) {
     }
   });
 }
+
+for (const style of ['meter', 'display', 'ring'] as const) {
+  test(`${style} cards stay inside a page 320 px wide`, async ({ page, board }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    board.run('start', '1:58:28', '--name', 'Long run');
+    const { id } = board.run('start', 'interval', '--work', '10m', '--rest', '5m', '--rounds', '4', '--name', 'Rowing').timer.definition;
+    board.run('pause', id);
+    await page.addInitScript((timerStyle) => {
+      localStorage.setItem('subset-timer-appearance', JSON.stringify({ family: 'default', mode: 'light', timerStyle }));
+    }, style);
+    await page.goto(board.url);
+    await expect(page.getByRole('article')).toHaveCount(2);
+    await page.evaluate(() => document.fonts.ready);
+    const past = await page.getByRole('article').evaluateAll((cards) => cards.map((card) => {
+      const edge = card.parentElement!.getBoundingClientRect().right;
+      const controls = [...card.querySelectorAll('button')].map((button) => button.getBoundingClientRect().right);
+      return Math.max(card.getBoundingClientRect().right, ...controls) - edge;
+    }));
+    expect(Math.max(...past)).toBeLessThanOrEqual(0.5);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+}

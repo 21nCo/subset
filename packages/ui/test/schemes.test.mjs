@@ -99,6 +99,15 @@ test('text on the Timer board\'s phase colours and phase washes is readable in e
   assert.deepEqual(failures, []);
 });
 
+test('a paused time of an hour or more, too small in a ring to count as large text, is readable in every scheme', () => {
+  const card = readFileSync(new URL('../../timer/src/view/TimerCard.svelte', import.meta.url), 'utf8');
+  const token = /\.card\[data-status='paused'\] \.long-time \{ color: var\(--ui-color-([\w-]+)\); \}/.exec(card)?.[1] ?? 'text-muted';
+  const failures = schemes
+    .map(([mode, { colors }, family]) => [`${family.id} ${mode}`, contrast(colors[token], colors['surface-raised'])])
+    .filter(([, ratio]) => ratio < 4.5);
+  assert.deepEqual(failures, []);
+});
+
 test('ensureContrast keeps hue and saturation and moves lightness away from the surfaces', () => {
   assert.equal(ensureContrast('hsl(0 0% 20%)', ['hsl(0 0% 100%)'], 4.5), 'hsl(0 0% 20%)');
   const darkened = ensureContrast('hsl(0 89% 71%)', ['hsl(0 0% 100%)', 'hsl(228 26% 98%)'], 4.5);
