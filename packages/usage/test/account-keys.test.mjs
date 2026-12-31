@@ -303,6 +303,13 @@ test('a new key replaces the old one only when it is saved', limit, async () => 
   assert.equal(sent.length, 2);
 });
 
+test('a team ID goes along with a new token only when there is one', limit, async () => {
+  const { store, calls } = await make({ accounts: [account('a', 'vercel-ai-gateway')], profiles: [profile('a', 'vercel-ai-gateway', { storedKeys: { gateway: { since: '2026-12-09' } } })] });
+  assert.equal(await store.keys.setKeys(store.find('a'), { team: 'test-key-one' }, 'team_example'), null);
+  assert.equal(await store.keys.setKeys(store.find('a'), { gateway: 'test-key-two' }), null);
+  assert.deepEqual(calls.map(([, , keys, , scope]) => [keys, scope]), [[{ team: 'test-key-one' }, 'team_example'], [{ gateway: 'test-key-two' }, undefined]]);
+});
+
 test('a refused variable is not copied, and the account counts as refused until a later read works', limit, async () => {
   const profiles = [profile('a', 'instabox', { credentials: { key: 'INSTABOX_STUDIO_KEY' } })];
   let answer = { saved: false, check: failed('key_rejected', 'unauthorized') };

@@ -524,6 +524,16 @@ for (const scoped of [false, true]) test(`checked Vercel key save requires its o
   assert.ok(response.body.check.errors.some(({ kind }) => kind === 'wrong_scope'));
   assert.equal(await stored(), before);
   if (scoped) assert.equal((await json(path, 'PUT', { keys: { team: 'test-key-good-team' } })).body.saved, true);
+  else {
+    // With the ID beside it the token can be tried, and both are saved together.
+    const other = await json('/api/profiles', 'POST', { provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-gateway-two' } });
+    const save = (team) => json(`/api/profiles/${other.body.id}/keys`, 'PUT', { keys: { team }, scope: 'team_example' });
+    const scopeOf = async () => (await json('/api/profiles')).body.profiles.find(({ id }) => id === other.body.id).scope;
+    assert.equal((await save('test-key-refused')).body.saved, false);
+    assert.equal(await scopeOf(), undefined);
+    assert.equal((await save('test-key-good-team')).body.saved, true);
+    assert.equal(await scopeOf(), 'team_example');
+  }
   assert.equal((await json(path, 'PUT', { keys: { team: 'test-key-refused' }, unchecked: true })).body.saved, true);
   if (!scoped) {
     const added = await json('/api/profiles', 'POST', { provider: 'vercel-ai-gateway',

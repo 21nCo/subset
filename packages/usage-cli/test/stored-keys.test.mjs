@@ -579,6 +579,53 @@ test('a hanging store ends at the deadline of the read', { timeout: 20_000 }, as
   assert.deepEqual(sent, []);
 });
 
+test('a profiles file named like a list of key changes does not hide a key that waits for its deletion', { timeout: 20_000 }, async (t) => {
+  let refuse = false;
+  const { root, memory, accounts } = await fixture(t, { fail: (operation) => refuse && operation === 'remove' ? 'locked' : undefined });
+  const { id } = await accounts.addProvider(kinds.openrouter.input('test-key-old'));
+  refuse = true;
+  await assert.rejects(accounts.removeKeys(id), { code: 'key_left' });
+  // It comes before the list with the waiting key.
+  const named = join(root, 'usage-key-changes-a.json');
+  const text = JSON.stringify([{ id: 'codex_one', label: 'Work', codexHome: join(root, 'codex') }]);
+  await writeFile(named, text);
+  const other = createAccounts({ profilesFile: join(root, 'work.json'), snapshotRoot: join(root, 'snapshots'), readClaudeAuth: async () => null, keyStore: memory });
+  await assert.rejects(other.removeKeys(id), { code: 'key_left' });
+  refuse = false;
+  assert.deepEqual(await other.removeKeys(id), { id });
+  assert.equal(memory.entries.size, 0);
+  assert.equal(await readFile(named, 'utf8'), text);
+});
+
+test('a list of key changes that cannot be read is reported only after the others were looked at', { timeout: 20_000 }, async (t) => {
+  let refuse = false;
+  const { root, memory, accounts } = await fixture(t, { fail: (operation) => refuse && operation === 'remove' ? 'locked' : undefined });
+  const { id } = await accounts.addProvider(kinds.openrouter.input('test-key-old'));
+  refuse = true;
+  await assert.rejects(accounts.removeKeys(id), { code: 'key_left' });
+  refuse = false;
+  await writeFile(join(root, 'usage-key-changes-a.json'), '{');
+  const other = createAccounts({ profilesFile: join(root, 'work.json'), snapshotRoot: join(root, 'snapshots'), readClaudeAuth: async () => null, keyStore: memory });
+  await assert.rejects(other.removeKeys(id), { code: 'key_left' });
+  assert.equal(memory.entries.size, 0);
+});
+
+test('a team ID comes with the token of an account that has none, and only then', { timeout: 20_000 }, async (t) => {
+  const { accounts, settled } = await fixture(t);
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });
+  const team = { team: 'test-key-two' };
+  for (const input of [{ keys: team, scope: 'other' }, { keys: team, scope: 1 }, { keys: team, more: true }, { fromVariables: true, scope: 'team_example' }, { scope: 'team_example' }]) {
+    await assert.rejects(accounts.keysCandidate(id, input), { message: 'Invalid usage account configuration.' });
+  }
+  await accounts.saveKeys(id, await accounts.keysCandidate(id, { keys: team, scope: 'team_example' }));
+  const [listed] = await accounts.list({ setup: true });
+  assert.deepEqual([listed.scope, listed.storedKeys], ['team_example', { gateway: { since: today() }, team: { since: today() } }]);
+  await settled();
+  await assert.rejects(accounts.keysCandidate(id, { keys: team, scope: 'team_other' }), { message: 'Invalid usage account configuration.' });
+  await accounts.saveKeys(id, await accounts.keysCandidate(id, { keys: { team: 'test-key-three' } }));
+  assert.equal((await accounts.list())[0].scope, 'team_example');
+});
+
 test('a file that only has the name of the list of key changes is left alone', async (t) => {
   const { root, open, memory } = await fixture(t);
   // The profiles file of another dashboard of this folder.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { browserName, cookieName, createBrowsers, createRequests, outlivesProgram } from '../src/browsers.mjs';
 
@@ -47,6 +47,111 @@ test('a browser is admitted for this run when an eviction can neither be saved n
   assert.equal(added.lasting, false);
   assert.equal(browsers.accepts(header(added.cookie, named), added.key, named), added.id);
   assert.equal(browsers.accepts(header(oldest.cookie, named), oldest.key, named), null);
+});
+
+// Nothing in a folder without the right to write can be replaced or deleted. An administrator may do so all the same.
+const locksFolders = { skip: process.platform === 'win32' || process.getuid?.() === 0 };
+async function full(t) {
+  const { file, clock, make } = await fixture(t);
+  const folder = dirname(file);
+  t.after(() => chmod(folder, 0o700));
+  const browsers = make();
+  await browsers.settle(true);
+  const oldest = await browsers.add({ name: 'Safari', https: true, lasting: true });
+  clock.at++;
+  for (let index = 0; index < 19; index++) await browsers.add({ name: null, https: true, lasting: true });
+  const out = (from) => assert.equal(from.accepts(header(oldest.cookie, named), oldest.key, named), null);
+  return { file, folder, clock, make, browsers, oldest, out };
+}
+
+for (const lasting of [true, false]) test(`a browser that was put out stays out when the list can be neither replaced nor deleted (new one lasting: ${lasting})`, locksFolders, async (t) => {
+  const { folder, make, browsers, out } = await full(t);
+  await chmod(folder, 0o500);
+  const added = await browsers.add({ name: 'Firefox', https: true, lasting });
+  assert.equal(added.lasting, false);
+  assert.equal(browsers.accepts(header(added.cookie, named), added.key, named), added.id);
+  out(browsers);
+  const stuck = make();
+  await stuck.settle(true);
+  out(stuck);
+  await chmod(folder, 0o700);
+  const restarted = make();
+  await restarted.settle(true);
+  out(restarted);
+});
+
+test('a removed browser stays out when the list can be neither replaced nor deleted', locksFolders, async (t) => {
+  const { folder, make, browsers, oldest, out } = await full(t);
+  await chmod(folder, 0o500);
+  assert.deepEqual(await browsers.remove([oldest.id]), [oldest.id]);
+  await chmod(folder, 0o700);
+  const restarted = make();
+  await restarted.settle(true);
+  out(restarted);
+});
+
+test('a list that nothing can change lets nobody in, and is changed as soon as that is possible', locksFolders, async (t) => {
+  const { file, folder, clock, make, browsers, out } = await full(t);
+  await chmod(file, 0o400);
+  await chmod(folder, 0o500);
+  const added = await browsers.add({ name: 'Firefox', https: true, lasting: false });
+  const stuck = make();
+  await stuck.settle(true);
+  assert.deepEqual(stuck.list(), []);
+  await chmod(folder, 0o700);
+  // The next request a minute later writes the list again, also one of a browser that does not last.
+  clock.at += 60_000;
+  assert.equal(browsers.accepts(header(added.cookie, named), added.key, named), added.id);
+  await browsers.close();
+  const restarted = make();
+  await restarted.settle(true);
+  out(restarted);
+  assert.equal(restarted.list().length, 19);
+});
+
+test('a stop tries once more to take a browser off the list', locksFolders, async (t) => {
+  const { file, folder, make, browsers, out } = await full(t);
+  await chmod(file, 0o400);
+  await chmod(folder, 0o500);
+  await browsers.add({ name: 'Firefox', https: true, lasting: true });
+  await chmod(folder, 0o700);
+  await browsers.close();
+  const restarted = make();
+  await restarted.settle(true);
+  out(restarted);
+});
+
+test('undo never lets in more browsers than the limit, and takes an ID that is named twice once', async (t) => {
+  const { clock, make } = await fixture(t);
+  const browsers = make();
+  const add = async () => { clock.at++; return (await browsers.add({ name: 'Safari', https: false, lasting: false })).id; };
+  const ids = [];
+  for (let index = 0; index < 20; index++) ids.push(await add());
+  await browsers.remove(ids.slice(0, 3));
+  assert.deepEqual(await browsers.restore([ids[0], ids[0]]), [ids[0]]);
+  await add();
+  // One place is left for two.
+  assert.deepEqual(await browsers.restore([ids[1], ids[2]]), [ids[1]]);
+  assert.equal(browsers.list().length, 20);
+});
+
+test('what can no longer be undone is forgotten without another undo', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // The clock stands still, so only the timer can have ended the time.
+  const { make } = await fixture(t);
+  const browsers = make();
+  const add = async () => (await browsers.add({ name: 'Safari', https: false, lasting: false })).id;
+  const one = await add();
+  await browsers.remove([one]);
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(await browsers.restore([one]), [one]);
+  // Removed again, it has its whole time again.
+  await browsers.remove([one]);
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(await browsers.restore([one]), [one]);
+  await browsers.remove([one]);
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(await browsers.restore([one]), []);
 });
 
 test('a browser needs its own cookie and its own page key together, on the address it was allowed for', async (t) => {
