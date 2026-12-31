@@ -22,8 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         displays: ScreenCaptureService.displayStates,
         pointer: { NSEvent.mouseLocation },
         previousArea: { [appState] in appState.captureService.previousArea },
-        appInUse: { [weak self] in self?.appInUse() },
+        ownApp: ProcessInfo.processInfo.processIdentifier,
+        appInUse: { [weak self] in self?.appInUse() ?? .unknown },
         frontmostApp: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
+        appName: { NSRunningApplication(processIdentifier: $0)?.localizedName },
         bringToFront: { processID in
             guard let app = NSRunningApplication(processIdentifier: processID) else { return }
             NSApp.yieldActivation(to: app)
@@ -381,7 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func appInUse() -> pid_t? {
+    private func appInUse() -> AppInUse {
         URLCaptureFlow.appInUse(
             frontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier,
             own: ProcessInfo.processInfo.processIdentifier,
@@ -391,8 +393,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
     }
 
-    /// Remembers which app was in front before Screenshot, for `appInUse`.
+    /// Remembers which app was in front before Screenshot, for `appInUse`, and tells a running capture from a link.
     private func noteActivation(of app: NSRunningApplication) {
+        urlCapture.noteActivation(of: app.processIdentifier)
         if app == .current {
             inFrontSince = .now
         } else {

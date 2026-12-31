@@ -116,6 +116,14 @@ struct WaitingLinks {
     }
 }
 
+/// The app the person was using when a link was opened.
+enum AppInUse: Equatable {
+    case screenshot
+    case other(pid_t)
+    /// macOS names no app in front, so there is nothing to compare the app in the picture with.
+    case unknown
+}
+
 /// Carries out a capture that a link asked for and the person agreed to. It captures what was meant when the link was
 /// opened, with the same app in front, or it captures nothing and says so.
 @MainActor
@@ -125,20 +133,26 @@ final class URLCaptureFlow {
         let displays: @MainActor () -> [DisplayState]
         let pointer: @MainActor () -> CGPoint
         let previousArea: @MainActor () -> CGRect?
-        /// The app the person was using when the link was opened. Nil when that was Screenshot itself.
-        let appInUse: @MainActor () -> pid_t?
+        let ownApp: pid_t
+        /// The app the person was using when the link was opened.
+        let appInUse: @MainActor () -> AppInUse
         let frontmostApp: @MainActor () -> pid_t?
+        let appName: @MainActor (pid_t) -> String?
         let bringToFront: @MainActor (pid_t) -> Void
-        /// Takes the picture and returns what saves, copies or shows it. Nil when no picture could be taken.
-        let takePicture: @MainActor (URLCaptureTarget) async -> (@MainActor () -> Void)?
+        /// Takes the picture and returns what saves, copies or shows it under the name of the app in front. Nil when no
+        /// picture could be taken.
+        let takePicture: @MainActor (URLCaptureTarget) async -> (@MainActor (String?) -> Void)?
         let isSelecting: @MainActor () -> Bool
         let pickWindow: @MainActor () -> Void
         let tell: @MainActor (String) -> Void
         var pause: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+        /// Lets word of an app that came forward during the picture arrive: it can come just after the picture.
+        var waitForActivations: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
     static let displaysChangedMessage = "Nothing was captured. The displays changed, so the screen or area the link asked for is no longer in the same place."
     static let appNotInFrontMessage = "Nothing was captured. The app you were using did not come back to the front."
+    static let unknownAppMessage = "Nothing was captured. macOS did not say which app was in front when the link was opened."
     static let noPreviousAreaMessage = "Capture an area first, then use Capture Previous Area."
 
     /// Gives the question's window time to disappear, so it is not in the picture.
@@ -150,21 +164,24 @@ final class URLCaptureFlow {
     /// From the person's agreement until the picture is taken or the window selection is open.
     private(set) var isRunning = false
     private let environment: Environment
-    private var app: pid_t?
+    private var app = AppInUse.unknown
+    /// Every app that came forward since the picture was requested, also one that went back again.
+    private var cameForward: Set<pid_t> = []
     private var target: URLCaptureTarget?
 
     init(environment: Environment) {
         self.environment = environment
     }
 
-    /// The app the person was using when a link was opened. Nil when that was Screenshot itself. Opening a link can bring
-    /// Screenshot forward before the question; `lastOther` is then the app in use, also when a Screenshot window was open
-    /// behind it.
+    /// The app the person was using when a link was opened. Opening a link can bring Screenshot forward before the
+    /// question; `lastOther` is then the app in use, also when a Screenshot window was open behind it.
     /// - Parameter ownFrontTime: how long Screenshot has been in front. Nil when it only just came forward.
-    static func appInUse(frontmost: pid_t?, own: pid_t, lastOther: pid_t?, ownFrontTime: Duration?, hasOwnWindow: Bool) -> pid_t? {
-        guard frontmost == own else { return frontmost }
+    static func appInUse(frontmost: pid_t?, own: pid_t, lastOther: pid_t?, ownFrontTime: Duration?, hasOwnWindow: Bool) -> AppInUse {
+        guard let frontmost else { return .unknown }
+        guard frontmost == own else { return .other(frontmost) }
         let cameForwardForLink = ownFrontTime.map { $0 < .seconds(1) } ?? true
-        return hasOwnWindow && !cameForwardForLink ? nil : lastOther
+        if hasOwnWindow, !cameForwardForLink { return .screenshot }
+        return lastOther.map(AppInUse.other) ?? .unknown
     }
 
     /// Call before the question opens.
@@ -180,7 +197,12 @@ final class URLCaptureFlow {
 
     /// Call when the question has closed, whatever the answer.
     func giveFocusBack() {
-        if let app { environment.bringToFront(app) }
+        if case let .other(app) = app { environment.bringToFront(app) }
+    }
+
+    /// Call whenever an app comes to the front.
+    func noteActivation(of app: pid_t) {
+        if isRunning { cameForward.insert(app) }
     }
 
     /// Call once the person has agreed.
@@ -194,9 +216,9 @@ final class URLCaptureFlow {
         }
     }
 
-    private func capture(_ command: URLCommand, target: URLCaptureTarget?, app: pid_t?) async {
+    private func capture(_ command: URLCommand, target: URLCaptureTarget?, app: AppInUse) async {
         guard await isBackInFront(app) else {
-            environment.tell(Self.appNotInFrontMessage)
+            environment.tell(app == .unknown ? Self.unknownAppMessage : Self.appNotInFrontMessage)
             return
         }
         // The person picks the window now, on the displays as they are now.
@@ -213,7 +235,10 @@ final class URLCaptureFlow {
             environment.tell(Self.displaysChangedMessage)
             return
         }
+        let appInPicture = environment.frontmostApp()
+        cameForward = []
         let keepPicture = await environment.takePicture(target)
+        if keepPicture != nil { await environment.waitForActivations() }
         // Again, because taking the picture takes a moment too.
         guard target.isInPlace(in: environment.displays()) else {
             environment.tell(Self.displaysChangedMessage)
@@ -223,12 +248,23 @@ final class URLCaptureFlow {
             environment.tell(target.area == nil ? AppState.screenAccessMessage : AppState.captureFailedMessage)
             return
         }
-        keepPicture()
+        // Screenshot's own windows are not another app.
+        let mayBeInFront = [appInPicture, environment.ownApp]
+        guard mayBeInFront.contains(environment.frontmostApp()), cameForward.allSatisfy(mayBeInFront.contains) else {
+            environment.tell(Self.appNotInFrontMessage)
+            return
+        }
+        keepPicture(appInPicture.flatMap(environment.appName))
     }
 
-    private func isBackInFront(_ app: pid_t?) async -> Bool {
+    private func isBackInFront(_ appInUse: AppInUse) async -> Bool {
         await environment.pause(Self.closingTime)
-        guard let app else { return true }
+        let app: pid_t
+        switch appInUse {
+        case .screenshot: return true
+        case .unknown: return false
+        case let .other(other): app = other
+        }
         for _ in 0..<Self.maximumChecks where environment.frontmostApp() != app {
             await environment.pause(Self.checkInterval)
         }
