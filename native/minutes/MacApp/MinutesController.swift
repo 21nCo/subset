@@ -365,7 +365,10 @@ final class MinutesController: ObservableObject {
             } else {
                 phase = .ended(reason)
             }
-            appendLog("Session ended (\(reason))\(event.bytes.map { ", \($0) bytes of audio" } ?? "").")
+            // As above: 0 bytes with a path means the file could not be checked, so no size is claimed.
+            let unchecked = reason == "failed" && event.path != nil && event.bytes == 0
+            let size = unchecked ? nil : event.bytes
+            appendLog("Session ended (\(reason))\(size.map { ", \($0) bytes of audio" } ?? "").")
         }
     }
 
