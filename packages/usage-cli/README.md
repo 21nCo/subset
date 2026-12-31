@@ -204,7 +204,7 @@ While the dashboard is open, it records quota percentages in `usage-history.json
 
 ## Address
 
-`subset usage serve` uses Devroll for `https://usage.localhost`. Up to version 0.4 the address was `https://subset-usage.localhost`; change a bookmark on it. The address `http://subset-usage.localhost` with a port shows a page that names the new one. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
+Starting in Usage 0.5.0, `subset usage serve` uses Devroll for `https://usage.localhost`. Update any bookmarks for `https://subset-usage.localhost`. The address `http://subset-usage.localhost` with a port shows a page that names the new one. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
 
 Use the address the dashboard prints.
 
@@ -255,4 +255,4 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 
 ## Superfunctions packages
 
-Usage uses `@devroll/dev@0.1.1` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain@0.1.0`, which is bundled and loads the optional `@napi-rs/keyring`.
+Usage uses `@devroll/dev@0.2.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain@0.1.0`, which is bundled and loads the optional `@napi-rs/keyring`.
