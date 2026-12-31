@@ -24,6 +24,12 @@ export const CAPTURE_INIT_SCRIPT = `
   // history-API URL change keeps the document and reports nothing. The time origin only makes ids unique; Node never
   // orders documents by it, since the clock can move.
   const documentId = String(performance.timeOrigin) + '-' + Math.random().toString(36).slice(2);
+  // Report the document to Node. The binding can arrive a moment after this script runs, so retry briefly.
+  // This comes before the recorder's setup: a document whose setup fails has replaced the recorder's all the same.
+  (function report(attempt) {
+    if (window.${DOCUMENT_BINDING}) { window.${DOCUMENT_BINDING}(documentId).catch(function () {}); return; }
+    if (attempt < 50) setTimeout(function () { report(attempt + 1); }, 20);
+  })(0);
   const ctx = new AudioContext({ sampleRate: 48000 });
   const destination = ctx.createMediaStreamDestination();
   // One source per remote audio track (a stream can carry several), deduplicated by track id.
@@ -139,11 +145,6 @@ export const CAPTURE_INIT_SCRIPT = `
       });
     },
   };
-  // Report the document to Node. The binding can arrive a moment after this script runs, so retry briefly.
-  (function report(attempt) {
-    if (window.${DOCUMENT_BINDING}) { window.${DOCUMENT_BINDING}(documentId).catch(function () {}); return; }
-    if (attempt < 50) setTimeout(function () { report(attempt + 1); }, 20);
-  })(0);
 })();
 `;
 
@@ -167,7 +168,8 @@ export interface AudioCapture {
   /**
    * Stops recording, waits for the last slice, closes the file, and returns its size in bytes. Throws
    * `capture_failed` (after closing the file) when a write failed, the recording was marked broken, audio
-   * slices were not delivered, or no remote audio track ever reached the recorder (the file would hold only silence).
+   * slices were not delivered, no slice arrived at all, or no remote audio track ever reached the recorder (the file
+   * would hold only silence).
    * It also throws when another document replaced the recorder's, unless `meetingEnded` says the platform's end
    * screen was seen: a stop soon after a reload must not pass for a complete recording.
    */
@@ -359,11 +361,13 @@ export async function installAudioCapture(page: Page, outputPath: string, option
           if (replaced && !meetingEnded) fail(RELOADED_MESSAGE);
           flushed = result === true || (result === 'idle' && meetingEnded);
         }
-        // A last write that fails is reported here before the stream's 'error' event.
-        await new Promise<void>((resolve) => stream.end((error?: Error | null) => {
-          if (error) writeError ??= error;
-          resolve();
-        }));
+        // Wait until the file is closed: a last write or the close itself can still fail, and the stream's 'error'
+        // event (see above) comes before its 'close' event.
+        await new Promise<void>((resolve) => {
+          if (stream.closed) { resolve(); return; }
+          stream.once('close', () => resolve());
+          stream.end();
+        });
         if (writeError) throw new MinutesError('capture_failed', writeFailureMessage(writeError));
         if (failure) throw failure;
         if (!flushed || lateSlices > 0) {
@@ -372,6 +376,8 @@ export async function installAudioCapture(page: Page, outputPath: string, option
         if (begun && remoteTracks === 0) {
           throw new MinutesError('capture_failed', 'No participant audio reached the recorder, so the recording holds only silence.');
         }
+        // The meeting can end, or its end screen replace the page, before the first slice arrived.
+        if (begun && bytes === 0) throw new MinutesError('capture_failed', 'No audio reached the file, so there is no recording.');
         return bytes;
       })();
       return stopped;

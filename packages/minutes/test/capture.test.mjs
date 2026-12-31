@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import vm from 'node:vm';
 import { Writable } from 'node:stream';
-import { installAudioCapture, watchRecorderDocument } from '../dist/audio/capture.js';
+import { CAPTURE_INIT_SCRIPT, installAudioCapture, watchRecorderDocument } from '../dist/audio/capture.js';
 import { EventEmitter } from 'node:events';
 
 /** A page stand-in: records the exposed bindings and answers the two evaluate calls the capture makes. */
@@ -381,3 +383,52 @@ test('one end screen found is enough while the platform\'s other end screens are
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.deepEqual(failures, []);
 });
+
+test('a meeting that ends before any slice arrived is a failure, not a recording', async (t) => {
+  const outputPath = await setup(t);
+  const page = fakePage();
+  const capture = await install(page, outputPath);
+  await capture.begin();
+  await page.bindings.get('__minutesAudioTrack__')();
+  // The end screen is a new document, which never recorded.
+  page.evaluate = async () => 'idle';
+  await assert.rejects(capture.stop({ meetingEnded: true }), (error) => error.code === 'capture_failed' && /No audio reached the file/.test(error.message));
+});
+
+test('a file that cannot be closed is not a success', async (t) => {
+  const outputPath = await setup(t);
+  const page = fakePage();
+  // A real file whose close reports an error, as a network drive does when it could not store the last data.
+  const openStream = (file) => fs.createWriteStream(file, {
+    fs: { open: fs.open, write: fs.write, close: (fd, done) => fs.close(fd, () => done(new Error('test-close-failed'))) },
+  });
+  const capture = await install(page, outputPath, { openStream });
+  await capture.begin();
+  await page.bindings.get('__minutesAudioTrack__')();
+  await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
+  await assert.rejects(capture.stop(), (error) => error.code === 'capture_failed' && /test-close-failed/.test(error.message));
+  assert.equal(await readFile(outputPath, 'utf8'), 'audio');
+});
+
+for (const broken of ['AudioContext', 'MediaRecorder']) {
+  test(`a new document reports itself even when its ${broken} cannot be created`, async () => {
+    const reports = [];
+    const refuse = class { constructor() { throw new Error('test-not-available'); } };
+    const node = { connect() {}, start() {}, offset: {} };
+    const window = {
+      performance, setTimeout,
+      EventTarget: class { addEventListener() {} removeEventListener() {} },
+      RTCPeerConnection: class {},
+      AudioContext: class { createMediaStreamDestination() { return {}; } createConstantSource() { return node; } },
+      MediaRecorder: class { static isTypeSupported() { return true; } },
+      __minutesAudioDocument__: async (id) => { reports.push(id); },
+      [broken]: refuse,
+    };
+    if (broken === 'MediaRecorder') refuse.isTypeSupported = () => true;
+    window.window = window;
+    window.top = window;
+    assert.throws(() => vm.runInNewContext(CAPTURE_INIT_SCRIPT, window), /test-not-available/);
+    assert.equal(reports.length, 1);
+    assert.match(reports[0], /^\d+(?:\.\d+)?-[0-9a-z]+$/);
+  });
+}
