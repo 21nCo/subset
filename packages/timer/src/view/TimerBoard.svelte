@@ -197,7 +197,8 @@
 
   function fail(next: ActionFailure) {
     failure = next;
-    announce(failureText(next));
+    // The open New timer dialog announces its own inline alert.
+    if (!createOpen || !isCreateFailure(next)) announce(failureText(next));
   }
 
   /** Runs one operation; resolves to its result, or null when it failed, which shows inline and is announced. */
