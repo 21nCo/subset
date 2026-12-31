@@ -485,9 +485,10 @@ export function createAccounts({
     }, still);
   }
 
-  async function removeKeys(id) {
+  async function removeKeys(id, still) {
     requireId(id);
     return mutate(async (existing, keys) => {
+      still?.();
       const configured = [...existing, ...keys.profiles];
       const profile = accountIn(configured, id);
       const adapter = adapterFor(profile.provider);
@@ -514,7 +515,7 @@ export function createAccounts({
         for (const { slot, suggestedEnv } of fields) credentials[slot] = removedName(suggestedEnv);
       }
       return rekeyed(existing, keys, profile, credentials, Object.keys(copiedFrom).length ? copiedFrom : undefined);
-    });
+    }, still);
   }
 
   /** The environment to read one account with. Only this account's keys are in it, under their references. */

@@ -771,7 +771,7 @@ if (flag('--help') || flag('-h')) {
         }
         if (keysMatch && request.method === 'DELETE') {
           if ((await readBody())?.confirmation !== keysMatch[1]) throw new Error('Invalid account ID.');
-          try { await accounts.removeKeys(keysMatch[1]); } finally { reader.forget(keysMatch[1]); }
+          try { await accounts.removeKeys(keysMatch[1], stillIn); } finally { reader.forget(keysMatch[1]); }
           json(response, 200, { removed: true }); return;
         }
         const browserMatch = path.match(/^\/api\/browsers(?:\/([\da-f-]{36}))?$/);
