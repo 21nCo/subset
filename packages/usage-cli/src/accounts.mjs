@@ -453,8 +453,12 @@ export function createAccounts({
   /** The account as it would be with other keys, to ask the provider first. It is not saved. */
   async function keysCandidate(id, input) {
     requireId(id);
-    if (!object(input) || namesIn(input).length || Object.keys(input).length !== 1) throw new Error(invalid);
+    if (!object(input) || namesIn(input).length) throw new Error(invalid);
+    const { scope, ...source } = input;
+    if (Object.keys(source).length !== 1) throw new Error(invalid);
     const profile = accountIn(await profiles(), id);
+    // An ID comes only with a pasted key that needs one, for an account that has none yet.
+    if (scope !== undefined && (!object(source.keys) || !profile.credentials || profile.scope !== undefined)) throw new Error(invalid);
     const adapter = adapterFor(profile.provider);
     const current = credentialsOf(profile);
     // Without a credential the account reads a local sign-in, which may be another account's.
@@ -477,7 +481,7 @@ export function createAccounts({
       for (const slot of Object.keys(change.names)) delete copiedFrom[slot];
     }
     if (!change.secrets.size) throw new Error(invalid);
-    const parsed = adapter.parseAccount({ ...withCredentials(profile, { ...current, ...change.names }), id: `${profile.provider}_${randomUUID()}` });
+    const parsed = adapter.parseAccount({ ...withCredentials(profile, { ...current, ...change.names }), ...(scope === undefined ? {} : { scope }), id: `${profile.provider}_${randomUUID()}` });
     if (!parsed) throw new Error(invalid);
     const candidate = withSecrets({ ...parsed, ...(Object.keys(copiedFrom).length ? { copiedFrom } : {}) }, change.secrets);
     requireOwnKeys(candidate, (await keysFor(candidate)).env);
@@ -486,11 +490,11 @@ export function createAccounts({
   }
 
   /** What to save when an account gets other credentials, in whichever file it stands. */
-  function rekeyed(existing, keys, profile, credentials, copiedFrom) {
+  function rekeyed(existing, keys, profile, credentials, copiedFrom, scope = profile.scope) {
     const kept = Object.values(credentials);
     const change = { result: { id: profile.id }, account: profile.id, left: oldKeyLeft,
       old: storedNamesIn(credentialsOf(profile)).filter((name) => !kept.includes(name)) };
-    if (profile.credentials) return { ...change, saveKeyAccount: () => keys.change(profile.id, { credentials, copiedFrom }) };
+    if (profile.credentials) return { ...change, saveKeyAccount: () => keys.change(profile.id, { credentials, copiedFrom, ...(scope === undefined ? {} : { scope }) }) };
     return { ...change, next: existing.map((item) => item === profile ? { ...withCredentials(item, credentials), copiedFrom } : item) };
   }
 
@@ -501,7 +505,7 @@ export function createAccounts({
     return mutate(async (existing, keys) => {
       const profile = accountIn([...existing, ...keys.profiles], id);
       if (profile.provider !== candidate.provider || JSON.stringify(credentialsOf(profile)) !== origin.credentials) throw new Error(busy);
-      return { ...rekeyed(existing, keys, profile, credentialsOf(candidate), candidate.copiedFrom), fresh: secretsOf(candidate) };
+      return { ...rekeyed(existing, keys, profile, credentialsOf(candidate), candidate.copiedFrom, candidate.scope), fresh: secretsOf(candidate) };
     }, still);
   }
 
@@ -519,10 +523,13 @@ export function createAccounts({
       if (!fields.length) {
         // Asked again after the store did not delete the key: only its answer says that the key is gone.
         const others = keys.profiles.includes(profile) ? await otherKeyChanges() : [];
+        // One list that cannot be read must not hide the key that waits in another.
+        let waiting = false;
         for (const changes of [keyChanges, ...others]) {
           const left = await changes.sweep({ keepList: changes !== keyChanges, still, account: id });
-          if (!left || left.length) throw keyLeft(oldKeyLeft);
+          if (!left || left.length) waiting = true;
         }
+        if (waiting) throw keyLeft(oldKeyLeft);
         return { result: { id } };
       }
       for (const { slot, suggestedEnv, required } of fields) {

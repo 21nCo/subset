@@ -54,8 +54,8 @@ export interface LocalActions {
   keyStore(): Promise<KeyStore>;
   /** The teams a pasted token can read, or null when it may not list them. */
   teams(body: Pick<Addition, 'provider' | 'keys' | 'credentials'>): Promise<Array<{ id: string; name: string }> | null>;
-  /** Asks the provider first. The old key stays until the new one is accepted and saved. */
-  setKeys(id: string, keys: Record<string, string> | 'variables', unchecked?: boolean): Promise<{ saved: boolean; check: CheckResult | null }>;
+  /** Asks the provider first. The old key stays until the new one is accepted and saved. `scope` is the ID a new key needs, for an account without one. */
+  setKeys(id: string, keys: Record<string, string> | 'variables', unchecked?: boolean, scope?: string): Promise<{ saved: boolean; check: CheckResult | null }>;
   removeKeys(id: string): Promise<unknown>;
   /** The next five work without a session. */
   access(): Promise<Access>;
@@ -181,7 +181,7 @@ export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
       remove: (id) => api(profile(id), 'DELETE', { confirmation: id }),
       keyStore: () => api('key-store'),
       teams: async (body) => (await api<{ teams: Array<{ id: string; name: string }> | null }>('teams', 'POST', body)).teams,
-      setKeys: (id, keys, unchecked) => api(profile(id) + '/keys', 'PUT', { ...(keys === 'variables' ? { fromVariables: true } : { keys }), ...(unchecked ? { unchecked } : {}) }),
+      setKeys: (id, keys, unchecked, scope) => api(profile(id) + '/keys', 'PUT', { ...(keys === 'variables' ? { fromVariables: true } : { keys }), ...(unchecked ? { unchecked } : {}), ...(scope ? { scope } : {}) }),
       removeKeys: (id) => api(profile(id) + '/keys', 'DELETE', { confirmation: id }),
       access: () => api('access'),
       askBrowser: () => api('browser-request', 'POST', {}, undefined, [409, 429]),

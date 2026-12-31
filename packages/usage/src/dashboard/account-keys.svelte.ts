@@ -48,9 +48,9 @@ export class AccountKeys {
   /** Has the accounts worked out again with the words of this computer. */
   private again() { this.store.profiles = [...this.store.profiles]; }
 
-  /** Saves new keys once the provider takes them; the old ones work until then. Null when they are saved. */
-  setKeys(account: Account, keys: Record<string, string>) {
-    return this.save(account, keys, `New key saved. ${full(account)} uses it now.`);
+  /** Saves new keys once the provider takes them; the old ones work until then. `scope` is the ID a new one needs. Null when they are saved. */
+  setKeys(account: Account, keys: Record<string, string>, scope?: string) {
+    return this.save(account, keys, `New key saved. ${full(account)} uses it now.`, scope);
   }
 
   /** Copies the keys out of their variables, because the person asked for it. */
@@ -72,14 +72,14 @@ export class AccountKeys {
     return stop;
   }
 
-  private async save(account: Account, keys: Record<string, string> | 'variables', done: string): Promise<KeyStop | null> {
+  private async save(account: Account, keys: Record<string, string> | 'variables', done: string, scope?: string): Promise<KeyStop | null> {
     const { store } = this;
     const local = store.client.local;
     if (!local || store.readonly) return { fail: 'other', text: 'Keys can’t be changed here.' };
     if (store.actionBusy) return { fail: 'other', text: 'Another change is still being saved. Try again.' };
     store.actionBusy = true;
     try {
-      const { saved, check } = await local.setKeys(account.id, keys);
+      const { saved, check } = await local.setKeys(account.id, keys, false, scope);
       if (saved !== true) return checkStop(check) ?? { fail: 'other' };
       here.refused.delete(account.id);
       await store.refresh();

@@ -20,7 +20,7 @@
 
 <div class="fields">
   {#if part === 'all' || part === 'source'}
-    {#if form.methods.length > 1}<SegmentedControl label="Read it with" options={form.methods.map((value) => ({ value, label: names[value] }))} value={advanced ? 'key' : form.draft.method} onchange={(value) => form.method(value)} />{/if}
+    {#if form.methods.length > 1}<SegmentedControl label="Read it with" options={form.methods.map((value) => ({ value, label: names[value] }))} value={form.draft.method} onchange={(value) => form.method(value)} />{/if}
     {#if form.draft.method === 'signin'}
       {#if form.needsLocal}<p class="note">Turn on local sign-ins in Settings to read this sign-in.</p>{/if}
       {#if form.signins.length}<fieldset><legend>Which sign-in</legend>{#each form.signins as option (option.value)}{@const on = form.draft.value === option.value}<ListButton selected={on} aria-pressed={on} disabled={!!option.usedBy} onclick={() => { form.draft.value = option.value; form.draft.folder = ''; form.reset(); }}><span class="way">{option.text}{#if option.from}<small>{option.from}</small>{/if}</span>{#if option.usedBy}<small>Used by {option.usedBy}</small>{/if}</ListButton>{/each}</fieldset>

@@ -80,9 +80,10 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
   const late = new Set();
   const write = (names, owners) => writeStateFile(file, `${JSON.stringify({ schemaVersion: 1, names,
     owners: Object.fromEntries(names.filter((name) => Object.hasOwn(owners, name)).map((name) => [name, owners[name]])) }, null, 2)}\n`);
+  /** A profiles file can have the name of a list. It is a list of accounts, so no key waits in it. */
   async function listed() {
-    const read = await readStateFile(file, valid);
-    return read.state === 'ok' ? read.value : read.state === 'missing' ? { names: [] } : null;
+    const read = await readStateFile(file, (value) => valid(value) || Array.isArray(value));
+    return read.state === 'ok' && !Array.isArray(read.value) ? read.value : ['ok', 'missing'].includes(read.state) ? { names: [] } : null;
   }
 
   /** References in the account files, or null when one of the files cannot be read. */

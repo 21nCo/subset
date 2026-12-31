@@ -13,7 +13,7 @@ const exists = (file) => stat(file).then(() => true, () => false);
 
 async function fixture(t) {
   const folder = await mkdtemp(join(tmpdir(), 'local-access-'));
-  t.after(() => rm(folder, { recursive: true, force: true }));
+  t.after(async () => { await chmod(folder, 0o700); await rm(folder, { recursive: true, force: true }); });
   const clock = { at: Date.parse('2026-01-01T00:00:00Z') };
   const file = join(folder, 'browsers.json');
   return { file, clock, make: () => createBrowsers({ file, cookie: 'test_page', now: () => clock.at }) };
@@ -54,7 +54,6 @@ const locksFolders = { skip: process.platform === 'win32' || process.getuid?.() 
 async function full(t) {
   const { file, clock, make } = await fixture(t);
   const folder = dirname(file);
-  t.after(() => chmod(folder, 0o700));
   const browsers = make();
   await browsers.settle(true);
   const oldest = await browsers.add({ name: 'Safari', https: true, lasting: true });
