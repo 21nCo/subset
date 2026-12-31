@@ -57,3 +57,23 @@ for (const style of ['meter', 'display', 'ring'] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 }
+
+test('the digits of a Display card stay inside it at every window width', async ({ page, board }) => {
+  for (const time of ['25:00', '1:58:28', '23:59:59']) board.run('reset', board.run('start', time, '--name', `Timer ${time}`).timer.definition.id);
+  board.run('pause', board.run('start', 'interval', '--work', '23:59:59', '--rest', '5m', '--rounds', '4', '--name', 'Long steps').timer.definition.id);
+  await page.addInitScript(() => {
+    localStorage.setItem('subset-timer-appearance', JSON.stringify({ family: 'default', mode: 'light', timerStyle: 'display' }));
+  });
+  await page.goto(board.url);
+  await expect(page.getByRole('article')).toHaveCount(4);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 360, 390, 800, 1052, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const past = await page.getByRole('timer').evaluateAll((times) => times.map((time) => {
+      const digits = document.createRange();
+      digits.selectNodeContents(time);
+      return digits.getBoundingClientRect().right - time.closest('article')!.getBoundingClientRect().right;
+    }));
+    expect(Math.max(...past), `at ${width} px`).toBeLessThan(0);
+  }
+});

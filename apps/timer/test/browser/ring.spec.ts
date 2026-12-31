@@ -44,3 +44,24 @@ for (const [size, width] of [['desktop', 1280], ['phone', 390]] as const) {
     }
   });
 }
+
+test('every readout stays inside its ring at every window width, and a paused one stays readable', async ({ page, board }) => {
+  const times = ['25:00', '1:58:28', '23:59:59'];
+  for (const time of times) board.run('reset', board.run('start', time, '--name', `Timer ${time}`).timer.definition.id);
+  board.run('pause', board.run('start', '50:00', '--name', 'On hold').timer.definition.id);
+  await page.addInitScript(() => {
+    localStorage.setItem('subset-timer-appearance', JSON.stringify({ family: 'default', mode: 'light', timerStyle: 'ring' }));
+  });
+  await page.goto(board.url);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 360, 390, 800, 1052, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const time of times) await expectTimeInsideRing(page.getByRole('article', { name: `Timer ${time}` }), time);
+    const paused = await page.getByRole('article', { name: 'On hold' }).evaluate((card) => {
+      const time = getComputedStyle(card.querySelector('[role="timer"]')!);
+      return { large: parseFloat(time.fontSize) >= 24, secondary: time.color === getComputedStyle(card.querySelector('.meta')!).color };
+    });
+    // Under 24 px it is no longer large text, so it needs a text colour with 4.5:1.
+    expect(paused.large || paused.secondary).toBe(true);
+  }
+});
