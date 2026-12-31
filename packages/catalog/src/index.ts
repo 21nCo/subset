@@ -101,10 +101,10 @@ export const capabilities = [
     availableSurfaces: [
       {
         surface: 'macos',
-        version: '0.1.0',
-        url: 'https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.0/Breaks-0.1.0.dmg',
-        releaseUrl: 'https://github.com/21nCo/subset/releases/tag/macos/breaks/v0.1.0',
-        sha256: '5ce3e8c78fcb273a738cdc72eec829716b5da3e945ad5ce45fe26f10d4fbd92e',
+        version: '0.1.1',
+        url: 'https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.1/Breaks-0.1.1.dmg',
+        releaseUrl: 'https://github.com/21nCo/subset/releases/tag/macos/breaks/v0.1.1',
+        sha256: '78a9fdb36ff2babb3291d6c0ceca7f4c4d49475b3eb89c7cd8d284f3b72440cb',
         requirements: 'macOS 14 or later, Apple silicon or Intel'
       }
     ]
