@@ -241,6 +241,19 @@ test('a later prompt cannot reuse the digits an expired page may still show', as
   assert.equal(second.number, '0000');
 });
 
+test('a cancelled queued request releases its number before any prompt showed it', async (t) => {
+  const { made, ask, dialogs, answer } = requests(t, { drawNumber: () => 412 });
+  const first = await ask();
+  const cancelled = await ask();
+  assert.equal(cancelled.state, 'queued');
+  assert.equal(made.cancel(cancelled.id, cancelled.secret), true);
+  const replacement = await ask();
+  assert.notEqual(replacement.number, first.number);
+  assert.equal(replacement.number, cancelled.number);
+  await answer('yes');
+  assert.equal(dialogs[1].number, replacement.number);
+});
+
 test('a yes after the deadline counts for nothing, also when the end of the window is reported late', async (t) => {
   for (const [after, again, state] of [[119_999, false, 'yes'], [120_000, false, 'late'], [120_000, true, 'late']]) {
     const { made, clock, ask, answer } = requests(t);

@@ -192,6 +192,7 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
       const request = line.shift();
       if (now() - request.seenAt > SEEN_MS) { forget(request); continue; }
       current = request;
+      usedNumbers.add(Number(request.number));
       request.state = 'waiting';
       request.deadline = now() + windowMs;
       request.timer = setTimeout(() => finish(request, 'late'), windowMs);
@@ -203,13 +204,14 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
 
   return {
     open({ name }) {
-      if (closed || usedNumbers.size === numberCount) return { state: 'unavailable' };
+      if (closed || usedNumbers.size + line.length === numberCount) return { state: 'unavailable' };
       if (now() < pausedUntil) return paused();
       if (!current && tooMany()) { pause(windows.find((at) => now() - at < pauseMs) + pauseMs); return paused(); }
       if (line.length >= maxWaiting) return { state: 'full' };
       let number = drawNumber(numberCount);
-      while (usedNumbers.has(number)) number = (number + 1) % numberCount;
-      usedNumbers.add(number);
+      while (usedNumbers.has(number) || line.some((request) => Number(request.number) === number)) {
+        number = (number + 1) % numberCount;
+      }
       const given = secret();
       const request = { id: randomUUID(), name, number: String(number).padStart(4, '0'), secretDigest: digest(given), state: 'queued', seenAt: now(), shown: 0 };
       requests.set(request.id, request);
