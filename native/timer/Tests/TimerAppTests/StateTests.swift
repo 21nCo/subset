@@ -16,6 +16,98 @@ private func menuWidth(_ titles: [String]) -> CGFloat {
 
 @MainActor
 struct StateTests {
+    @Test func unchangedMenuBarPresentationDoesNotSetAnyButtonProperty() {
+        var writes: [String] = []
+        func apply(_ next: StatusMenuController.Presentation, after previous: StatusMenuController.Presentation) {
+            next.applyChanges(from: previous) { writes.append("title: \($0)") }
+                setGlyphVisible: { writes.append("glyph: \($0)") }
+                setLabel: { writes.append("label: \($0)") }
+        }
+
+        let idle = StatusMenuController.Presentation(title: "", label: "Timer: no timer running")
+        apply(idle, after: idle)
+        #expect(writes.isEmpty)
+
+        let disconnected = StatusMenuController.Presentation(title: "", label: "Timer: disconnected")
+        apply(disconnected, after: idle)
+        #expect(writes == ["label: Timer: disconnected"])
+
+        writes.removeAll()
+        let running = StatusMenuController.Presentation(title: "0:02", label: "Timer: Pasta, 0:02 left")
+        apply(running, after: running)
+        #expect(writes.isEmpty)
+        apply(.init(title: "0:01", label: "Timer: Pasta, 0:01 left"), after: running)
+        #expect(writes == ["title: 0:01", "label: Timer: Pasta, 0:01 left"])
+
+        writes.removeAll()
+        apply(idle, after: running)
+        #expect(writes == ["title: ", "glyph: true", "label: Timer: no timer running"])
+    }
+
+    @Test func theMenuBarSchedulesEachShownSecondAndStopsAtTheEnd() throws {
+        let controller = TimerController()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        item.isVisible = false
+        let initial = Date(timeIntervalSince1970: 4_102_444_800)
+        var time = initial
+        let menu = StatusMenuController(controller: controller, item: item, clock: { time })
+        #expect(menu.ticker == nil)
+        #expect(item.button?.image != nil)
+
+        let now = 4_102_444_800_000
+        controller.handle(try timerEvent(.stopwatch, startedAt: now - 750, now: now))
+        #expect(menu.ticker == nil, "A closed menu doesn't show running stopwatch time")
+        controller.handle(try timerEvent(.countdown, startedAt: now - 750, now: now))
+        #expect(item.button?.image == nil)
+        #expect(item.button?.title == "0:03")
+        #expect(menu.ticker?.fireDate == initial.addingTimeInterval(0.25))
+
+        for (offset, title) in [(0.25, "0:02"), (1.25, "0:01"), (2.25, "")] {
+            time = initial.addingTimeInterval(offset)
+            menu.ticker?.fire()
+            #expect(item.button?.title == title)
+            if !title.isEmpty { #expect(menu.ticker?.fireDate == initial.addingTimeInterval(offset + 1)) }
+        }
+        #expect(item.button?.image != nil)
+        #expect(menu.ticker == nil)
+    }
+
+    @Test func wakeImmediatelyReprojectsTheCountdownFromWallClockTime() throws {
+        let controller = TimerController()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        item.isVisible = false
+        let initial = Date(timeIntervalSince1970: 4_102_444_800)
+        var time = initial
+        let menu = StatusMenuController(controller: controller, item: item, clock: { time })
+        let now = 4_102_444_800_000
+        controller.handle(try timerEvent(.countdown, startedAt: now - 750, now: now))
+        let oldTick = try #require(menu.ticker)
+
+        time = initial.addingTimeInterval(1.5)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        #expect(!oldTick.isValid)
+        #expect(item.button?.title == "0:01")
+        #expect(menu.ticker?.fireDate == initial.addingTimeInterval(2.25))
+
+        time = initial.addingTimeInterval(60)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        #expect(item.button?.image != nil)
+        #expect(menu.ticker == nil)
+    }
+
+    private func timerEvent(_ kind: TimerKind, startedAt: Int, now: Int) throws -> EventSubscription.Update {
+        let definition = TimerDefinition(kind: kind, id: "test-timer", name: "Pasta", sound: false, countdownTicks: false,
+                                         createdAt: startedAt, durationMs: kind == .countdown ? 3000 : nil)
+        let runtime = TimerRuntime(status: .running, startedAt: startedAt, accumulatedMs: 0, laps: [], skippedMs: 0)
+        let projected = Projection.project(StoredTimer(definition: definition, runtime: runtime), now: now)
+        let timer = TimerSnapshot(definition: definition, runtime: runtime, projection: projected)
+        let board = TimerBoard(schemaVersion: 1, observedAt: now, timers: [timer])
+        let result = AgentTimerResult(structuredContent: board, text: "", viewId: "subset.timer.board@1")
+        return .event(ServerSentEvent(event: "state", data: String(decoding: try JSONEncoder().encode(result), as: UTF8.self)))
+    }
+
     @Test func anUnreadableStateIsItsOwnProblemUntilTheNextReadableOne() {
         let controller = TimerController()
         controller.handle(.connected)
