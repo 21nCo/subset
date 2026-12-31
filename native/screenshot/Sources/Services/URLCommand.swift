@@ -181,7 +181,7 @@ final class URLCaptureFlow {
         guard frontmost == own else { return .other(frontmost) }
         let cameForwardForLink = ownFrontTime.map { $0 < .seconds(1) } ?? true
         if hasOwnWindow, !cameForwardForLink { return .screenshot }
-        return lastOther.map(AppInUse.other) ?? .unknown
+        return lastOther.map(AppInUse.other) ?? (hasOwnWindow ? .screenshot : .unknown)
     }
 
     /// Call before the question opens.
@@ -217,7 +217,7 @@ final class URLCaptureFlow {
     }
 
     private func capture(_ command: URLCommand, target: URLCaptureTarget?, app: AppInUse) async {
-        guard await isBackInFront(app) else {
+        guard let appInFront = await waitUntilInFront(app) else {
             environment.tell(app == .unknown ? Self.unknownAppMessage : Self.appNotInFrontMessage)
             return
         }
@@ -235,7 +235,8 @@ final class URLCaptureFlow {
             environment.tell(Self.displaysChangedMessage)
             return
         }
-        let appInPicture = environment.frontmostApp()
+        // Now, because the app can quit before the picture is kept.
+        let appName = environment.appName(appInFront)
         cameForward = []
         let keepPicture = await environment.takePicture(target)
         if keepPicture != nil { await environment.waitForActivations() }
@@ -249,25 +250,26 @@ final class URLCaptureFlow {
             return
         }
         // Screenshot's own windows are not another app.
-        let mayBeInFront = [appInPicture, environment.ownApp]
-        guard mayBeInFront.contains(environment.frontmostApp()), cameForward.allSatisfy(mayBeInFront.contains) else {
+        let mayBeInFront = [appInFront, environment.ownApp]
+        guard let last = environment.frontmostApp(), mayBeInFront.contains(last), cameForward.allSatisfy(mayBeInFront.contains) else {
             environment.tell(Self.appNotInFrontMessage)
             return
         }
-        keepPicture(appInPicture.flatMap(environment.appName))
+        keepPicture(appName)
     }
 
-    private func isBackInFront(_ appInUse: AppInUse) async -> Bool {
+    /// The app that is in front again, or nil when it did not come back in time or is not known.
+    private func waitUntilInFront(_ appInUse: AppInUse) async -> pid_t? {
         await environment.pause(Self.closingTime)
         let app: pid_t
         switch appInUse {
-        case .screenshot: return true
-        case .unknown: return false
+        case .screenshot: app = environment.ownApp
+        case .unknown: return nil
         case let .other(other): app = other
         }
         for _ in 0..<Self.maximumChecks where environment.frontmostApp() != app {
             await environment.pause(Self.checkInterval)
         }
-        return environment.frontmostApp() == app
+        return environment.frontmostApp() == app ? app : nil
     }
 }

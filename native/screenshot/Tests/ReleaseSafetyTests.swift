@@ -108,6 +108,7 @@ final class ReleaseSafetyTests: XCTestCase {
             }
         }
         var delaysActivations = false
+        var runningApps = [safari: "Safari", mail: "Mail", screenshot: "Screenshot"]
         private var delayed: [pid_t] = []
         /// How long the app takes to come back to the front. Nil: it never does.
         var returnsAfter: Duration? = .zero
@@ -131,7 +132,7 @@ final class ReleaseSafetyTests: XCTestCase {
             ownApp: Self.screenshot,
             appInUse: { self.appInUse },
             frontmostApp: { self.frontmost },
-            appName: { [Self.safari: "Safari", Self.mail: "Mail", Self.screenshot: "Screenshot"][$0] },
+            appName: { self.runningApps[$0] },
             bringToFront: { app in
                 XCTAssertEqual(.other(app), self.appInUse)
                 self.focusWasGivenBack = true
@@ -327,6 +328,8 @@ final class ReleaseSafetyTests: XCTestCase {
         XCTAssertEqual(app(frontmost: nil, ownFrontTime: nil, hasOwnWindow: false), .unknown)
         XCTAssertEqual(app(frontmost: nil, ownFrontTime: .seconds(60), hasOwnWindow: true), .unknown)
         XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: nil, hasOwnWindow: false, hasEarlierApp: false), .unknown)
+        // Screenshot is named, has a window and no app was in front before it.
+        XCTAssertEqual(app(frontmost: FakeMac.screenshot, ownFrontTime: nil, hasOwnWindow: true, hasEarlierApp: false), .screenshot)
     }
 
     func testAnotherAppInFrontDuringThePictureKeepsNothingAndSaysSo() async throws {
@@ -385,6 +388,35 @@ final class ReleaseSafetyTests: XCTestCase {
         XCTAssertEqual(mac.kept, 1)
         XCTAssertEqual(mac.names, ["Screenshot"])
         XCTAssertEqual(mac.messages, [])
+    }
+
+    func testALinkKeepsNothingWhenAnotherAppReplacesScreenshotInFront() async throws {
+        for link in ["capture-fullscreen", "capture-previous-area", "capture-window"] {
+            for app in [FakeMac.mail, nil] {
+                let mac = FakeMac()
+                mac.appInUse = .screenshot
+                mac.whileAsking = { mac.frontmost = app }
+                try await mac.open(link)
+                XCTAssertEqual(mac.pictures, [], link)
+                assertNothingCaptured(mac, message: URLCaptureFlow.appNotInFrontMessage)
+            }
+        }
+        let late = FakeMac()
+        late.appInUse = .screenshot
+        late.whileTakingPicture = { late.frontmost = FakeMac.mail }
+        try await late.open("capture-fullscreen")
+        XCTAssertEqual(late.pictures.count, 1)
+        assertNothingCaptured(late, message: URLCaptureFlow.appNotInFrontMessage)
+    }
+
+    func testTheNameIsKeptWhenTheAppQuitsAfterThePicture() async throws {
+        let mac = FakeMac()
+        mac.whileTakingPicture = {
+            mac.frontmost = FakeMac.screenshot
+            mac.runningApps[FakeMac.safari] = nil
+        }
+        try await mac.open("capture-fullscreen")
+        XCTAssertEqual(mac.names, ["Safari"])
     }
 
     func testARefusedQuestionCapturesNothingAndGivesTheFocusBack() async throws {

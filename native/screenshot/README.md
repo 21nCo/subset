@@ -91,7 +91,7 @@ Debug builds accept launch arguments that capture, record, and take window snaps
 
 - `capture-fullscreen`, `capture-previous-area`, and `capture-window` ask first. ⌘Return captures, Esc cancels, and Return alone does nothing, because the question can appear while you are typing.
 - The screen under the pointer, or the previous area, is fixed when the link is opened, before the question. If that display is gone, or has another position, size or scale by the time of the capture, nothing is captured and Screenshot says so.
-- After the question, the app that was in front has one second to come back to the front. If it does not, nothing is captured (and no window can be picked), and Screenshot says so. If Screenshot itself was in front, the capture goes ahead.
+- After the question, the app that was in front has one second to come back to the front. If it does not, nothing is captured (and no window can be picked), and Screenshot says so. If Screenshot itself was in front, the same goes for Screenshot.
 - If another app comes to the front while the picture is taken, even for a moment, the picture is thrown away and Screenshot says so. Screenshot's own windows do not count. A picture that is kept carries the name of the app that was in front.
 - If macOS names no app in front when the link is handled, nothing is captured and Screenshot says so.
 - `capture-window` has nothing to fix beforehand: you pick the window after the question. If you start another selection before the window selection opens, yours stays.
