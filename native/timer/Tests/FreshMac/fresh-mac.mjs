@@ -66,11 +66,15 @@ const processes = () => execFileSync('/bin/ps', ['-axo', 'pid=,command='], { enc
 const openWindows = () => execFileSync(helper, ['windows'], { encoding: 'utf8' }).split('\n').filter(Boolean).map((line) => line.split('\t'));
 /** The windows this Mac showed before Timer came, which a runner can have of its own. */
 const earlier = join(process.env.RUNNER_TEMP ?? '/nonexistent', 'fresh-mac-windows.json');
+const newOwners = (windows) => {
+  const before = new Set(JSON.parse(readFileSync(earlier, 'utf8')));
+  return windows.filter(([number]) => !before.has(number)).map(([, owner]) => owner);
+};
+const asks = (owner) => /^(SecurityAgent|UserNotificationCenter|coreauthd|universalAccessAuthWarn)$/.test(owner);
 /** Ends the walk when macOS asks for a password or a permission. The question about notifications is left as it is. */
 function noQuestion(when) {
-  const before = new Set(JSON.parse(readFileSync(earlier, 'utf8')));
-  const windows = openWindows().filter(([number]) => !before.has(number)).map(([, owner]) => owner);
-  const asking = windows.filter((owner) => /^(SecurityAgent|UserNotificationCenter|coreauthd|universalAccessAuthWarn)$/.test(owner));
+  const windows = newOwners(openWindows());
+  const asking = windows.filter(asks);
   say(`New windows ${when}: ${[...new Set(windows)].join(', ') || 'none'}`);
   if (asking.length) throw new Error(`macOS asks for something ${when}: ${asking.join(', ')}`);
 }
@@ -203,29 +207,35 @@ async function walkBoard(expected) {
   for (const one of timers()) timer('rm', one.definition.id);
 }
 
-/** Answers yes to the question `serve` asks in a terminal, and stops where macOS wants a password. */
+/**
+ * Answers yes to the question `serve` asks in a terminal, and stops where macOS wants a password.
+ * A setup without an end lists the windows while it still runs.
+ */
 function setUp() {
   const script = `
-    log_user 0
     set timeout 100
     spawn $env(FRESH_NODE) $env(FRESH_CLI) serve --no-open --port $env(FRESH_PORT)
     expect {
       "(y/n)" { send "y\\r"; exp_continue }
       -nocase -re {password(:| for [^\n]*:)} { exit 97 }
       "Press Ctrl-C to stop" { send "\\003"; expect eof; exit 0 }
-      timeout { exit 98 }
+      timeout { puts "\\n@windows@"; puts [exec $env(FRESH_HELPER) windows]; exit 98 }
       eof { exit 99 }
     }`;
-  return spawnSync('/usr/bin/expect', ['-c', script], { encoding: 'utf8', timeout: 120_000, env: { ...environment, FRESH_NODE: process.execPath, FRESH_CLI: cli, FRESH_PORT: String(timerPort) } }).status;
+  const { status, stdout } = spawnSync('/usr/bin/expect', ['-c', script], { encoding: 'utf8', timeout: 120_000, env: { ...environment, FRESH_NODE: process.execPath, FRESH_CLI: cli, FRESH_PORT: String(timerPort), FRESH_HELPER: helper } });
+  const [printed, windows = ''] = String(stdout).split('\n@windows@\n');
+  const listed = windows.split('\n').filter(Boolean).map((line) => line.split('\t'));
+  return { status, printed, asking: status === 98 ? newOwners(listed).filter(asks) : [] };
 }
 async function walkName() {
-  const status = setUp();
-  if (status === 97 || status === 98) {
-    const text = `the address without a port: the setup waits for a person's password on this Mac (${status === 97 ? 'asked in the terminal' : 'no end after 100 s'})`;
+  const { status, printed, asking } = setUp();
+  if (status === 97 || (status === 98 && asking.length)) {
+    const text = `the address without a port: the setup waits for a person's password on this Mac (${status === 97 ? 'asked in the terminal' : `no end after 100 s, ${asking.join(', ')} asks`})`;
     summary('NOT SHOWN', text);
     say(`::warning title=Timer on a fresh Mac::Not shown: ${text}`);
     return;
   }
+  if (status === 98) throw new Error(`the setup had no end after 100 s and macOS asks for nothing. Its last lines:\n${printed.split(/\r?\n/).filter((line) => line.trim()).slice(-15).join('\n')}`);
   if (status !== 0) throw new Error(`the setup ended with ${status}`);
   await walkBoard({ timer: 'https://timer.localhost', usage: 'https://usage.localhost' });
 }
