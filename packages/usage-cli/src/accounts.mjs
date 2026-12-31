@@ -279,20 +279,27 @@ export function createAccounts({
     });
   }
 
-  async function removeProfile(id) {
+  async function removeProfile(id, still) {
     if (typeof id !== 'string' || !validId.test(id)) throw new Error('Invalid account ID.');
     return enqueue(async () => {
+      // A removal that has begun with the status line of the CLI goes on to its end.
+      let begun = false;
+      const asked = () => { if (!begun) still?.(); };
       const profile = (await presentProfiles()).find((item) => item.id === id);
-      if (!profile) return changeSettings(async (_, keys) => ({ saveKeyAccount: () => keys.change(id, null), result: { id },
-        old: keys.storedNames(id), left: accountKeyLeft }));
+      if (!profile) return changeSettings(async (_, keys) => {
+        asked();
+        return { saveKeyAccount: () => keys.change(id, null), result: { id }, old: keys.storedNames(id), left: accountKeyLeft };
+      }, asked);
       await changeSettings(async (existing) => {
         if (!existing.some((item) => item.id === id && sourceKey(item) === sourceKey(profile))) throw new Error('Account was not found.');
         const hadCollector = !!await readChain(id);
+        asked();
+        begun = hadCollector;
         try { await uninstallCollector(id); }
         catch { throw new Error('Could not restore the CLI status line for this account. Fix its settings.json, then remove the account again.'); }
         return { next: existing.filter((item) => item.id !== id), old: storedNamesIn(profile), left: accountKeyLeft,
           saveError: hadCollector ? collectorOffAfterFailedRemoval : undefined };
-      });
+      }, asked);
       await rm(runFile(id), { force: true }).catch(() => {});
       if (profile.claudeConfigDir === defaultClaudeConfigDir) await setDefaultClaudeDismissed(true);
       if (profile.managed && profile.codexHome === join(managedRoot, profile.id)) {
