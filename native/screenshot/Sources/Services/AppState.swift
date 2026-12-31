@@ -154,7 +154,7 @@ final class AppState: ObservableObject {
                 if fromShortcut { regionController.endFullscreenCapture() }
             }
             guard let image = await captureService.captureFullscreen(displayID: displayID, excludingWindowIDs: excludingWindowIDs) else {
-                showError("Screen access is required before Screenshot can capture the display.")
+                showError(Self.screenAccessMessage)
                 return
             }
             finishImage(image, kind: .fullscreen, forcedAction: action, preferredDirectory: preferredDirectory, allowsUpload: allowsUpload, source: source, area: screen?.frame)
@@ -166,7 +166,7 @@ final class AppState: ObservableObject {
         let source = captureService.activeApplicationMetadata()
         // Read the area once: a capture finishing meanwhile replaces previousArea.
         guard let area = captureService.previousArea else {
-            showError("Capture an area first, then use Capture Previous Area.")
+            showError(URLCaptureFlow.noPreviousAreaMessage)
             return nil
         }
         return Task {
@@ -175,6 +175,30 @@ final class AppState: ObservableObject {
                 return
             }
             finishImage(image, kind: .previousArea, forcedAction: action, allowsUpload: allowsUpload, source: source, area: area)
+        }
+    }
+
+    /// Takes the picture a link asked for, of `target` and nothing else, and returns what runs the after-capture actions.
+    /// Upload is never one of them: any app or web page can open a link, and the person can still upload from Quick
+    /// Access or History.
+    func takePicture(of target: URLCaptureTarget) async -> (@MainActor () -> Void)? {
+        guard let display = target.display else { return nil }
+        let source = captureService.activeApplicationMetadata()
+        let image = if let area = target.area {
+            await captureService.capture(area: area, remember: false)
+        } else {
+            await captureService.captureFullscreen(displayID: display.id, allowsOtherDisplay: false)
+        }
+        guard let image else { return nil }
+        return { [self] in
+            finishImage(
+                image,
+                kind: target.area == nil ? .fullscreen : .previousArea,
+                forcedAction: nil,
+                allowsUpload: false,
+                source: source,
+                area: target.area ?? display.frame
+            )
         }
     }
 
@@ -596,7 +620,9 @@ final class AppState: ObservableObject {
         "\(url.lastPathComponent) could not be opened as an image. It may be a video, or it may have been moved or deleted."
     }
 
-    private static let captureFailedMessage = "The capture failed. Check that Screenshot has Screen Recording permission in System Settings > Privacy & Security."
+    static let screenAccessMessage = "Screen access is required before Screenshot can capture the display."
+
+    static let captureFailedMessage = "The capture failed. Check that Screenshot has Screen Recording permission in System Settings > Privacy & Security."
 
     func reportHistoryPersistenceError() {
         if let message = history.persistenceError { showError(message) }

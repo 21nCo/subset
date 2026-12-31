@@ -34,7 +34,7 @@ Not verified yet; each needs a person at a real Mac with the permissions granted
 - capture, recording, OCR, and pinning in use;
 - a recording that macOS stops: unplug the recorded display, withdraw Screen Recording permission, let the Mac sleep, and use the stop button macOS shows in the menu bar;
 - quitting while an MP4 and a GIF are being recorded, and a force quit followed by a relaunch;
-- the question asked for a `subset-screenshot://` capture: that ⌘Return, Esc and Return behave as described, and that the question itself is not in the picture;
+- the question asked for a `subset-screenshot://` capture: that ⌘Return, Esc and Return behave as described, that the question itself is not in the picture, that the app in front comes back within a second (also when the link was opened in a browser, or started Screenshot), and that unplugging a display while the question is open captures nothing;
 - the Save, Discard, and Cancel question when an editor closes and when the app quits;
 - signed distribution, Worker deployment and the upload round trip, and a VoiceOver pass over the accessibility labels.
 
@@ -90,6 +90,9 @@ Debug builds accept launch arguments that capture, record, and take window snaps
 `subset-screenshot://` accepts `capture-area` (also `all-in-one`), `capture-window`, `capture-fullscreen`, `capture-previous-area`, `record-screen`, `record-gif`, `capture-text`, `history`, and `settings` (optionally `?tab=<name>`). Any app or web page can open these URLs, so a URL alone never captures, saves, or copies anything:
 
 - `capture-fullscreen`, `capture-previous-area`, and `capture-window` ask first. ⌘Return captures, Esc cancels, and Return alone does nothing, because the question can appear while you are typing.
+- The screen under the pointer, or the previous area, is fixed when the link is opened, before the question. If that display is gone, or has another position, size or scale by the time of the capture, nothing is captured and Screenshot says so.
+- After the question, the app that was in front has one second to come back to the front. If it does not, nothing is captured (and no window can be picked), and Screenshot says so. If Screenshot itself was in front, the capture goes ahead.
+- `capture-window` has nothing to fix beforehand: you pick the window after the question. If you start another selection before the window selection opens, yours stays.
 - The other captures and recordings wait until you drag out an area; Esc or a right-click cancels.
 - Requests that arrive while a question, an error, a file panel, or a selection is open are dropped, so repeated URLs cannot pile up captures.
 - After you agree, the after-capture actions from Settings > General run, except Upload.
