@@ -74,24 +74,29 @@ test('a meeting page that reloads after the join ends the session as failed and 
   await assertFailedWithPartialFile(outcome, /page reloaded after the bot joined/);
 });
 
-test('a full disk ends the session as failed at the first failed write and keeps the partial file', async (t) => {
-  // A real file whose second write fails as on a full disk.
-  let writes = 0;
-  const openStream = (file) => fs.createWriteStream(file, {
+/** Opens a real file whose second write fails as on a full disk: `fail` gets the function that lets it fail. */
+function fullDisk(fail) {
+  const disk = { writes: 0 };
+  disk.openStream = (file) => fs.createWriteStream(file, {
     fs: {
       open: fs.open,
       close: fs.close,
       write: (...args) => {
-        writes += 1;
-        if (writes > 1) args.at(-1)(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }));
+        disk.writes += 1;
+        if (disk.writes > 1) fail(() => args.at(-1)(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })));
         else fs.write(...args);
       },
     },
   });
+  return disk;
+}
+
+test('a full disk ends the session as failed at the first failed write and keeps the partial file', async (t) => {
+  const disk = fullDisk((failWrite) => failWrite());
   const started = Date.now();
-  const outcome = await run(t, (page) => page.call('__minutesAudioChunk__', Buffer.from('more').toString('base64')), { openStream });
+  const outcome = await run(t, (page) => page.call('__minutesAudioChunk__', Buffer.from('more').toString('base64')), { openStream: disk.openStream });
   await assertFailedWithPartialFile(outcome, /^The disk is full/);
-  assert.equal(writes, 2);
+  assert.equal(disk.writes, 2);
   assert.ok(Date.now() - started < 5_000, 'the session ends at the failed write, not at its time limit');
 });
 
@@ -113,19 +118,8 @@ test('a meeting whose end screen is a new document ends as a success', async (t)
 
 test('a last write that fails after a reload is reported too, with the reload', async (t) => {
   // The reload is known first; the write under way then fails while the file is being closed.
-  let writes = 0;
   let failWrite;
-  const openStream = (file) => fs.createWriteStream(file, {
-    fs: {
-      open: fs.open,
-      close: fs.close,
-      write: (...args) => {
-        writes += 1;
-        if (writes > 1) failWrite = () => args.at(-1)(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }));
-        else fs.write(...args);
-      },
-    },
-  });
+  const { openStream } = fullDisk((fail) => { failWrite = fail; });
   const { events, result } = await run(t, (page) => {
     page.evaluate = async () => { setTimeout(failWrite, 20); return 'idle'; };
     page.call('__minutesAudioChunk__', Buffer.from('more').toString('base64'));

@@ -41,8 +41,8 @@ async function install(page, outputPath, options) {
 }
 
 /** A begun capture with one remote track and one delivered slice. */
-async function begunCapture(page, outputPath) {
-  const capture = await install(page, outputPath);
+async function begunCapture(page, outputPath, options) {
+  const capture = await install(page, outputPath, options);
   await capture.begin();
   await page.bindings.get('__minutesAudioTrack__')();
   await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
@@ -119,10 +119,7 @@ test('the first failed write reports capture_failed at once, and stop fails with
     setImmediate(() => stream.emit('open'));
     return stream;
   };
-  const capture = await install(page, outputPath, { openStream });
-  await capture.begin();
-  await page.bindings.get('__minutesAudioTrack__')();
-  await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
+  const capture = await begunCapture(page, outputPath, { openStream });
   const failure = await capture.failed;
   assert.equal(failure.code, 'capture_failed');
   assert.match(failure.message, /could not be written to disk, so it stopped there: test-disk-full/);
@@ -227,48 +224,44 @@ test('a document reported from an embedded frame is ignored', async (t) => {
   assert.equal(calls, 0);
 });
 
-test('a replacement document that reports while the recorder starts, before anyone listens, is not lost', async (t) => {
-  const outputPath = await setup(t);
+/**
+ * A begun capture whose page got a report from document `reported` while start() was still answering for the
+ * recorder's document. Asked afterwards which document is current, the page answers with `current()`. `calls()` is
+ * how often the capture reported another document since it began.
+ */
+async function begunDuringReport(t, reported, current) {
   const page = fakePage();
-  const capture = await install(page, outputPath);
+  const capture = await install(page, await setup(t));
   const report = page.bindings.get('__minutesAudioDocument__');
-  // The replacement reports while start() is still answering for the original document.
   page.evaluate = async (expression) => {
-    // After the start, the page answers that the replacement is the current document.
-    if (expression.includes('.id()')) return '2000-replacement';
+    if (expression.includes('.id()')) return current();
     if (!expression.includes('.start()')) return true;
-    await report('2000-replacement');
+    await report(reported);
     return '1000.5-recorder';
   };
   await capture.begin();
   let calls = 0;
   capture.onOtherDocument(() => { calls += 1; });
+  return { report, calls: () => calls };
+}
+
+test('a replacement document that reports while the recorder starts, before anyone listens, is not lost', async (t) => {
+  // The replacement reports during the start, and the page then answers that it is the current document.
+  const { calls } = await begunDuringReport(t, '2000-replacement', () => '2000-replacement');
   await tick();
-  assert.equal(calls, 1);
+  assert.equal(calls(), 1);
 });
 
 test('an earlier document that reports while the recorder starts in its replacement is not an interruption', async (t) => {
-  const outputPath = await setup(t);
-  const page = fakePage();
-  const capture = await install(page, outputPath);
-  const report = page.bindings.get('__minutesAudioDocument__');
-  // The join flow's last document reports late, while start() runs in the meeting document that replaced it.
-  page.evaluate = async (expression) => {
-    // The recorder's document is still current: the report during the start was a late one.
-    if (expression.includes('.id()')) return '1000.5-recorder';
-    if (!expression.includes('.start()')) return true;
-    await report('500-joinflow');
-    return '1000.5-recorder';
-  };
-  await capture.begin();
-  let calls = 0;
-  capture.onOtherDocument(() => { calls += 1; });
+  // The join flow's last document reports late, while start() runs in the meeting document that replaced it; the
+  // recorder's document is still current.
+  const { report, calls } = await begunDuringReport(t, '500-joinflow', () => '1000.5-recorder');
   // The same late report delivered again after the start is still not new.
   await report('500-joinflow');
   await tick();
-  assert.equal(calls, 0);
+  assert.equal(calls(), 0);
   await report('2000-replacement');
-  assert.equal(calls, 1);
+  assert.equal(calls(), 1);
 });
 
 test('after the start a new document counts whatever its time origin, so a clock set back cannot hide it', async (t) => {
@@ -289,62 +282,27 @@ test('after the start a new document counts whatever its time origin, so a clock
 });
 
 test('a reload during the start is caught by asking the page, even when its id looks older', async (t) => {
-  const outputPath = await setup(t);
-  const page = fakePage();
-  const capture = await install(page, outputPath);
-  const report = page.bindings.get('__minutesAudioDocument__');
   // The clock was set back before the reload, so the replacement's id sorts before the recorder's.
-  page.evaluate = async (expression) => {
-    if (expression.includes('.id()')) return '900-reloaded';
-    if (!expression.includes('.start()')) return true;
-    await report('900-reloaded');
-    return '1000.5-recorder';
-  };
-  await capture.begin();
-  let calls = 0;
-  capture.onOtherDocument(() => { calls += 1; });
+  const { calls } = await begunDuringReport(t, '900-reloaded', () => '900-reloaded');
   await tick();
-  assert.equal(calls, 1);
+  assert.equal(calls(), 1);
 });
 
 test('after an ambiguous report during the start, a slow page holds neither the start nor a false failure', async (t) => {
-  const outputPath = await setup(t);
-  const page = fakePage();
-  const capture = await install(page, outputPath);
-  const report = page.bindings.get('__minutesAudioDocument__');
   let answer;
-  page.evaluate = async (expression) => {
-    // The page answers "which document is current" only when the test says so.
-    if (expression.includes('.id()')) return new Promise((resolve) => { answer = resolve; });
-    if (!expression.includes('.start()')) return true;
-    await report('2000-unknown');
-    return '1000.5-recorder';
-  };
-  // begin() returns without waiting for the answer, so the session can move on (and its time limit starts).
-  await capture.begin();
-  let calls = 0;
-  capture.onOtherDocument(() => { calls += 1; });
+  // The page answers "which document is current" only when the test says so. The capture begins without waiting for
+  // the answer, so the session can move on (and its time limit starts).
+  const slow = await begunDuringReport(t, '2000-unknown', () => new Promise((resolve) => { answer = resolve; }));
   await tick();
-  assert.equal(calls, 0);
+  assert.equal(slow.calls(), 0);
   // A late answer naming the recorder's document is no interruption; naming another one would be.
   answer('1000.5-recorder');
   await tick();
-  assert.equal(calls, 0);
+  assert.equal(slow.calls(), 0);
 
-  const replaced = fakePage();
-  const second = await install(replaced, await setup(t));
-  const reportReplaced = replaced.bindings.get('__minutesAudioDocument__');
-  replaced.evaluate = async (expression) => {
-    if (expression.includes('.id()')) return new Promise((resolve) => setTimeout(() => resolve('2000-replacement'), 10));
-    if (!expression.includes('.start()')) return true;
-    await reportReplaced('2000-replacement');
-    return '1000.5-recorder';
-  };
-  await second.begin();
-  let replacedCalls = 0;
-  second.onOtherDocument(() => { replacedCalls += 1; });
+  const replaced = await begunDuringReport(t, '2000-replacement', () => new Promise((resolve) => setTimeout(() => resolve('2000-replacement'), 10)));
   await new Promise((resolve) => setTimeout(resolve, 30));
-  assert.equal(replacedCalls, 1);
+  assert.equal(replaced.calls(), 1);
 });
 
 test('a stop answered by a document that never recorded fails, even before that document reported', async (t) => {
@@ -368,10 +326,7 @@ test('a last write that is still under way at the stop and then fails is not a s
     setImmediate(() => stream.emit('open'));
     return stream;
   };
-  const capture = await install(page, outputPath, { openStream });
-  await capture.begin();
-  await page.bindings.get('__minutesAudioTrack__')();
-  await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
+  const capture = await begunCapture(page, outputPath, { openStream });
   await assert.rejects(capture.stop(), (error) => error.code === 'capture_failed' && /test-disk-full/.test(error.message));
 });
 
@@ -402,10 +357,7 @@ test('a file that cannot be closed is not a success', async (t) => {
   const openStream = (file) => fs.createWriteStream(file, {
     fs: { open: fs.open, write: fs.write, close: (fd, done) => fs.close(fd, () => done(new Error('test-close-failed'))) },
   });
-  const capture = await install(page, outputPath, { openStream });
-  await capture.begin();
-  await page.bindings.get('__minutesAudioTrack__')();
-  await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
+  const capture = await begunCapture(page, outputPath, { openStream });
   await assert.rejects(capture.stop(), (error) => error.code === 'capture_failed' && /test-close-failed/.test(error.message));
   assert.equal(await readFile(outputPath, 'utf8'), 'audio');
 });
