@@ -184,15 +184,18 @@ final class MacBreakController: ObservableObject {
         }
     }
 
-    var menuBarSymbol: String {
+    var menuBarSymbol: MenuBarIcon {
         if let hardStop = hardStop.menuBar { return hardStop.symbol }
         return switch phase {
-        case .breaking: "cup.and.saucer.fill"
-        case .paused: "pause.circle"
-        case .headsUp: "eye.fill"
-        case .focusing: "eye"
+        case .breaking: .inABreak
+        case .paused: .paused
+        case .headsUp: isWithinOfficeHours ? .breakComing : .offHours
+        case .focusing: isWithinOfficeHours ? .focusing : .offHours
         }
     }
+
+    /// The app, its state, and the details, for VoiceOver.
+    var menuBarAccessibilityLabel: String { "Breaks: \(menuBarSymbol.title). \(statusLine)" }
 
     var statusLine: String {
         if let hardStop = hardStop.menuBar { return hardStop.statusLine }

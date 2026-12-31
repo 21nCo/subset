@@ -185,6 +185,50 @@ final class SettingsMemoryTests: XCTestCase {
         XCTAssertLessThan(heapBytes() - before, 5_000_000)
     }
 
+    /// The images are made once: a state shown again brings back the same one, and going through every state for as
+    /// long as a day of breaks and pauses leaves nothing behind.
+    func testMenuBarIconsAreMadeOnceAndMemoryStaysFlat() {
+        let icons = MenuBarIcon.allCases
+        let images = icons.map(\.image)
+        let controller = makeController { $0.desktop.showsMenuBarCountdown = false }
+        host(MenuBarLabel(), controller)
+        func changeState(times: Int) {
+            for index in 0..<times {
+                autoreleasepool {
+                    let paused = index.isMultiple(of: 2)
+                    if paused { controller.pause() } else { controller.resume() }
+                    XCTAssertTrue(controller.menuBarSymbol == .paused || !paused)
+                }
+                turnRunLoop()
+            }
+        }
+        changeState(times: 500)
+        let before = heapBytes()
+        changeState(times: 5_000)
+        XCTAssertLessThan(heapBytes() - before, 2_000_000)
+        for (icon, image) in zip(icons, images) { XCTAssertTrue(icon.image === image, "\(icon)") }
+    }
+
+    /// A label that switches between all eight images, 20 000 times.
+    func testMenuBarImagesLeaveNothingBehindWhenTheyChange() {
+        _ = NSApplication.shared
+        let icons = MenuBarIcon.allCases
+        let view = NSHostingView(rootView: Image(nsImage: icons[0].image))
+        view.frame = NSRect(x: 0, y: 0, width: 18, height: 18)
+        func change(times: Int) {
+            for index in 0..<times {
+                autoreleasepool {
+                    view.rootView = Image(nsImage: icons[index % icons.count].image)
+                    view.layoutSubtreeIfNeeded()
+                }
+            }
+        }
+        change(times: 2_000)
+        let before = heapBytes()
+        change(times: 20_000)
+        XCTAssertLessThan(heapBytes() - before, 2_000_000)
+    }
+
     // MARK: - What still updates
 
     private func image(_ view: NSView) -> Data? {
@@ -448,6 +492,150 @@ final class MacBreakControllerTests: XCTestCase {
             idleSeconds: 0, signals: signals, frontmostAppName: nil, displayAwakeReason: signals.contains(.media) ? videoReason : nil
         )
         return MacBreakController(repository: repository, overlay: overlay, readSignals: { _ in reading })
+    }
+
+    // MARK: - Menu bar icon
+
+    /// A controller restored from `snapshot`, at noon.
+    private func restored(
+        officeHours: OfficeHours? = nil, hardStops: [HardStop] = [], signals: Set<PauseReason> = [], _ change: (inout EngineSnapshot) -> Void = { _ in }
+    ) -> MacBreakController {
+        let repository = makeRepository(hardStops: hardStops)
+        var settings = repository.loadSettings()
+        if let officeHours { settings.officeHours = officeHours }
+        settings.reminder.headsUpEnabled = false
+        var snapshot = repository.loadSnapshot(settings: settings)
+        change(&snapshot)
+        repository.save(settings: settings, snapshot: snapshot, records: [])
+        let controller = makeController(repository, RecordedOverlay(), signals: signals)
+        controller.tick(at: noon)
+        return controller
+    }
+
+    private var closed: OfficeHours {
+        var hours = OfficeHours()
+        hours.isEnabled = true
+        hours.weekdays = []
+        return hours
+    }
+
+    private func headsUp(_ snapshot: inout EngineSnapshot) {
+        snapshot.phase = .headsUp
+        snapshot.nextBreakAt = after(45)
+    }
+
+    private func breaking(_ snapshot: inout EngineSnapshot) {
+        snapshot.phase = .breaking
+        snapshot.activeKind = .short
+        snapshot.breakStartedAt = noon
+        snapshot.breakEndsAt = after(300)
+    }
+
+    func testEachStateHasItsOwnMenuBarIcon() {
+        XCTAssertEqual(restored().menuBarSymbol, .focusing)
+        XCTAssertEqual(restored(officeHours: closed).menuBarSymbol, .offHours)
+        XCTAssertEqual(restored(headsUp).menuBarSymbol, .breakComing)
+        XCTAssertEqual(restored(breaking).menuBarSymbol, .inABreak)
+        XCTAssertEqual(restored(officeHours: closed, breaking).menuBarSymbol, .inABreak, "A break taken outside office hours is a break")
+        XCTAssertEqual(restored(signals: [.media]).menuBarSymbol, .paused)
+        XCTAssertEqual(restored(officeHours: closed, hardStops: [lunch]).menuBarSymbol, .hardStop)
+    }
+
+    func testMenuBarIconFollowsABreakThatStartsAndEnds() {
+        let controller = restored { $0.nextBreakAt = self.after(30) }
+        XCTAssertEqual(controller.menuBarSymbol, .focusing)
+        controller.tick(at: after(31))
+        XCTAssertEqual(controller.phase, .breaking)
+        XCTAssertEqual(controller.menuBarSymbol, .inABreak)
+        controller.tick(at: controller.snapshot.breakEndsAt!.addingTimeInterval(1))
+        XCTAssertEqual(controller.menuBarSymbol, .focusing)
+    }
+
+    func testMenuBarIconFollowsAPause() {
+        var reading = ActivitySignals.Reading(idleSeconds: 0, signals: [], frontmostAppName: nil)
+        let controller = MacBreakController(repository: makeRepository(), overlay: RecordedOverlay(), readSignals: { _ in reading })
+        controller.tick(at: noon)
+        XCTAssertEqual(controller.menuBarSymbol, .focusing)
+        reading.signals = [.media]
+        controller.tick(at: after(5))
+        XCTAssertEqual(controller.menuBarSymbol, .paused)
+        reading.signals = []
+        controller.tick(at: after(10))
+        controller.tick(at: after(10 + 3600))
+        XCTAssertEqual(controller.menuBarSymbol, .focusing)
+    }
+
+    /// The same stop from its start through an extension to its end; it wins over the break that was running.
+    func testMenuBarIconFollowsAHardStop() throws {
+        var stop = lunch
+        stop.escapeHatch = .extend(minutes: 5, times: 1)
+        let repository = makeRepository(hardStops: [stop])
+        let settings = repository.loadSettings()
+        var snapshot = repository.loadSnapshot(settings: settings)
+        breaking(&snapshot)
+        snapshot.breakStartedAt = after(-30)
+        repository.save(settings: settings, snapshot: snapshot, records: [])
+        let controller = makeController(repository, RecordedOverlay())
+        controller.tick(at: after(-10))
+        XCTAssertEqual(controller.menuBarSymbol, .inABreak)
+        controller.tick(at: noon)
+        XCTAssertEqual(controller.menuBarSymbol, .hardStop)
+
+        // A relaunch during the extension.
+        snapshot = repository.loadSnapshot(settings: settings)
+        snapshot.activeHardStop?.extendedUntil = after(300)
+        repository.save(settings: settings, snapshot: snapshot, records: [])
+        let relaunched = makeController(repository, RecordedOverlay())
+        relaunched.tick(at: after(10))
+        XCTAssertEqual(relaunched.menuBarSymbol, .hardStopExtended)
+        relaunched.tick(at: after(301))
+        XCTAssertEqual(relaunched.menuBarSymbol, .hardStop)
+        relaunched.tick(at: after(3601))
+        XCTAssertNil(relaunched.snapshot.activeHardStop)
+        XCTAssertEqual(relaunched.menuBarSymbol, .focusing)
+    }
+
+    func testMenuBarIconShowsAStopThatWaitsForACall() {
+        var stop = lunch
+        stop.duringCalls = .waitForCallToEnd
+        let controller = restored(hardStops: [stop], signals: [.meeting])
+        XCTAssertEqual(controller.menuBarSymbol, .hardStopAfterCall)
+    }
+
+    func testVoiceOverSaysAppAndState() {
+        XCTAssertTrue(restored().menuBarAccessibilityLabel.hasPrefix("Breaks: Focusing. "))
+        XCTAssertEqual(restored(officeHours: closed).menuBarAccessibilityLabel, "Breaks: Off hours. Outside office hours")
+        XCTAssertTrue(restored(hardStops: [lunch]).menuBarAccessibilityLabel.hasPrefix("Breaks: Hard stop. Lunch, until "))
+        XCTAssertEqual(Set(MenuBarIcon.allCases.map(\.title)).count, MenuBarIcon.allCases.count)
+    }
+
+    func testMenuBarImagesAreTemplatesOfOneSizeAndAllDiffer() throws {
+        var pictures = Set<Data>()
+        for icon in MenuBarIcon.allCases {
+            let image = icon.image
+            XCTAssertEqual(image.size, NSSize(width: 18, height: 18), "\(icon)")
+            XCTAssertTrue(image.isTemplate, "\(icon)")
+            XCTAssertEqual(image.accessibilityDescription, "Breaks: \(icon.title)")
+            XCTAssertEqual(Set(image.representations.map(\.pixelsWide)), [18, 36], "\(icon)")
+            pictures.insert(try XCTUnwrap(image.tiffRepresentation))
+        }
+        XCTAssertEqual(pictures.count, MenuBarIcon.allCases.count)
+    }
+
+    func testMenuBarAddsTrailingSpaceOnlyToIconsWithSideMarks() {
+        let iconsWithSideMarks: Set<MenuBarIcon> = [
+            .offHours, .breakComing, .paused, .hardStop, .hardStopExtended, .hardStopAfterCall,
+        ]
+        for icon in MenuBarIcon.allCases {
+            let original = icon.image
+            let image = icon.imageBesideText
+            let extraWidth = iconsWithSideMarks.contains(icon) ? MenuBarIconSpacing.sideMarkTrailingSpace : 0
+            XCTAssertEqual(image.size.width, original.size.width + extraWidth, "\(icon)")
+            XCTAssertEqual(image.size.height, original.size.height, "\(icon)")
+            XCTAssertEqual(image === original, extraWidth == 0, "\(icon)")
+            XCTAssertTrue(image === icon.imageBesideText, "\(icon)")
+            XCTAssertTrue(image.isTemplate, "\(icon)")
+        }
     }
 
     // MARK: - Emergency exit

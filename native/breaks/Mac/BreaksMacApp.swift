@@ -42,13 +42,17 @@ struct MenuBarLabel: View {
     var body: some View {
         // A hard stop's status shows even with the countdown turned off.
         if controller.settings.desktop.showsMenuBarCountdown || controller.hardStop.menuBar != nil {
-            Label(controller.menuBarText, systemImage: controller.menuBarSymbol)
-                .labelStyle(.titleAndIcon)
-                .monospacedDigit()
-                .accessibilityLabel("Breaks: \(controller.statusLine)")
+            Label {
+                Text(controller.menuBarText)
+            } icon: {
+                Image(nsImage: controller.menuBarSymbol.imageBesideText)
+            }
+            .labelStyle(.titleAndIcon)
+            .monospacedDigit()
+            .accessibilityLabel(controller.menuBarAccessibilityLabel)
         } else {
-            Image(systemName: controller.menuBarSymbol)
-                .accessibilityLabel("Breaks: \(controller.statusLine)")
+            Image(nsImage: controller.menuBarSymbol.image)
+                .accessibilityLabel(controller.menuBarAccessibilityLabel)
         }
     }
 }
