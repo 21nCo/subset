@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { COLOR_TOKENS, COMPUTED_TOKENS, NUCLEUM_MAPPING, SCHEME_FAMILIES, TEXT_SURFACES, contrast, ensureContrast, schemeAdjustments, schemeFrom, schemesCss } from '../dist/index.js';
+import { COLOR_TOKENS, COMPUTED_TOKENS, NUCLEUM_MAPPING, SCHEME_FAMILIES, TEXT_SURFACES, contrast, ensureContrast, hslToRgb, schemeAdjustments, schemeFrom, schemesCss } from '../dist/index.js';
 
 const nucleum = JSON.parse(readFileSync(new URL('../src/schemes/nucleum.json', import.meta.url), 'utf8'));
 const schemes = SCHEME_FAMILIES.flatMap((family) => [['light', family.light, family], ['dark', family.dark, family]]);
@@ -65,6 +65,36 @@ test('every text colour is readable on every surface it can sit on, in every sch
     check(`${name} success-on-subtle on success-subtle`, colors['success-on-subtle'], colors['success-subtle'], 4.5);
     check(`${name} danger-on-subtle on danger-subtle`, colors['danger-on-subtle'], colors['danger-subtle'], 4.5);
     check(`${name} frame-text on frame-surface`, colors['frame-text'], colors['frame-surface'], 4.5);
+  }
+  assert.deepEqual(failures, []);
+});
+
+test('text on the Timer board\'s phase colours and phase washes is readable in every scheme', () => {
+  const board = readFileSync(new URL('../../timer/src/view/TimerBoard.svelte', import.meta.url), 'utf8');
+  const percent = Number(/--phase-tint: color-mix\(in srgb, var\(--phase\) (\d+)%, var\(--ui-color-surface-raised\)\)/.exec(board)?.[1]);
+  assert.ok(percent > 0, 'the wash is a mix of the phase colour into the raised surface');
+  const luminance = (rgb) => rgb.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratioOf = (a, b) => { const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+  const failures = [];
+  for (const [mode, { colors }, family] of schemes) {
+    for (const phase of ['work', 'rest', 'prep', 'cooldown', 'done']) {
+      const rule = board.slice(board.indexOf(`.board :global([data-phase='${phase}'])`)).split('}')[0];
+      const token = (property) => colors[new RegExp(`--${property}: var\\(--ui-color-([\\w-]+)\\)`).exec(rule)[1]];
+      const fill = hslToRgb(token('phase'));
+      const wash = phase === 'done' ? hslToRgb(token('phase-tint')) : fill.map((v, i) => (v * percent + hslToRgb(colors['surface-raised'])[i] * (100 - percent)) / 100);
+      const check = (label, text, background, min) => {
+        const ratio = ratioOf(hslToRgb(text), background);
+        if (ratio < min) failures.push(`${family.id} ${mode} ${phase}: ${label} ${ratio.toFixed(2)} < ${min}`);
+      };
+      // The whole expanded view in the Display style, and the start button.
+      check('text on the fill', token('on-phase'), fill, 4.5);
+      // The current row of the expanded view (step and duration) and the Display card (name, step, details).
+      check('phase text on the wash', token('phase-text'), wash, 4.5);
+      check('text-secondary on the wash', colors['text-secondary'], wash, 4.5);
+      check('text-primary on the wash', colors['text-primary'], wash, 4.5);
+      // The large digits of a paused timer.
+      check('text-muted on the wash', colors['text-muted'], wash, 3);
+    }
   }
   assert.deepEqual(failures, []);
 });

@@ -9,15 +9,21 @@ for (const width of [1280, 390]) {
     const card = page.getByRole('article');
     await expect(card).toBeVisible();
 
+    const stopping = Date.now();
     await board.stop();
     await expect(page.getByRole('status').first()).toHaveText('Timer is not answering. Trying again…');
     const held = await card.innerText();
     await page.waitForTimeout(2_500);
     expect(await card.innerText()).toBe(held);
+    // The time beside the numbers is the moment they stand at, not the last change Timer reported.
+    const stoodAt = Date.parse((await page.locator('.observed time').getAttribute('datetime'))!);
+    expect(stoodAt).toBeGreaterThanOrEqual(stopping);
+    expect(stoodAt).toBeLessThanOrEqual(Date.now() - 2_500);
 
     await board.restart();
     await expect(page.getByRole('heading', { name: /has to be allowed again/ })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/may have been started again\. Your /)).toBeVisible();
+    const computer = process.platform === 'darwin' ? 'your Mac' : 'your computer';
+    await expect(page.getByText('Subset Timer no longer knows')).toHaveText(`Subset Timer no longer knows this browser. It may have been started again. Press the button, then choose Allow when ${computer} asks. After that, this browser can show and change your timers.`);
     await expect(page.getByRole('button', { name: 'Use this browser' })).toBeVisible();
   });
 }

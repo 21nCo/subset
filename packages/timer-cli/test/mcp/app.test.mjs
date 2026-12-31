@@ -258,7 +258,7 @@ test('the built board.html inlines its script and styles and loads nothing (stat
 test('the bridge initializes with the host, renders the tool result it passes and follows the host theme', async (t) => {
   const { host, bridge, mcp } = await connectedBridge(t);
   const [init, initialized] = host.sent;
-  assert.deepEqual(init, { jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: '2026-01-26', appInfo: { name: 'subset-timer-board', version: '1.0.0' }, appCapabilities: {} } });
+  assert.deepEqual(init, { jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: '2026-01-26', appInfo: { name: 'subset-timer-board', version: '1.0.0' }, appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] } } });
   assert.deepEqual(initialized, { jsonrpc: '2.0', method: 'ui/notifications/initialized' });
   assert.equal(bridge.state().theme, 'dark');
   assert.match(rendered(bridge), /Waiting for the timers/);

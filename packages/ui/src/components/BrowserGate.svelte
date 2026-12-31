@@ -65,7 +65,11 @@
   {#if step === 'ask'}
     {#if access.about}
       <h1>{access.name} {again ? 'has to be allowed again' : 'isn’t allowed yet'}</h1>
-      <p>{#if again}{product} no longer knows {access.inText}. It may have been started again.{/if} {Computer} asks whether you want that. Choose Allow there, and {access.inText} can {description}.</p>
+      {#if again}
+        <p>{product} no longer knows this browser. It may have been started again. Press the button, then choose Allow when {computer} asks. After that, this browser can {description}.</p>
+      {:else}
+        <p>{Computer} asks whether you want that. Choose Allow there, and {access.inText} can {description}.</p>
+      {/if}
       <Button variant="primary" disabled={access.asking} onclick={() => void access.ask()}>Use this browser</Button>
     {/if}
   {:else if step === 'waiting'}

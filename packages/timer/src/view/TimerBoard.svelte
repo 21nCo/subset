@@ -42,6 +42,7 @@
   // While the result is stale nobody can say what the timers do now, so they stand where they were.
   let heldAt = $state<number | null>(null);
   $effect(() => { heldAt = stale ? untrack(now) : null; });
+  const updatedAt = $derived(heldAt ?? board?.observedAt ?? 0);
   const projected = $derived(board ? board.timers.map((timer) => reproject(timer, heldAt ?? clock)) : []);
 
   let failure = $state<ActionFailure | null>(null);
@@ -317,7 +318,7 @@
       <h2 id={titleId}>Timers</h2>
       {#if board}
         {#if stale || failure?.operation === 'list'}
-          <p class="observed">Last updated <time datetime={new Date(board.observedAt).toISOString()}>{formatClockTime(board.observedAt)}</time></p>
+          <p class="observed">Last updated <time datetime={new Date(updatedAt).toISOString()}>{formatClockTime(updatedAt)}</time></p>
         {/if}
       {/if}
     </div>
@@ -414,12 +415,15 @@
         <div class="elsewhere-gap"><CreateElsewhere /></div>
       </Dialog>
     {:else if capabilities.create}
-      <CreateTimer
-        {density}
-        busy={busy.create ?? false}
-        {loadPresets}
-        oncreate={async (input) => (await run('create', input, null)) !== null}
-      />
+      <!-- Out of the way while a timer is expanded: that view fills the frame, and a host sizes the frame to all of it. -->
+      <div class:hidden={expanded !== null}>
+        <CreateTimer
+          {density}
+          busy={busy.create ?? false}
+          {loadPresets}
+          oncreate={async (input) => (await run('create', input, null)) !== null}
+        />
+      </div>
     {/if}
   {/if}
 
@@ -490,18 +494,20 @@
     --phase: var(--ui-color-accent-solid);
     --phase-text: var(--ui-color-accent-text);
     --on-phase: var(--ui-color-accent-contrast);
-    --phase-tint: var(--ui-color-accent-soft);
   }
+  /* Faint enough that every text colour keeps its contrast on it in every scheme (schemes.test.mjs in @subset.dev/ui). */
+  .board,
+  .board :global([data-phase]) { --phase-tint: color-mix(in srgb, var(--phase) 8%, var(--ui-color-surface-raised)); }
   .board :global([data-phase='done']) {
-    --phase: var(--ui-color-text-muted);
+    --phase: var(--ui-color-text-secondary);
     --phase-text: var(--ui-color-text-secondary);
     --on-phase: var(--ui-color-surface-raised);
     --phase-tint: var(--ui-color-surface-sunken);
   }
-  .board :global([data-phase='work']) { --phase: var(--ui-color-accent-solid); --phase-text: var(--ui-color-accent-text); --on-phase: var(--ui-color-accent-contrast); --phase-tint: var(--ui-color-accent-soft); }
-  .board :global([data-phase='rest']) { --phase: var(--ui-color-success-solid); --phase-text: var(--ui-color-success-text); --on-phase: var(--ui-color-success-contrast); --phase-tint: var(--ui-color-success-subtle); }
+  .board :global([data-phase='work']) { --phase: var(--ui-color-accent-solid); --phase-text: var(--ui-color-accent-text); --on-phase: var(--ui-color-accent-contrast); }
+  .board :global([data-phase='rest']) { --phase: var(--ui-color-success-solid); --phase-text: var(--ui-color-success-text); --on-phase: var(--ui-color-success-contrast); }
   .board :global([data-phase='prep']),
-  .board :global([data-phase='cooldown']) { --phase: var(--ui-color-secondary-solid); --phase-text: var(--ui-color-secondary-text); --on-phase: var(--ui-color-secondary-contrast); --phase-tint: var(--ui-color-secondary-subtle); }
+  .board :global([data-phase='cooldown']) { --phase: var(--ui-color-secondary-solid); --phase-text: var(--ui-color-secondary-text); --on-phase: var(--ui-color-secondary-contrast); }
   .board-header { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
   .title { display: flex; align-items: baseline; gap: var(--ui-space-3); flex-wrap: wrap; }
   h2 { margin: 0; font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }

@@ -378,7 +378,7 @@ export function createBridge({
     state: () => bridgeState.current,
     subscribe,
     async connect() {
-      const result = await request('ui/initialize', { protocolVersion: PROTOCOL_VERSION, appInfo, appCapabilities: {} });
+      const result = await request('ui/initialize', { protocolVersion: PROTOCOL_VERSION, appInfo, appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] } });
       if (bridgeState.current.closed) return;
       if (isObject(result)) readHostContext(result.hostContext);
       send({ method: 'ui/notifications/initialized' });
