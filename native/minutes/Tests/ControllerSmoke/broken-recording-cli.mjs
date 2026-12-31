@@ -2,7 +2,9 @@
 // It joins no meeting and writes no file; the output follows `packages/minutes/src/contract.ts`.
 const print = (value) => console.log(JSON.stringify(value));
 if (process.argv[2] === 'doctor') {
-  print({ v: 1, kind: 'minutes.doctor', ok: true, chromePath: null, profileDirectory: '/tmp/profile', outputDirectory: '/tmp/out', checks: [] });
+  const required = { node: true, chrome: true, profile: false, profile_lock: false, output_directory: true };
+  const checks = Object.entries(required).map(([id, required]) => ({ id, ok: true, required, detail: 'Ready', fix: null }));
+  print({ v: 1, kind: 'minutes.doctor', observedAt: '2026-01-01T00:00:00.000Z', ok: true, chromePath: null, profileDirectory: '/tmp/profile', outputDirectory: '/tmp/out', checks });
 } else {
   const event = (fields) => print({ v: 1, at: '2026-01-01T00:00:00.000Z', session: 'smoke', ...fields });
   event({ type: 'state', state: 'in_meeting' });

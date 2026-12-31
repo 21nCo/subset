@@ -42,6 +42,8 @@ func showsBrokenRecording() async -> Bool {
     while controller.isCheckingReadiness {
         try? await Task.sleep(nanoseconds: 100_000_000)
     }
+    // Never start the real CLI with this link: it could join a meeting.
+    guard controller.readiness.cli?.scriptPath == standIn else { print("the stand-in CLI was not used"); return false }
     guard let link = MeetingLink("https://meet.google.com/abc-defg-hij") else { return false }
     controller.start(link: link, displayName: "Harness", recordingDirectory: NSTemporaryDirectory())
     for _ in 0..<100 where controller.isRunning {
