@@ -23,10 +23,9 @@ export const cookieName = (cookie, https, port) => (https ? `__Host-${cookie}` :
 
 /** What a browser calls itself in its brand list, `Sec-CH-UA`. "Chromium" alone is the engine of many. */
 const BRANDS = { 'Microsoft Edge': 'Edge', Brave: 'Brave', 'Google Chrome': 'Chrome' };
-// Marks in the user agent. Edge and Opera add one of their own. Safari and Firefox have the whole form of theirs and nothing
-// else: a browser built on them that adds its own name has another. A Chrome user agent says nothing, as all of Chromium has it.
-const MARKS = [[/ Edg\/[\d.]+$/, 'Edge'], [/ OPR\/[\d.]+/, 'Opera'], [/^Mozilla\/5\.0 \([^()]*; rv:[\d.]+\) Gecko\/[\d.]+ Firefox\/[\d.]+$/, 'Firefox'],
-  [/^Mozilla\/5\.0 \(Macintosh; [^()]*\) AppleWebKit\/[\d.]+ \(KHTML, like Gecko\) Version\/[\d.]+ Safari\/[\d.]+$/, 'Safari']];
+// Safari's full user agent is also sent by other WebKit browsers. A Chrome user agent likewise identifies
+// an engine rather than a browser. Edge and Opera add a distinct token, and Firefox has its own form.
+const MARKS = [[/ Edg\/[\d.]+$/, 'Edge'], [/ OPR\/[\d.]+/, 'Opera'], [/^Mozilla\/5\.0 \([^()]*; rv:[\d.]+\) Gecko\/[\d.]+ Firefox\/[\d.]+$/, 'Firefox']];
 /**
  * The name of the browser a request comes from, when it says its own name, or null: a guess would name another browser.
  * Nothing of the request's own text is ever shown.
@@ -37,7 +36,7 @@ export function browserName({ 'sec-ch-ua': list, 'user-agent': userAgent } = {})
   return brand ? BRANDS[brand] : MARKS.find(([mark]) => typeof userAgent === 'string' && mark.test(userAgent))?.[1] ?? null;
 }
 
-const known = [...Object.values(BRANDS), ...MARKS.map(([, name]) => name), null];
+const known = [...Object.values(BRANDS), ...MARKS.map(([, name]) => name), 'Safari', null];
 const time = (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value < 8.64e15;
 const validRow = (row) => isRecord(row) && typeof row.id === 'string' && /^[\da-f-]{36}$/.test(row.id) && known.includes(row.name)
   && time(row.addedAt) && time(row.lastUsedAt) && [row.cookieDigest, row.keyDigest].every((item) => typeof item === 'string' && /^[\w-]{43}$/.test(item));
@@ -77,7 +76,7 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       if (read.state === 'unreadable') await rm(file, { force: true });
       if (read.state !== 'ok') return;
       for (const row of read.value.browsers) {
-        records.set(row.id, { ...row, name: read.value.schemaVersion === 1 ? null : row.name, lasting: true, https: true, cookieDigest: Buffer.from(row.cookieDigest, 'base64url'), keyDigest: Buffer.from(row.keyDigest, 'base64url') });
+        records.set(row.id, { ...row, name: read.value.schemaVersion === 1 || row.name === 'Safari' ? null : row.name, lasting: true, https: true, cookieDigest: Buffer.from(row.cookieDigest, 'base64url'), keyDigest: Buffer.from(row.keyDigest, 'base64url') });
       }
     },
     /** Lets a browser in. The cookie's value and the page's key are given out here only. */

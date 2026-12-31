@@ -17,7 +17,7 @@ A program brings its own values: its product name and the sentence that says wha
 ## Rules
 
 - No page gets a session without a one-time link of the program or an Allow in the system's window that shows the page's code.
-- A browser is named only when it says its own name: a brand such as "Google Chrome" in `Sec-CH-UA`, or its own form of the user agent. Otherwise `browserName` gives null, never a guess, and the page says "This browser".
+- A browser is named only when it says its own name: a brand such as "Google Chrome" in `Sec-CH-UA`, or its own form of the user agent. Several WebKit browsers send the same user agent as Safari. If the request only identifies the engine, the page says "This browser".
 - Only digests are written to disk.
 - A plain name counts only after Devroll has given it to this run. Until then the page's server refuses it; Devroll's own check on the name accepts a refusal.
 - Every request for a service worker on the page's own hosts goes to `removesWorker` first. Another program can have had the address before and left one behind. No other answer clears the site's data.

@@ -137,8 +137,8 @@ const EDGE_BRANDS = ['"Chromium";v="92", "Microsoft Edge";v="92", "Placeholder;B
 const nameOf = (userAgent, list) => browserName({ 'user-agent': userAgent, ...(list === undefined ? {} : { 'sec-ch-ua': list }) });
 
 test('a browser has a name only when it says its own', () => {
-  for (const name of ['Chrome', 'Brave', 'Firefox', 'Safari']) assert.equal(nameOf(...SAID[name]), name);
-  for (const name of ['aside', 'headless']) assert.equal(nameOf(...SAID[name]), null, name);
+  for (const name of ['Chrome', 'Brave', 'Firefox']) assert.equal(nameOf(...SAID[name]), name);
+  for (const name of ['aside', 'headless', 'Safari']) assert.equal(nameOf(...SAID[name]), null, name);
   for (const list of EDGE_BRANDS) assert.equal(nameOf(EDGE_AGENT, list), 'Edge');
   assert.equal(nameOf(EDGE_AGENT), 'Edge');
   // The order of the list changes between versions.
