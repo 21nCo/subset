@@ -78,56 +78,64 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
     && value.names.every((name) => keyKind(name) === 'stored');
   /** Names of this run whose key can still arrive after it was deleted. */
   const late = new Set();
-  const write = (names) => writeStateFile(file, `${JSON.stringify({ schemaVersion: 1, names }, null, 2)}\n`);
+  const write = (names, owners) => writeStateFile(file, `${JSON.stringify({ schemaVersion: 1, names,
+    owners: Object.fromEntries(names.filter((name) => Object.hasOwn(owners, name)).map((name) => [name, owners[name]])) }, null, 2)}\n`);
   async function listed() {
     const read = await readStateFile(file, valid);
-    return read.state === 'ok' ? read.value.names : read.state === 'missing' ? [] : null;
+    return read.state === 'ok' ? read.value : read.state === 'missing' ? { names: [] } : null;
   }
 
-  /** The text of all accounts, or null when one of the files cannot be read and nothing is known about it. */
-  async function accountsText() {
-    let text = '';
+  /** References in the account files, or null when one of the files cannot be read. */
+  async function accountReferences() {
+    const references = new Set();
     for (const [accountFile, isValid] of accountFiles) {
       const read = await readStateFile(accountFile, isValid);
-      if (read.state === 'ok') text += JSON.stringify(read.value);
-      else if (read.state !== 'missing') return null;
+      if (read.state === 'ok') {
+        const rows = Array.isArray(read.value) ? read.value : read.value.accounts;
+        for (const name of storedNamesIn(rows.map((row) => isRecord(row) ? { ...row, label: undefined } : row))) references.add(name);
+      } else if (read.state !== 'missing') return null;
     }
-    return text;
+    return references;
   }
 
   /**
-   * Deletes the listed keys that no account names. It never throws. `keepList` leaves the list to the program it belongs to.
+   * Deletes the listed keys that no account names. Only a failed `still` check throws. `keepList` leaves the list to the program it belongs to.
    * @returns {Promise<string[] | null>} the names whose key may still be there, or null when that is not known
    */
-  async function sweep({ keepList = false } = {}) {
-    const names = await listed();
-    if (!names?.length) return names;
-    const text = await accountsText();
-    if (text === null) return names;
+  async function sweep({ keepList = false, still, account } = {}) {
+    const entry = await listed();
+    if (!entry) return null;
+    const owners = isRecord(entry.owners) ? entry.owners : {};
+    // Legacy journals have no owners. Keep checking their entries conservatively.
+    const names = entry.names.filter((name) => !account || !Object.hasOwn(owners, name) || owners[name] === account);
+    if (!names.length) return [];
+    const references = await accountReferences();
+    if (references === null) return names;
+    still?.();
     const left = [];
     let down = false;
     for (const name of names) {
-      if (text.includes(name)) continue;
+      if (references.has(name)) continue;
       if (!down) {
-        try { await keyStore.remove(name); continue; }
+        try { await keyStore.remove(name, still); continue; }
         // A store that is locked or refuses would ask the person again for each key.
         catch (error) { down = reasonOf(error) !== 'failed'; }
       }
       left.push(name);
     }
-    const keep = names.filter((name) => left.includes(name) || late.has(name));
+    const keep = entry.names.filter((name) => !names.includes(name) || left.includes(name) || late.has(name));
     // Names that stay by mistake are looked at again next time.
-    if (!keepList && keep.length !== names.length) await write(keep).catch(() => {});
+    if (!keepList && keep.length !== entry.names.length) await write(keep, owners).catch(() => {});
     return left;
   }
 
   /**
-   * @param {{ fresh?: Map<string, string>, old?: string[], left: string, save: () => Promise<void>, still?: () => void }} change
+   * @param {{ fresh?: Map<string, string>, old?: string[], account?: string, left: string, save: () => Promise<void>, still?: () => void }} change
    * `fresh`: keys to store. `old`: references the saved accounts no longer name. `left`: the message when an old key stays.
    * `still` throws when whoever asked may not change anything any more. It is asked again when the key store's turn has come,
    * because the calls before it can take minutes: the last thing before the first key is stored.
    */
-  async function change({ fresh = new Map(), old = [], left: message, save, still }) {
+  async function change({ fresh = new Map(), old = [], account, left: message, save, still }) {
     if (fresh.size) {
       const state = await keyStore.available().catch((error) => ({ ok: false, reason: reasonOf(error) }));
       if (!state.ok) throw storeError(reasonOf(state));
@@ -141,7 +149,9 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
       throw new Error(keyListTaken);
     }
     const names = read.state === 'ok' ? read.value.names : [];
-    await write([...new Set([...names, ...old, ...fresh.keys()])]);
+    const owners = isRecord(read.value?.owners) ? read.value.owners : {};
+    const pending = account ? { ...owners, ...Object.fromEntries(old.map((name) => [name, account])) } : owners;
+    await write([...new Set([...names, ...old, ...fresh.keys()])], pending);
     let stored = false;
     let ended;
     // The store hides every error but its own reasons, so this one is kept here.
@@ -153,7 +163,7 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
       asked();
       for (const [name, key] of fresh) { await keyStore.set(name, key, stored ? undefined : asked); stored = true; }
     } catch (error) {
-      if (ended) { await write(names).catch(() => {}); throw ended.error; }
+      if (ended) { await write(names, owners).catch(() => {}); throw ended.error; }
       const reason = reasonOf(error);
       // A call that ran out of time may still finish, so its names stay listed until the next start.
       // After a plain refusal there is nothing to delete, and no reason to ask the person again.
@@ -165,9 +175,9 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
     }
     try { await save(); }
     catch (error) { await sweep(); throw error; }
-    const left = await sweep();
+    const left = await sweep({ account });
     if (old.length && (!left || old.some((name) => left.includes(name)))) throw keyLeft(message);
   }
 
-  return { change, sweep, waiting: async () => !!(await listed())?.length };
+  return { change, sweep, waiting: async () => !!(await listed())?.names.length };
 }

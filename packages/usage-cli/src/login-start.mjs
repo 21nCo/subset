@@ -96,17 +96,18 @@ export function createLoginStart({ programs, label = 'dev.subset.usage', folder 
 </dict>
 </plist>
 `;
-  async function replace(path, content, mode) {
+  async function replace(path, content, mode, still) {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     const info = await stat(dirname(path));
     if (info.uid !== uid || info.mode & 0o022) throw new Error(`Others can change the folder ${dirname(path)}.`);
     const next = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+    still?.();
     try { await writeFile(next, content, { mode, flag: 'wx' }); await rename(next, path); }
     finally { await rm(next, { force: true }).catch(() => {}); }
   }
   // The program first: the item never names one that is not there.
-  async function write() {
-    await replace(starter, await starterText(), 0o700);
+  async function write(still) {
+    await replace(starter, await starterText(), 0o700, still);
     await replace(file, itemText(), 0o600);
   }
   const temporaryInstall = async () => temporary(await realpath(script).catch(() => script)) || temporary(script);
@@ -120,16 +121,20 @@ export function createLoginStart({ programs, label = 'dev.subset.usage', folder 
   }
   return {
     state,
-    async enable() {
+    async enable(still) {
       if (!supported) throw new Error(needsInstall);
       if (await temporaryInstall()) throw new Error(needsInstall);
       await ours(file);
       await ours(starter);
-      await write();
+      await write(still);
       return state();
     },
-    async disable() {
-      for (const path of supported ? [file, starter] : []) if (await ours(path) !== null) await rm(path, { force: true });
+    async disable(still) {
+      for (const path of supported ? [file, starter] : []) if (await ours(path) !== null) {
+        still?.();
+        await rm(path, { force: true });
+        still = undefined;
+      }
       return state();
     },
     /** At a start: a file of ours for this same configuration follows a program that moved with an update. */

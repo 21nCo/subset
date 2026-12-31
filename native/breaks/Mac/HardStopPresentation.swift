@@ -62,7 +62,7 @@ struct HardStopPresentation: Equatable {
 
     struct MenuBar: Equatable {
         var text: String
-        var symbol: String
+        var symbol: MenuBarIcon
         var statusLine: String
     }
 
@@ -90,7 +90,7 @@ struct HardStopPresentation: Equatable {
                 let returns = active.endsAt.map { until < $0 } ?? true
                 menuBar = MenuBar(
                     text: "Extended · \(left.clockDuration)",
-                    symbol: "hourglass",
+                    symbol: .hardStopExtended,
                     statusLine: "\(active.name) extended, \(returns ? "back" : "ends") in \(left.spokenDuration)"
                 )
             } else {
@@ -118,12 +118,12 @@ struct HardStopPresentation: Equatable {
                 )
                 menuBar = MenuBar(
                     text: active.endsAt.map { "Hard stop · until \(time($0))" } ?? "Hard stop",
-                    symbol: "hand.raised.fill",
+                    symbol: .hardStop,
                     statusLine: "\(active.name), \(until.lowercasedFirst)"
                 )
             }
         } else if let waiting = Self.earliestWaitingStop(scheduler) {
-            menuBar = MenuBar(text: "Hard stop · after call", symbol: "phone.fill", statusLine: "\(waiting.name) starts when your call ends")
+            menuBar = MenuBar(text: "Hard stop · after call", symbol: .hardStopAfterCall, statusLine: "\(waiting.name) starts when your call ends")
         }
 
         switch noticeSubject {

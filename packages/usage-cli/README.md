@@ -204,7 +204,9 @@ While the dashboard is open, it records quota percentages in `usage-history.json
 
 ## Address
 
-`subset usage serve` uses Devroll for `https://usage.localhost`. Up to version 0.4 the address was `https://subset-usage.localhost`; change a bookmark on it. The address `http://subset-usage.localhost` with a port shows a page that names the new one. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
+Starting in Usage 0.5.0, `subset usage serve` uses Devroll for `https://usage.localhost`. Update any bookmarks for `https://subset-usage.localhost`. The address `http://subset-usage.localhost` with a port shows a page that names the new one. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
+
+Devroll’s shared proxy keeps running after Usage stops so other local apps can still use it, and `npx devroll dev proxy restart` stops it once no routes are in use.
 
 Use the address the dashboard prints.
 
@@ -221,11 +223,11 @@ The server accepts only the name that this start got, `127.0.0.1` and `localhost
 
 ## Browsers
 
-`subset usage` opens the dashboard in your default browser, signed in. Any other browser that opens the address shows **Use this browser**. Your computer then asks in a window of its own, with the same four-digit code as the page. A browser is named only when it says its own name; otherwise the page says **This browser** and Settings says **Unnamed browser**. **Settings, Browsers** lists the allowed browsers and removes them; a removed one is out at once.
+`subset usage` opens the dashboard in your default browser on macOS. On Linux, Usage tries to open the browser and also prints a one-time link. Open the printed link if the browser does not open the dashboard. On Windows, open the printed link to sign in. A browser that opens the plain address without a session shows **Use this browser**. Your computer then asks in a window of its own, with the same four-digit code as the page. A browser is named only when it says its own name; otherwise the page says **This browser** and Settings says **Unnamed browser**. **Settings, Browsers** lists the allowed browsers and removes them; a removed one is out at once.
 
 An allowed browser has to ask again after Usage stops. Nothing about it is written to disk.
 
-Where no window can be shown, such as on Windows, over SSH or on Linux without `zenity` or `kdialog`, run `subset usage serve --no-open` and open the link it prints in that browser. This also works while Usage is running.
+Over SSH or on Linux without `zenity` or `kdialog`, run `subset usage serve --no-open` and open the link it prints in that browser. This also works while Usage is running. On Windows, stop Usage if it is running, then start it again with `subset usage serve --no-open` and open the new one-time link.
 
 ## Start when you log in
 
@@ -251,8 +253,8 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 - Managed Codex homes, quota snapshots, collector files and history live in `~/.local/share/subset/` by default. Set `SUBSET_USAGE_DATA_DIR` to change it.
 - **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys, ChatGPT accounts connected through the browser, and saved quota snapshots work independently of this setting.
 - Installing a collector edits the CLI's settings only when you ask. It keeps a backup and continues to run your previous status line. Collectors require macOS or Linux. Reading the Cursor app sign-in is unavailable on Windows.
-- If the dashboard has lost its session, choose **Use this browser**, or run the command you started it with again: it opens the dashboard in your default browser. The page names `subset usage` or `subset-usage`; with npx, run `npx subset.dev usage`. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
+- If the dashboard has lost its session on Windows, stop Usage and start it again, then open the new one-time link. On macOS or Linux, choose **Use this browser** or run the command you started it with again. On macOS it opens the dashboard in your default browser. On Linux, open the printed link if the browser does not open the dashboard. The page names `subset usage` or `subset-usage`. With npx, run `npx subset.dev usage`. On macOS and Linux, you can reconnect to an already running server with the same settings. To start it with a different environment or different options, stop the running server first.
 
 ## Superfunctions packages
 
-Usage uses `@devroll/dev@0.1.1` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain@0.1.0`, which is bundled and loads the optional `@napi-rs/keyring`.
+Usage uses `@devroll/dev@0.2.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain@0.1.0`, which is bundled and loads the optional `@napi-rs/keyring`.

@@ -35,7 +35,7 @@
     "prepack": "node scripts/build.mjs && node scripts/build.mjs --check"
   },
   "dependencies": {
-    "@devroll/dev": "0.1.1"
+    "@devroll/dev": "0.2.0"
   },
   "optionalDependencies": {
     "@napi-rs/keyring": "2.1.2"

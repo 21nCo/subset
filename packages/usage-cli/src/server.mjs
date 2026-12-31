@@ -162,12 +162,13 @@ function variables() {
 
 // Use the same validation and read pool as a saved account. A probe has its own
 // temporary ID so it cannot inherit old values, or change a saved account's wait.
-function checkProfile(profile) {
+function checkProfile(profile, replacing = false) {
   if (!profile.credentials && !profile.credentialEnv) throw new Error('Invalid usage account configuration.');
   const adapter = adapterFor(profile.provider);
   // A pasted key has a new reference each time, so its keyed digest tells a repeated check from a new one.
   const pasted = accounts.secretsOf(profile);
-  const key = pasted ? JSON.stringify([profile.provider, profile.scope, profile.cursorUserId, ...Object.entries(credentialsOf(profile))
+  const probe = replacing && adapter.kind === 'key' && adapter.info.credentials.length > 1 ? new Map() : null;
+  const key = pasted ? JSON.stringify([replacing, profile.provider, profile.scope, profile.cursorUserId, ...Object.entries(credentialsOf(profile))
     .map(([slot, name]) => [slot, pasted.has(name) ? createHmac('sha256', checkSalt).update(pasted.get(name)).digest('hex') : name])])
     : adapter.kind === 'key' ? adapter.sourceKey(profile)
     : JSON.stringify([profile.provider, profile.credentialEnv, profile.cursorUserId]);
@@ -175,10 +176,22 @@ function checkProfile(profile) {
   for (const [source, entry] of checks) if (entry.until <= now) checks.delete(source);
   if (checks.has(key)) return checks.get(key).answer;
   const entry = { until: Infinity };
-  entry.answer = reader.read(profile, { localCredentials: false }).then((result) => {
+  entry.answer = reader.read(profile, { localCredentials: false, probe }).then((result) => {
     const [account] = publicAccounts([result]);
     const gives = new Set(account.windows.length ? ['quota'] : []);
     for (const measure of measuresOf(account)) gives.add(measure.type);
+    if (probe) {
+      const credentials = credentialsOf(profile);
+      const needsScope = (id) => result.parts?.find(({ callId }) => callId === id)?.missing?.some(({ reason }) => reason === 'needs_scope');
+      const failed = adapter.calls.find(({ id, keySlot }) => pasted.has(credentials[keySlot]) && probe.get(id) !== true
+        && !(replacing === 'copy' && needsScope(id)));
+      if (failed) {
+        const errors = needsScope(failed.id)
+          ? [{ code: 'wrong_scope', kind: 'wrong_scope', message: 'The team ID is required to check the new team token.' }, ...account.errors]
+          : account.errors.length ? account.errors : [{ code: 'key_unchecked', kind: 'bad_answer', message: 'The provider did not confirm the changed key.' }];
+        return { state: 'unavailable', errors, gives: [] };
+      }
+    }
     return { state: account.state, errors: account.errors, gives: [...gives] };
   }).finally(() => {
     reader.forget(profile.id);
@@ -696,7 +709,7 @@ if (flag('--help') || flag('-h')) {
         if (keysMatch && request.method === 'PUT') {
           const { unchecked, ...input } = await readBody() ?? {};
           const candidate = await accounts.keysCandidate(keysMatch[1], input);
-          const check = unchecked === true ? null : await checkProfile(candidate);
+          const check = unchecked === true ? null : await checkProfile(candidate, input.fromVariables === true ? 'copy' : 'replace');
           // The old key goes on working until the provider took the new one and it is saved.
           const saved = !check || accepted(check);
           if (saved) stillIn();
@@ -711,13 +724,13 @@ if (flag('--help') || flag('-h')) {
         if (path === '/api/login-start' && request.method === 'PUT') {
           const { on, offerAnswered } = await readBody() ?? {};
           if (on !== undefined ? typeof on !== 'boolean' : offerAnswered !== true) throw new Error('Invalid settings.');
-          if (on !== undefined) await loginStart[on ? 'enable' : 'disable']();
-          await accounts.endLoginStartOffer();
+          if (on !== undefined) await loginStart[on ? 'enable' : 'disable'](stillIn);
+          await accounts.endLoginStartOffer(stillIn);
           json(response, 200, await loginStartState()); return;
         }
         if (path === '/api/profiles/current' && request.method === 'POST') { json(response, 201, await accounts.addCurrent(stillIn)); return; }
         if (path === '/api/profiles/claude-default' && request.method === 'POST') { json(response, 201, await accounts.ensureDefaultClaude({ force: true, still: stillIn })); return; }
-        if (path === '/api/preferences' && request.method === 'PUT') { json(response, 200, await accounts.setUsagePreferences(await readBody())); return; }
+        if (path === '/api/preferences' && request.method === 'PUT') { json(response, 200, await accounts.setUsagePreferences(await readBody(), stillIn)); return; }
         if (path === '/api/history' && request.method === 'DELETE') {
           // Both histories wait for their turn, so that either both are cleared or none.
           const allowed = Promise.all(histories.map((history) => history.settled())).then(() => { stillIn(); recording.clear(); });
@@ -739,11 +752,11 @@ if (flag('--help') || flag('-h')) {
           return;
         }
         const collectorMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})\/collector$/);
-        if (collectorMatch && request.method === 'POST') { json(response, 200, await accounts.installCollector(collectorMatch[1], collectCommand(collectorMatch[1]))); return; }
-        if (collectorMatch && request.method === 'DELETE') { json(response, 200, await accounts.uninstallCollector(collectorMatch[1])); return; }
+        if (collectorMatch && request.method === 'POST') { json(response, 200, await accounts.installCollector(collectorMatch[1], collectCommand(collectorMatch[1]), stillIn)); return; }
+        if (collectorMatch && request.method === 'DELETE') { json(response, 200, await accounts.uninstallCollector(collectorMatch[1], stillIn)); return; }
         const profileMatch = path.match(/^\/api\/profiles\/([a-zA-Z0-9_-]{1,64})$/);
         if (profileMatch && request.method === 'PATCH') {
-          json(response, 200, await accounts.patchProfile(profileMatch[1], await readBody())); return;
+          json(response, 200, await accounts.patchProfile(profileMatch[1], await readBody(), stillIn)); return;
         }
         if (profileMatch && request.method === 'DELETE') {
           const body = await readBody();

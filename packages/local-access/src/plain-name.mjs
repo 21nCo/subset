@@ -85,7 +85,9 @@ export function removesWorker(request, response) {
 
 /** Whether `link` opens the page of a running server of the same program. Only such a link of another process is opened. */
 export function isOwnLink(link, names) {
-  if (typeof link !== 'string' || !/^https?:\/\/[a-z\d.-]+(?::\d{1,5})?\/#session=[\w-]+$/.test(link)) return false;
-  const { protocol, hostname, port } = new URL(link);
-  return protocol === 'http:' ? hostname === '127.0.0.1' && port !== '' : names.some((name) => hostname === `${name}.localhost`);
+  const match = typeof link === 'string' && /^https?:\/\/[a-z\d.-]+(?::(\d{1,5}))?\/#session=[\w-]+$/.exec(link);
+  if (!match) return false;
+  const url = URL.parse(link);
+  if (!url) return false;
+  return url.protocol === 'http:' ? url.hostname === '127.0.0.1' && !!match[1] : names.some((name) => url.hostname === `${name}.localhost`);
 }

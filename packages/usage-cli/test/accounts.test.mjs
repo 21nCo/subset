@@ -5,6 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAccounts } from '../src/accounts.mjs';
 
+test('the startup key sweep treats a missing profiles folder as empty', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'subset-accounts-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = join(root, 'config');
+  const accounts = createAccounts({ profilesFile: join(directory, 'profiles.json') });
+
+  await accounts.sweepKeys();
+  await assert.rejects(stat(directory), { code: 'ENOENT' });
+
+  await writeFile(directory, 'not a directory');
+  await assert.rejects(accounts.sweepKeys(), { code: 'ENOTDIR' });
+});
+
 test('connects a second ChatGPT account in its own Codex home and removes only its managed home', async () => {
   const root = await mkdtemp(join(tmpdir(), 'subset-accounts-test-'));
   const binary = join(root, 'fake-codex');

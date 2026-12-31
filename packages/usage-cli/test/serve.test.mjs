@@ -227,6 +227,17 @@ for (const platform of ['darwin', 'linux']) test(`the program that opens the bro
   assert.equal((await exchange(link)).status, 200);
 });
 
+test('the README describes printed links and Windows session recovery', async () => {
+  const docs = await readFile(join(hostDirectory, 'README.md'), 'utf8');
+  const browsers = docs.split('## Browsers\n')[1].split('## ')[0];
+  assert.match(browsers, /On Linux, Usage tries to open the browser and also prints a one-time link/);
+  assert.match(browsers, /On Windows, open the printed link/);
+  assert.match(browsers, /Over SSH or on Linux[^.]+open the link it prints in that browser\. This also works while Usage is running\./);
+  assert.match(browsers, /On Windows, stop Usage if it is running, then start it again .*open the new one-time link\./);
+  const local = docs.split('## Local files and permissions\n')[1].split('## ')[0];
+  assert.match(local, /lost its session on Windows, stop Usage and start it again, then open the new one-time link/);
+});
+
 test('no page is written where the server gives files out, nor on Windows, and the link is printed', async (t) => {
   const { root, bin, data, env } = await sandbox(t);
   const calls = join(root, 'calls');
