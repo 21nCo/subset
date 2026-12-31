@@ -29,9 +29,18 @@ function fakePage() {
   return page;
 }
 
+const installed = new Map();
+
+/** `installAudioCapture`, remembered by its file so the test's teardown (see `setup`) stops it and closes that file. */
+async function install(page, outputPath, options) {
+  const capture = await installAudioCapture(page, outputPath, options);
+  installed.set(outputPath, capture);
+  return capture;
+}
+
 /** A begun capture with one remote track and one delivered slice. */
 async function begunCapture(page, outputPath) {
-  const capture = await installAudioCapture(page, outputPath);
+  const capture = await install(page, outputPath);
   await capture.begin();
   await page.bindings.get('__minutesAudioTrack__')();
   await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
@@ -40,8 +49,12 @@ async function begunCapture(page, outputPath) {
 
 async function setup(t) {
   const directory = await mkdtemp(path.join(tmpdir(), 'minutes-capture-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
   const outputPath = path.join(directory, 'recording.webm');
+  t.after(async () => {
+    // A test that already stopped its capture, or broke it on purpose, gets the same answer again; only the closed file matters.
+    await installed.get(outputPath)?.stop().catch(() => {});
+    await rm(directory, { recursive: true, force: true });
+  });
   await writeFile(outputPath, '');
   return outputPath;
 }
@@ -49,7 +62,7 @@ async function setup(t) {
 test('a recording with no remote audio track fails as capture_failed and keeps the file', async (t) => {
   const outputPath = await setup(t);
   const page = fakePage();
-  const capture = await installAudioCapture(page, outputPath);
+  const capture = await install(page, outputPath);
   await capture.begin();
   await page.bindings.get('__minutesAudioChunk__')(Buffer.from('silence').toString('base64'));
   await assert.rejects(capture.stop(), (error) => error.code === 'capture_failed' && /No participant audio/.test(error.message));
@@ -59,7 +72,7 @@ test('a recording with no remote audio track fails as capture_failed and keeps t
 test('a recording with a connected remote track returns its size', async (t) => {
   const outputPath = await setup(t);
   const page = fakePage();
-  const capture = await installAudioCapture(page, outputPath);
+  const capture = await install(page, outputPath);
   await capture.begin();
   await page.bindings.get('__minutesAudioTrack__')();
   await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
@@ -104,7 +117,7 @@ test('the first failed write reports capture_failed at once, and stop fails with
     setImmediate(() => stream.emit('open'));
     return stream;
   };
-  const capture = await installAudioCapture(page, outputPath, { openStream });
+  const capture = await install(page, outputPath, { openStream });
   await capture.begin();
   await page.bindings.get('__minutesAudioTrack__')();
   await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
@@ -192,7 +205,7 @@ test('the end-screen wait is bounded by the grace period, and a stop during it r
 test('documents that report before the recorder starts are ignored', async (t) => {
   const outputPath = await setup(t);
   const page = fakePage();
-  const capture = await installAudioCapture(page, outputPath);
+  const capture = await install(page, outputPath);
   let calls = 0;
   capture.onOtherDocument(() => { calls += 1; });
   await page.bindings.get('__minutesAudioDocument__')('500-joinflow');
@@ -215,7 +228,7 @@ test('a document reported from an embedded frame is ignored', async (t) => {
 test('a replacement document that reports while the recorder starts, before anyone listens, is not lost', async (t) => {
   const outputPath = await setup(t);
   const page = fakePage();
-  const capture = await installAudioCapture(page, outputPath);
+  const capture = await install(page, outputPath);
   const report = page.bindings.get('__minutesAudioDocument__');
   // The replacement reports while start() is still answering for the original document.
   page.evaluate = async (expression) => {
@@ -235,7 +248,7 @@ test('a replacement document that reports while the recorder starts, before anyo
 test('an earlier document that reports while the recorder starts in its replacement is not an interruption', async (t) => {
   const outputPath = await setup(t);
   const page = fakePage();
-  const capture = await installAudioCapture(page, outputPath);
+  const capture = await install(page, outputPath);
   const report = page.bindings.get('__minutesAudioDocument__');
   // The join flow's last document reports late, while start() runs in the meeting document that replaced it.
   page.evaluate = async (expression) => {
@@ -259,7 +272,7 @@ test('an earlier document that reports while the recorder starts in its replacem
 test('after the start a new document counts whatever its time origin, so a clock set back cannot hide it', async (t) => {
   const outputPath = await setup(t);
   const page = fakePage();
-  const capture = await installAudioCapture(page, outputPath);
+  const capture = await install(page, outputPath);
   const report = page.bindings.get('__minutesAudioDocument__');
   await report('500-joinflow');
   await capture.begin();
@@ -276,7 +289,7 @@ test('after the start a new document counts whatever its time origin, so a clock
 test('a reload during the start is caught by asking the page, even when its id looks older', async (t) => {
   const outputPath = await setup(t);
   const page = fakePage();
-  const capture = await installAudioCapture(page, outputPath);
+  const capture = await install(page, outputPath);
   const report = page.bindings.get('__minutesAudioDocument__');
   // The clock was set back before the reload, so the replacement's id sorts before the recorder's.
   page.evaluate = async (expression) => {
@@ -295,7 +308,7 @@ test('a reload during the start is caught by asking the page, even when its id l
 test('after an ambiguous report during the start, a slow page holds neither the start nor a false failure', async (t) => {
   const outputPath = await setup(t);
   const page = fakePage();
-  const capture = await installAudioCapture(page, outputPath);
+  const capture = await install(page, outputPath);
   const report = page.bindings.get('__minutesAudioDocument__');
   let answer;
   page.evaluate = async (expression) => {
@@ -317,7 +330,7 @@ test('after an ambiguous report during the start, a slow page holds neither the 
   assert.equal(calls, 0);
 
   const replaced = fakePage();
-  const second = await installAudioCapture(replaced, await setup(t));
+  const second = await install(replaced, await setup(t));
   const reportReplaced = replaced.bindings.get('__minutesAudioDocument__');
   replaced.evaluate = async (expression) => {
     if (expression.includes('.id()')) return new Promise((resolve) => setTimeout(() => resolve('2000-replacement'), 10));
@@ -353,7 +366,7 @@ test('a last write that is still under way at the stop and then fails is not a s
     setImmediate(() => stream.emit('open'));
     return stream;
   };
-  const capture = await installAudioCapture(page, outputPath, { openStream });
+  const capture = await install(page, outputPath, { openStream });
   await capture.begin();
   await page.bindings.get('__minutesAudioTrack__')();
   await page.bindings.get('__minutesAudioChunk__')(Buffer.from('audio').toString('base64'));
