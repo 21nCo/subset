@@ -459,6 +459,81 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(enter.menuKeyEquivalent?.unicodeScalars.first?.value, UInt32(NSEnterCharacter))
     }
 
+    func testMenuBarShowsTheRecordingSignWithItsTime() throws {
+        let appState = AppState()
+        appState.presentsErrors = false
+        let controller = StatusMenuController(appState: appState)
+        defer { NSStatusBar.system.removeStatusItem(controller.statusItem) }
+        let button = try XCTUnwrap(controller.statusItem.button)
+        XCTAssertTrue(button.image === MenuBarIcon.ready.image)
+        XCTAssertEqual(button.title, "")
+        XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Ready")
+
+        appState.isRecording = true
+        let recordingIcon = MenuBarIcon.recording
+        XCTAssertTrue(button.image === recordingIcon.imageBesideText)
+        XCTAssertEqual(button.image?.size.width,
+                       recordingIcon.image.size.width + MenuBarIconSpacing.sideMarkTrailingSpace)
+        XCTAssertEqual(button.image?.size.height, recordingIcon.image.size.height)
+        XCTAssertTrue(recordingIcon.imageBesideText.isTemplate)
+        XCTAssertEqual(button.title, "00:00")
+        appState.recordingDuration = 65.4
+        XCTAssertEqual(button.title, "01:05")
+        XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Recording, 01:05")
+
+        appState.isRecording = false
+        XCTAssertTrue(button.image === MenuBarIcon.ready.image)
+        XCTAssertEqual(button.title, "")
+        XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Ready")
+    }
+
+    /// No recording controls are shown here, so nothing but the recording itself runs the clock.
+    func testRecordingTimeCountsWithoutTheRecordingControls() async throws {
+        let appState = AppState()
+        appState.presentsErrors = false
+        appState.recordingDuration = 40
+        appState.isRecording = true
+        XCTAssertEqual(appState.recordingDuration, 0, "Each recording starts at zero")
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertGreaterThan(appState.recordingDuration, 0.3)
+        appState.isRecording = false
+        let stopped = appState.recordingDuration
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(appState.recordingDuration, stopped)
+    }
+
+    func testRecordingClockPausesAndStopsBeforeFinalization() throws {
+        let appState = AppState()
+        let controller = StatusMenuController(appState: appState)
+        let button = try XCTUnwrap(controller.statusItem.button)
+        appState.isRecording = true
+        appState.recordingDuration = 65.4
+
+        appState.toggleRecordingPause()
+        let paused = appState.recordingDuration
+        appState.updateRecordingClock(at: ProcessInfo.processInfo.systemUptime + 10)
+        XCTAssertEqual(appState.recordingDuration, paused)
+        XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Recording paused, 01:05")
+
+        appState.toggleRecordingPause()
+        XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Recording, 01:05")
+        appState.stopRecording()
+        XCTAssertTrue(appState.isRecording, "The file still needs finalization")
+        XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Ready")
+        let stopped = appState.recordingDuration
+        appState.updateRecordingClock(at: ProcessInfo.processInfo.systemUptime + 10)
+        XCTAssertEqual(appState.recordingDuration, stopped)
+    }
+
+    func testMenuBarImagesAreTemplatesOfOneSize() {
+        for icon in MenuBarIcon.allCases {
+            XCTAssertEqual(icon.image.size, NSSize(width: 18, height: 18), "\(icon)")
+            XCTAssertTrue(icon.image.isTemplate, "\(icon)")
+            XCTAssertEqual(Set(icon.image.representations.map(\.pixelsWide)), [18, 36], "\(icon)")
+            XCTAssertTrue(icon.image === icon.image, "\(icon)")
+        }
+    }
+
     func testRecordRequestWhileRecordingReportsTheRecordingInProgress() {
         let appState = AppState()
         appState.presentsErrors = false

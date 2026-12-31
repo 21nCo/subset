@@ -3,6 +3,8 @@ import Foundation
 
 @MainActor
 final class AppState: ObservableObject {
+    enum RecordingActivity { case ready, recording, paused }
+
     let preferences = AppPreferences.shared
     let history: HistoryStore
     private let recordingMarker: RecordingMarker
@@ -25,8 +27,23 @@ final class AppState: ObservableObject {
     var videoEditorController: VideoEditorWindowController?
     var settingsOpener: ((SettingsTab) -> Void)?
 
-    @Published var isRecording = false
+    @Published var isRecording = false {
+        didSet {
+            guard isRecording != oldValue else { return }
+            isRecording ? startRecordingClock() : stopRecordingClock()
+        }
+    }
+    @Published private(set) var recordingActivity: RecordingActivity = .ready
+    /// The unpaused time recorded so far, matching what the saved recording contains. It counts for every recording,
+    /// also with the recording controls turned off.
     @Published var recordingDuration: TimeInterval = 0
+    /// `recordingDuration` as minutes and seconds, as the menu bar and the recording controls show it.
+    nonisolated static func recordingTime(_ duration: TimeInterval) -> String {
+        let total = Int(duration)
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+    private var recordingTimer: Timer?
+    private var lastRecordingTick: TimeInterval?
     @Published var lastError: String?
     @Published var uploadProgress: Double?
     /// Global shortcuts that macOS refused to register, usually because another app owns them.
@@ -226,6 +243,7 @@ final class AppState: ObservableObject {
     func stopRecording() {
         guard !isStoppingRecording else { return }
         isStoppingRecording = true
+        stopRecordingClock()
         // Read before awaiting: a new recording may start before this one is saved. The area
         // and file belong to the recording being stopped, so a later stop can't reuse them.
         let area = recordingArea
@@ -309,6 +327,36 @@ final class AppState: ObservableObject {
         reportHistoryPersistenceError()
     }
 
+    private func startRecordingClock() {
+        recordingTimer?.invalidate()
+        recordingDuration = 0
+        lastRecordingTick = ProcessInfo.processInfo.systemUptime
+        recordingActivity = .recording
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] timer in
+            guard self != nil else { timer.invalidate(); return }
+            Task { @MainActor [weak self] in
+                self?.updateRecordingClock(at: ProcessInfo.processInfo.systemUptime)
+            }
+        }
+        // Common modes, so the time in the menu bar also runs while the menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        recordingTimer = timer
+    }
+
+    func updateRecordingClock(at uptime: TimeInterval) {
+        guard let lastRecordingTick else { return }
+        recordingDuration += uptime - lastRecordingTick
+        self.lastRecordingTick = uptime
+    }
+
+    private func stopRecordingClock() {
+        updateRecordingClock(at: ProcessInfo.processInfo.systemUptime)
+        recordingTimer?.invalidate()
+        recordingTimer = nil
+        lastRecordingTick = nil
+        if recordingActivity != .ready { recordingActivity = .ready }
+    }
+
     private func tearDownRecordingUI() {
         isRecording = false
         recordingDuration = 0
@@ -339,12 +387,19 @@ final class AppState: ObservableObject {
         Task {
             // The Record Screen shortcut can stop this recording too; Quick Access then opens
             // on the recorded display.
-            defer { if recordingArea == area { recordingArea = nil } }
             do {
+                recordingService.onUnexpectedStop = { [weak self] in self?.stopRecording() }
                 try await recordingService.start(area: area, destination: destination, format: format, preferences: preferences)
                 recordingArea = area
+                recordingDestination = destination
                 isRecording = true
                 try await Task.sleep(for: .seconds(duration))
+                guard recordingDestination == destination else { return }
+                isStoppingRecording = true
+                defer { isStoppingRecording = false }
+                recordingArea = nil
+                recordingDestination = nil
+                stopRecordingClock()
                 let result = try await recordingService.stop()
                 isRecording = false
                 guard let result else { return }
@@ -363,6 +418,16 @@ final class AppState: ObservableObject {
     #endif
 
     func toggleRecordingPause() {
+        guard recordingActivity != .ready else { return }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if recordingActivity == .recording {
+            updateRecordingClock(at: uptime)
+            lastRecordingTick = nil
+            recordingActivity = .paused
+        } else {
+            lastRecordingTick = uptime
+            recordingActivity = .recording
+        }
         recordingService.togglePause()
     }
 
