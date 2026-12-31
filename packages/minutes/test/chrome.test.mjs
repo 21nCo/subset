@@ -110,3 +110,32 @@ test('a meeting whose end screen is a new document ends as a success', async (t)
   });
   assert.deepEqual([result.state, result.reason, result.bytes, result.error], ['ended', 'meeting_ended', 5, null]);
 });
+
+test('a last write that fails after a reload is reported too, with the reload', async (t) => {
+  // The reload is known first; the write under way then fails while the file is being closed.
+  let writes = 0;
+  let failWrite;
+  const openStream = (file) => fs.createWriteStream(file, {
+    fs: {
+      open: fs.open,
+      close: fs.close,
+      write: (...args) => {
+        writes += 1;
+        if (writes > 1) failWrite = () => args.at(-1)(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }));
+        else fs.write(...args);
+      },
+    },
+  });
+  const { events, result } = await run(t, (page) => {
+    page.evaluate = async () => { setTimeout(failWrite, 20); return 'idle'; };
+    page.call('__minutesAudioChunk__', Buffer.from('more').toString('base64'));
+    page.call('__minutesAudioDocument__', '2000-reloaded');
+  }, { openStream });
+  const errors = events.filter((event) => event.type === 'error').map((event) => event.message);
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /^The meeting page reloaded after the bot joined, so the recording stopped there\.$/);
+  // The app and `status` show the last error, so it names both causes.
+  assert.match(errors[1], /^The meeting page reloaded .* may also be incomplete \(5 bytes saved\): The disk is full/);
+  assert.deepEqual([result.state, result.reason, result.error.code, result.error.message], ['failed', 'failed', 'capture_failed', errors[1]]);
+  assert.equal(await readFile(result.path, 'utf8'), 'audio');
+});
