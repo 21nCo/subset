@@ -28,9 +28,13 @@ struct MenuBarStatus: Equatable {
     /// The app and its state, for VoiceOver.
     var accessibilityLabel: String
 
-    init(isRecording: Bool, duration: TimeInterval) {
-        icon = isRecording ? .recording : .ready
-        text = isRecording ? AppState.recordingTime(duration) : ""
-        accessibilityLabel = isRecording ? "Screenshot: Recording, \(text)" : "Screenshot: Ready"
+    init(activity: AppState.RecordingActivity, duration: TimeInterval) {
+        icon = activity == .ready ? .ready : .recording
+        text = activity == .ready ? "" : AppState.recordingTime(duration)
+        accessibilityLabel = switch activity {
+        case .ready: "Screenshot: Ready"
+        case .recording: "Screenshot: Recording, \(text)"
+        case .paused: "Screenshot: Recording paused, \(text)"
+        }
     }
 }

@@ -497,6 +497,29 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(appState.recordingDuration, stopped)
     }
 
+    func testRecordingClockPausesAndStopsBeforeFinalization() throws {
+        let appState = AppState()
+        let controller = StatusMenuController(appState: appState)
+        let button = try XCTUnwrap(controller.statusItem.button)
+        appState.isRecording = true
+        appState.recordingDuration = 65.4
+
+        appState.toggleRecordingPause()
+        let paused = appState.recordingDuration
+        appState.updateRecordingClock(at: ProcessInfo.processInfo.systemUptime + 10)
+        XCTAssertEqual(appState.recordingDuration, paused)
+        XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Recording paused, 01:05")
+
+        appState.toggleRecordingPause()
+        XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Recording, 01:05")
+        appState.stopRecording()
+        XCTAssertTrue(appState.isRecording, "The file still needs finalization")
+        XCTAssertEqual(button.accessibilityLabel(), "Screenshot: Ready")
+        let stopped = appState.recordingDuration
+        appState.updateRecordingClock(at: ProcessInfo.processInfo.systemUptime + 10)
+        XCTAssertEqual(appState.recordingDuration, stopped)
+    }
+
     func testMenuBarImagesAreTemplatesOfOneSize() {
         for icon in MenuBarIcon.allCases {
             XCTAssertEqual(icon.image.size, NSSize(width: 18, height: 18), "\(icon)")

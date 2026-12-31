@@ -15,8 +15,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         statusItem.button?.toolTip = "Screenshot"
         statusItem.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .regular), weight: .regular)
         // The recorded time changes several times a second, the text only once.
-        statusUpdates = appState.$isRecording.combineLatest(appState.$recordingDuration)
-            .map { MenuBarStatus(isRecording: $0, duration: $1) }
+        statusUpdates = appState.$recordingActivity.combineLatest(appState.$recordingDuration)
+            .map { MenuBarStatus(activity: $0, duration: $1) }
             .removeDuplicates()
             .sink { [weak self] in self?.show($0) }
         menu.delegate = self
