@@ -34,7 +34,7 @@ enum MenuBarIcon: String, CaseIterable {
         }
     }
 
-    /// The template image, 18 by 18 points. The label is drawn again every second, so each image is made once and kept.
+    /// The template image, 18 by 18 points. The countdown draws the label again every second, so each image is made once and kept.
     @MainActor var image: NSImage {
         if let image = Self.images[self] { return image }
         guard let image = Bundle(for: AppDelegate.self).image(forResource: rawValue) else {
