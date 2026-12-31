@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -32,6 +32,21 @@ test('evicting a lasting browser to admit a temporary one survives a restart', a
   assert.equal(restarted.accepts(header(oldest.cookie, named), oldest.key, named), null);
   assert.equal(restarted.accepts(header(temporary.cookie, named), temporary.key, named), null);
   assert.equal(restarted.list().length, 19);
+});
+
+test('a browser is admitted for this run when an eviction can neither be saved nor cleared', async (t) => {
+  const { file, clock, make } = await fixture(t);
+  const browsers = make();
+  const oldest = await browsers.add({ name: 'Safari', https: true, lasting: true });
+  clock.at++;
+  for (let index = 0; index < 19; index++) await browsers.add({ name: null, https: true, lasting: true });
+  await rm(file);
+  await mkdir(file);
+
+  const added = await browsers.add({ name: 'Firefox', https: true, lasting: true });
+  assert.equal(added.lasting, false);
+  assert.equal(browsers.accepts(header(added.cookie, named), added.key, named), added.id);
+  assert.equal(browsers.accepts(header(oldest.cookie, named), oldest.key, named), null);
 });
 
 test('a browser needs its own cookie and its own page key together, on the address it was allowed for', async (t) => {

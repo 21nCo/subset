@@ -96,7 +96,7 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       // One that cannot be written is let in all the same, until the program stops.
       if (lasting || evictedLasting) await save().catch(async () => {
         record.lasting = false;
-        if (evictedLasting) await rm(file, { force: true });
+        if (evictedLasting) await rm(file, { force: true }).catch(() => {});
       });
       return { id, cookie, key, lasting: record.lasting };
     },

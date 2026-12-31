@@ -152,7 +152,10 @@ export function createAccounts({
     accountFiles: [...new Set([join(directory, name), profilesFile])].map((file) => [file, Array.isArray]).concat([[accountsFile(directory), validAccounts]]) });
   const keyChanges = changesOf(basename(profilesFile));
   async function otherKeyChanges() {
-    const names = await readdir(directory);
+    const names = await readdir(directory).catch((error) => {
+      if (error?.code === 'ENOENT') return [];
+      throw error;
+    });
     return names.filter((name) => name.startsWith(listName) && !isStateCopy(name) && name !== listName + basename(profilesFile))
       .map((name) => changesOf(name.slice(listName.length)));
   }
