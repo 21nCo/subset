@@ -243,7 +243,7 @@
     {@render header()}
     <div class="display-readout">
       <span class="label" class:step={model.isStep}>{model.label}</span>
-      <span class="time" role="timer">{model.time}</span>
+      <span class="time" style:--time-length={model.time.length} role="timer">{model.time}</span>
       <span class="meta">{[model.position, model.detail, model.next && `Next ${model.next.label} ${model.next.duration}`].filter(Boolean).join(' · ')}</span>
     </div>
     {@render controls('md')}
@@ -359,15 +359,16 @@
   /* Display: large digits, the phase as an uppercase label, a progress edge along the bottom. */
   .style-display { padding-bottom: var(--ui-space-5); background: linear-gradient(180deg, var(--phase-tint), transparent 65%), var(--ui-color-surface-raised); }
   /* Two columns only where the board fits two (the list is a size container): on a phone the tile stays one wide. */
-  @container (min-width: 31rem) {
+  @container timer-list (min-width: 31rem) {
     .wide { grid-column: span 2; }
     .style-display.wide .label { font-size: var(--ui-font-size-xl); letter-spacing: 0.02em; text-transform: none; }
-    .style-display.wide .time { font-size: 7.5rem; }
+    .style-display.wide .time { font-size: min(7.5rem, calc(192cqi / var(--time-length))); }
   }
-  .display-readout { display: grid; gap: var(--ui-space-1); }
+  /* A size container: a long time shrinks to the width of its card. */
+  .display-readout { container-type: inline-size; display: grid; gap: var(--ui-space-1); }
   .style-display .label { font-size: var(--ui-font-size-xs); font-weight: var(--ui-font-weight-bold); letter-spacing: 0.12em; text-transform: uppercase; }
-  .style-display .time { font-size: 4rem; font-weight: var(--ui-font-weight-medium); }
-  .compact.style-display .time { font-size: 3rem; }
+  .style-display .time { font-size: min(4rem, calc(192cqi / var(--time-length))); font-weight: var(--ui-font-weight-medium); }
+  .compact.style-display .time { font-size: min(3rem, calc(192cqi / var(--time-length))); }
   .style-display .meta { font-size: var(--ui-font-size-sm); color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
   .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; overflow: hidden; border-radius: 0 0 var(--ui-radius-panel) var(--ui-radius-panel); background: var(--ui-color-surface-sunken); }
   .edge span { display: block; height: 100%; background: var(--phase); }
@@ -380,8 +381,10 @@
   .dial circle { fill: none; stroke-width: 4; }
   .track { stroke: var(--ui-color-surface-sunken); }
   .arc { stroke: var(--phase); stroke-linecap: round; transition: stroke-dashoffset 250ms linear; }
-  .style-ring .time { position: relative; font-size: 1.5rem; font-weight: var(--ui-font-weight-medium); }
+  .style-ring .time { position: relative; font-size: min(1.5rem, 28cqi); font-weight: var(--ui-font-weight-medium); }
   .style-ring .long-time { font-size: min(1.5rem, calc(120cqi / var(--time-length))); }
+  /* In a dial this small every time is under 24px, too small to count as large text. */
+  @container (max-width: 5.35rem) { .card[data-status='paused'] .time { color: var(--ui-color-text-secondary); } }
   .ring-side { flex: 1; align-self: stretch; min-width: 0; display: flex; flex-direction: column; gap: var(--ui-space-1); }
   .style-ring .label { font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
   .style-ring .meta { font-size: var(--ui-font-size-sm); color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
