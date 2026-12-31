@@ -227,7 +227,7 @@ The server accepts only the name that this start got, `127.0.0.1` and `localhost
 
 An allowed browser has to ask again after Usage stops. Nothing about it is written to disk.
 
-Where no window can be shown, such as on Windows, over SSH or on Linux without `zenity` or `kdialog`, run `subset usage serve --no-open` and open the link it prints in that browser. This also works while Usage is running.
+Over SSH or on Linux without `zenity` or `kdialog`, run `subset usage serve --no-open` and open the link it prints in that browser. This also works while Usage is running. On Windows, stop Usage if it is running, then start it again with `subset usage serve --no-open` and open the new one-time link.
 
 ## Start when you log in
 
@@ -253,7 +253,7 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 - Managed Codex homes, quota snapshots, collector files and history live in `~/.local/share/subset/` by default. Set `SUBSET_USAGE_DATA_DIR` to change it.
 - **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys, ChatGPT accounts connected through the browser, and saved quota snapshots work independently of this setting.
 - Installing a collector edits the CLI's settings only when you ask. It keeps a backup and continues to run your previous status line. Collectors require macOS or Linux. Reading the Cursor app sign-in is unavailable on Windows.
-- If the dashboard has lost its session, choose **Use this browser**, or run the command you started it with again. On macOS it opens the dashboard in your default browser. On Linux and Windows, use the printed link if the browser does not open the dashboard. The page names `subset usage` or `subset-usage`; with npx, run `npx subset.dev usage`. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
+- If the dashboard has lost its session on Windows, stop Usage and start it again, then open the new one-time link. On macOS or Linux, choose **Use this browser** or run the command you started it with again. On macOS it opens the dashboard in your default browser. On Linux, open the printed link if the browser does not open the dashboard. The page names `subset usage` or `subset-usage`. With npx, run `npx subset.dev usage`. On macOS and Linux, you can reconnect to an already running server with the same settings. To start it with a different environment or different options, stop the running server first.
 
 ## Superfunctions packages
 
