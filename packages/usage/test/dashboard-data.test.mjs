@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runnerImport } from 'vite';
-import { isUsageStatus } from '../dist/index.js';
+import { isUsageStatus, usageText } from '../dist/index.js';
 import { isUsageHistory } from '../dist/history.js';
 import { isMeasureHistory } from '../dist/measure-history.js';
 import { catalog } from '../dist/providers/catalog.js';
@@ -26,8 +26,8 @@ test('fixture uses both wire histories, catalog fields, and a tolerant frame for
   assert.ok(isUsageHistory(data.history));
   assert.ok(isMeasureHistory(data.measures));
   assert.equal(read({}), null);
-  assert.equal(m.omittedText(result.hidden), '2 accounts are not shown');
-  assert.equal(m.omittedText(read(dashboardAccounts().status).hidden), '');
+  assert.equal(m.omittedText(result.newer), '2 accounts are not shown');
+  assert.equal(m.omittedText(read(dashboardAccounts().status).newer), '');
   assert.equal(m.hiddenText(result.hiddenOnes), '1 hidden account not counted');
   assert.equal(find('hidden').pinned, true);
   assert.ok(!m.groupByProvider(result.accounts).flatMap((g) => g.accounts).includes(find('hidden')));
@@ -216,6 +216,16 @@ test('quota trends, reset marks and pace use the chosen percentage and retain th
   assert.equal(m.paceOf(find('side').quota[0], 'used'), null);
 });
 
+test('missing readings before a reset hold the last value and draw no slow climb', () => {
+  const hour = 3_600_000;
+  const account = { quota: [{ label: 'Weekly', past: [[now - 9 * hour, 60], [now - 8 * hour, 70], [now - hour, 5], [now, 8]] }] };
+  for (const [percent, before, after] of [['left', 30, 95], ['used', 70, 5]]) {
+    const [{ points, line }] = trends.quotaTrend(account, '48h', percent, undefined, now).series;
+    assert.equal(points.length, 4, 'the readings stay as they are');
+    assert.deepEqual(line, [points[0], points[1], { value: [now - hour - 1, before], symbol: 'none' }, [now - hour, after], points[3]]);
+  }
+});
+
 test('two whole spends keep separate labels, times and periods, and a negative budget does not create a balance', () => {
   const [credit, grant, spend, budget] = raw('router').measures;
   const outside = { ...spend, id: 'outside', label: 'Unknown period', amount: 8, periodStart: null, periodEnd: null };
@@ -329,6 +339,15 @@ test('reported zero budgets stay in the limits and keep the reported spend', () 
   }
 });
 
+test('a half used quota that runs out before its reset is among the limits, in the words of the provider page', () => {
+  const at = (used) => change('current', { windows: [{ ...raw('current').windows[0], durationMinutes: 7 * 1440, usedPercent: used,
+    remainingPercent: 100 - used, resetsAt: new Date(now + 5 * 86_400_000).toISOString() }] });
+  const [fast] = m.limits([at(50)]);
+  assert.equal(fast.early, 'Runs out in 2d');
+  assert.equal(fast.early, m.paceOf(fast.account.quota[0], 'left').text);
+  assert.equal(m.limits([at(10)])[0].early, undefined);
+});
+
 test('quota values retain fractional room and use actual thresholds', () => {
   for (const used of [0.4, 84.6, 99.6, 100]) {
     const window = { ...raw('current').windows[0], usedPercent: used, remainingPercent: 100 - used };
@@ -363,4 +382,54 @@ test('recent order finds the latest increase even when that window is absent fro
     [second.id]: { other: points(now - 3_600_000) },
   } };
   assert.deepEqual(sorted([second, first], 'recent', history, now).map(({ id }) => id), [first.id, second.id]);
+});
+
+test('an account whose collector has not run yet waits for its program, and only a real missing answer says so', () => {
+  const missing = { code: 'snapshot_read_failed', kind: 'bad_answer', message: 'Could not read the configured snapshot file.' };
+  const shown = (error, collector, provider = 'claude-code', patch = {}) => liveAccount({ id: 'one', provider, label: 'Work', source: 'Claude Code status-line snapshot', plan: null, observedAt: null,
+    state: 'unavailable', windows: [], resetCredits: null, errors: [error], ...patch }, undefined, now, undefined, { id: 'one', provider, label: 'Work', collector });
+  const fresh = { state: 'installed', settingsFile: '~/example/settings.json', chained: false, lastRun: null };
+  for (const [provider, name] of [['claude-code', 'Claude Code'], ['antigravity', 'Antigravity CLI']]) for (const error of [missing, { code: 'claude_awaiting_snapshot', message: 'Signed in.' }]) {
+    const account = shown(error, fresh, provider);
+    assert.deepEqual([account.state, account.waitsFor, m.stateText(account), account.why], ['waiting', name, `Waiting for ${name}`, undefined]);
+    assert.equal(m.problemText(account), `Waiting for ${name}. Restart it and send one message; the numbers then appear here.`);
+  }
+  for (const account of [shown({ ...missing, code: 'invalid_snapshot' }, fresh), shown(missing, { ...fresh, lastRun: { at: new Date(now).toISOString(), result: 'saved' } }),
+    shown({ code: 'claude_request_failed', kind: 'provider_down', message: 'Could not read.' }, fresh), shown(missing, { ...fresh, state: 'replaced' })]) {
+    assert.deepEqual([account.state, account.waitsFor, m.stateText(account)], ['down', undefined, 'No answer']);
+  }
+});
+
+test('an account that reads a sign-in says that the sign-in was refused, never that a key is to be made', () => {
+  const tools = Object.values(catalog).filter(({ signIn }) => signIn !== 'env-key');
+  assert.equal(tools.length, 11);
+  const refused = (provider, message, patch = {}) => ({ id: 'one', provider, label: 'Work', source: 'Local sign-in', plan: null, observedAt: null,
+    state: 'unauthorized', windows: [], resetCredits: null, errors: [{ code: 'example_unauthorized', kind: 'key_rejected', message }], ...patch });
+  const values = { observedAt: new Date(now - 7_200_000).toISOString(), windows: raw('current').windows };
+  for (const { id, credentials } of tools) for (const patch of [{}, values]) {
+    const profile = { id: 'one', provider: id, label: 'Work' };
+    for (const given of [profile, undefined]) {
+      const account = liveAccount(refused(id, 'The service rejected this sign-in. Open the tool to sign in again.', patch), undefined, now, undefined, given);
+      assert.deepEqual([account.state, m.STATE[account.state].label, account.why], ['sign-in-refused', 'Sign-in refused', 'sign in again'], id);
+      assert.equal(account.problem, 'The service rejected this sign-in. Open the tool to sign in again.');
+      assert.equal(m.needsKey(account), false);
+      assert.equal(m.outdated(account), true);
+    }
+    const status = { schemaVersion: 1, accounts: [refused(id, 'The service rejected this sign-in.', values)] };
+    assert.match(usageText(status, new Date(now)), /; Sign-in refused/);
+    if (!credentials.length) continue;
+    // The same tool read with a key: its message names the key, also where the page has no profile to look at.
+    const keyed = refused(id, 'The service rejected this key. Check the key and restart Subset.', patch);
+    const variable = credentials[0].suggestedEnv;
+    for (const given of [{ ...profile, credentials: { [credentials[0].slot]: variable } }, undefined]) {
+      const account = liveAccount(keyed, undefined, now, undefined, given);
+      assert.deepEqual([account.state, account.why], ['key-refused', 'make a new key'], id);
+    }
+    assert.match(usageText({ schemaVersion: 1, accounts: [{ ...keyed, ...values }] }, new Date(now)), /; Key refused/);
+  }
+  // Nobody is signed in: that is not a refusal.
+  for (const [provider, code] of [['amp', 'amp_signed_out'], ['codex-chatgpt', 'unauthorized']]) {
+    const account = liveAccount(refused(provider, 'Not signed in.', { errors: [{ code, kind: 'key_rejected', message: 'Not signed in.' }] }), undefined, now);
+    assert.deepEqual([account.state, account.why], ['signed-out', 'sign in again']);
+  }
 });

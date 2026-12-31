@@ -62,15 +62,15 @@ test('overlapping answers, older observations and a failed refresh keep the last
   await fast;
   first.resolve({ ...snapshot, status: { ...snapshot.status, accounts: [] } });
   await slow;
-  assert.equal(store.hidden, 2);
-  assert.equal(store.hiddenOnes, 1);
+  assert.equal(store.newer, 2);
+  assert.deepEqual(store.hiddenOnes.map(({ id }) => id), ['hidden']);
   assert.equal(store.first || store.busy, false);
   const previous = store.find('router').spend.amount;
   store.receive({ ...snapshot, status: { ...snapshot.status, generatedAt: new Date(previewTime - 1).toISOString(), accounts: [] } });
   store.client.status = async () => { throw new Error('untrusted detail'); };
   await store.refresh();
   assert.equal(store.find('router').spend.amount, previous);
-  assert.equal(store.error, 'Status service is unavailable.');
+  assert.equal(store.error, 'Subset Usage doesn’t answer. If it has stopped, start it again.');
   assert.equal(await store.pin('current'), false);
   assert.equal(await store.remove('current'), false);
   assert.equal(await store.useReset('current'), false);
@@ -115,12 +115,79 @@ test('preserves each browser’s settings, migrates existing pins only once and 
   assert.equal(get('autoRefresh'), '15');
 });
 
+test('the tile size is Medium until chosen, for all kinds or for one alone', (t) => {
+  const get = storage(t, { look: '{"bars":"dots","percent":"left","trends":true,"kinds":{"coding":{"bars":"line"}}}' });
+  const store = make();
+  assert.deepEqual([store.tileSize, store.lookOf('coding').tileSize, store.bars], ['medium', 'medium', 'dots']);
+  store.setLook('coding', { tileSize: 'large' });
+  assert.deepEqual([store.lookOf('coding').tileSize, store.lookOf('ai').tileSize, store.lookOf(null).tileSize], ['large', 'medium', 'medium']);
+  store.remember();
+  assert.deepEqual(JSON.parse(get('look')).kinds.coding, { bars: 'line', tileSize: 'large' });
+  assert.equal(make().lookOf('coding').tileSize, 'large');
+  store.setLook(null, { tileSize: 'small' });
+  assert.equal(store.lookOf('coding').tileSize, 'small');
+  store.setDensity('compact');
+  assert.equal(store.tileSize, 'small');
+  store.remember();
+  assert.deepEqual([make().tileSize, make().density], ['small', 'compact']);
+  for (const tileSize of ['huge', 3, null]) {
+    localStorage.setItem('subset.usage.look', JSON.stringify({ tileSize }));
+    assert.equal(make().tileSize, 'medium');
+  }
+  localStorage.setItem('subset.usage.look', JSON.stringify({ tileSize: 'large', kinds: { coding: { tileSize: 'huge' } } }));
+  assert.deepEqual([make().lookOf('coding').tileSize, make().lookOf('ai').tileSize], ['medium', 'large']);
+});
+
 test('malformed choices and storage denial use defaults and keep the view usable', (t) => {
   storage(t, { look: '{"bars":"unknown","kinds":null}', appearance: '{', autoRefresh: '20' });
   const store = make();
   assert.deepEqual([store.bars, store.appearance.mode, store.autoRefresh], ['segments', 'system', '5']);
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('disabled'); } });
   assert.doesNotThrow(() => make().remember());
+});
+
+test('hide and show save only visibility, keep a pin and offer Undo for ten seconds', async (t) => {
+  storage(t, { look: '{"density":"compact"}' });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = [];
+  let saves = true;
+  const store = make({ patch: async (...args) => {
+    calls.push(args);
+    if (!saves) throw new Error('Test write failed');
+  } });
+  delete store.say;
+  await store.refresh();
+  assert.equal(store.density, 'compact');
+  store.remember();
+  assert.equal(make().density, 'compact');
+  assert.equal(new UsageStore({ status: async () => {} }).density, 'comfortable');
+  const originalSpend = store.visible.find(({ id }) => id === 'router').spend.amount;
+  const reading = pending();
+  store.client.status = () => reading.promise;
+  const refresh = store.refresh();
+  assert.equal(await store.hide('router'), true);
+  reading.resolve({ ...snapshot, status: { ...snapshot.status, generatedAt: new Date(Date.parse(snapshot.status.generatedAt) + 1000).toISOString() } });
+  await refresh;
+  assert.equal(store.syncedAt, Date.parse(snapshot.status.generatedAt) + 1000);
+  assert.ok(!store.visible.some(({ id }) => id === 'router'));
+  assert.ok(store.find('router').pinned);
+  const copy = store.visible.find(({ id }) => id === 'copy');
+  assert.equal(copy.sameAsId, undefined);
+  assert.equal(copy.spend.amount, originalSpend);
+  store.say('Updated another setting');
+  t.mock.timers.tick(9999);
+  assert.equal(store.undoId, 'router');
+  t.mock.timers.tick(1);
+  assert.equal(store.undoId, null);
+  assert.equal(store.toast, '');
+  saves = false;
+  assert.equal(await store.show(['router']), false);
+  assert.match(store.toast, /Could not show/);
+  assert.ok(store.find('router').hidden);
+  saves = true;
+  assert.equal(await store.show(['router']), true);
+  assert.ok(store.visible.some(({ id, pinned }) => id === 'router' && pinned));
+  assert.deepEqual(calls, [['router', { hidden: true }], ['router', { hidden: false }], ['router', { hidden: false }]]);
 });
 
 test('clearing both histories wins over in-flight reads and the clock advances freshness without a new request', async (t) => {
@@ -154,7 +221,7 @@ test('opting out drops old usage even when the status fetch fails', async (t) =>
   assert.equal(store.find('current')?.state, 'no-reading');
   assert.equal(store.accounts.some(({ id }) => id === 'current'), false);
   assert.equal(store.history?.series.current, undefined);
-  assert.equal(store.error, 'Status service is unavailable.');
+  assert.equal(store.error, 'Subset Usage doesn’t answer. If it has stopped, start it again.');
 });
 
 test('local actions use real IDs and retry a lost reset response with the same request ID', async (t) => {
@@ -255,12 +322,13 @@ test('the visible tab alone refreshes on its interval, with rearming and teardow
   assert.equal(timers.size, 0);
 });
 
-test('setup refuses pasted keys, validates IDs and checks the exact two-slot body before adding', async (t) => {
+test('the form for a variable refuses pasted keys, validates IDs and checks the exact two-slot body before adding', async (t) => {
   storage(t);
   const calls = [];
   const store = make({ check: async (body) => { calls.push(['check', body]); return { state: 'ok', errors: [], gives: ['credit'] }; },
     add: async (body) => { calls.push(['add', body]); return { id: 'example' }; } });
   const form = new SetupForm(store, 'vercel-ai-gateway');
+  form.method('env');
   await store.loadOptions();
   assert.deepEqual(form.fields.map(({ slot, required }) => [slot, required]), [['gateway', true], ['team', false]]);
   assert.ok(form.fields.every((field) => field.alsoAllows));
@@ -295,6 +363,7 @@ test('refusal and editing while checking never add an unchecked account', async 
   const store = make({ check: async () => ({ state: 'unauthorized', errors: [{ kind: 'key_rejected' }], gives: [] }),
     add: async () => { added++; return { id: 'example' }; } });
   const form = new SetupForm(store, 'openrouter');
+  form.method('env');
   await store.loadOptions();
   form.pick('key', 'OPENROUTER_BILLING_KEY');
   assert.equal(await form.submit(), false);
@@ -351,6 +420,7 @@ test('setup blocks a refused optional second key and survives a failed variable 
   const store = make({ check: async () => ({ state: 'partial', errors: [{ kind: 'key_rejected' }], gives: ['credit'] }),
     add: async () => { adds++; return { id: 'example' }; } });
   const form = new SetupForm(store, 'vercel-ai-gateway');
+  form.method('env');
   await store.loadOptions();
   form.pick('gateway', 'AI_GATEWAY_STUDIO_KEY');
   form.pick('team', 'VERCEL_TEAM_TOKEN');

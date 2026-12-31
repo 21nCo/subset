@@ -4,14 +4,17 @@ Track quota, reset times, balances and spend from a dashboard on your computer. 
 
 ## Use
 
-Requires Node.js 22 or later.
+Requires Node.js 22.13 or later.
 
 ```sh
+npm install -g subset.dev
 subset usage
 subset usage status
 ```
 
-`npx subset.dev usage …` works without installing the launcher. To use the provider support in this checkout, run `npm run build:usage` from the repository root with dependencies installed. Then run one of these commands from the same folder.
+`npx subset.dev usage …` works without installing the launcher. If you installed `@subset.dev/usage` itself, its command is `subset-usage`: run that wherever this page says `subset usage`.
+
+To use the provider support in this checkout, run `npm run build:usage` from the repository root with dependencies installed. Then run one of these commands from the same folder.
 
 ```sh
 node packages/usage-cli/dist/cli.mjs serve
@@ -58,13 +61,17 @@ For Vercel AI Gateway budgets, use a team role that can view budgets. Contributo
 
 ## Get the keys
 
-Make the key at the provider, put it in an environment variable, then enter the name of that variable in **Add account**. The form shows these same steps. On Windows, stop Subset, add the variable under **Edit environment variables for your account** in the Start menu, and start Subset again from a new terminal.
+Make the key at the provider, then paste it in **Add account** and choose **Check and add**. Subset asks the provider first, and then keeps the key in the key store of your computer: the Keychain on a Mac, Credential Manager on Windows, the desktop's secret service on Linux. It is never written to a file, and the page never gets it back. The account's window replaces or removes it.
+
+`status`, `mcp` and the dashboard read the same key store. macOS can ask once whether Node.js may use it, and again after an update of Node.js. On a Mac, any program that runs with the same Node.js can read these keys without a question.
+
+You can keep a key in an environment variable instead, under **Advanced** in the form. A computer without a key store, such as a server without a desktop, needs that. An account that uses a variable goes on working, and its window can copy the key to the key store. On Windows, stop Subset, add the variable under **Edit environment variables for your account** in the Start menu, and start Subset again from a new terminal.
 
 ### Set the variable
 
 1. If Subset is running, stop it with Ctrl-C in its terminal. In that terminal, run `read -rs OPENROUTER_BILLING_KEY && export OPENROUTER_BILLING_KEY`
 2. Paste the key and press Enter. Nothing is shown, and the variable lives only in this terminal.
-3. Start Subset again from this terminal. Enter only the variable name in the form, never the key.
+3. Start Subset again from this terminal. Enter the variable name in the form.
 
 ### OpenRouter
 
@@ -162,12 +169,13 @@ Make the key at the provider, put it in an environment variable, then enter the 
 
 ## Add two accounts
 
-1. Set the two keys where Subset runs, for example in `WORK_OPENROUTER_BILLING_KEY` and `PERSONAL_OPENROUTER_BILLING_KEY`. Use a separate key for each account. The variable name must contain the provider word between underscores. Vercel AI Gateway uses `AI_GATEWAY` for its gateway key and `VERCEL` for its separate team token.
-2. Restart Subset after setting or changing a variable. Start it from the environment that has both variables. If you use an MCP host, restart its Usage server too.
-3. In **Accounts**, choose **Add account**, then **OpenRouter**. Give the work account a name and enter `WORK_OPENROUTER_BILLING_KEY` in **Variable name**. For workspace budgets, also enter the workspace ID or short name. Choose **Check and add**.
-4. Repeat with `PERSONAL_OPENROUTER_BILLING_KEY` and a different name. Enter variable names only. Keep the key values in your environment.
+1. Make a key for each account.
+2. In **Accounts**, choose **Add account**, then **OpenRouter**. Give the work account a name, paste its key and choose **Check and add**. For workspace budgets, also enter the workspace ID or short name.
+3. Repeat with the other key and a different name.
 
-You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.json`**. The eleven new providers are saved in `usage-accounts.json` beside `codex-profiles.json` (by default in `~/.config/subset/`). It stores variable names, account names and any required IDs. It has the form `{ "schemaVersion": 1, "accounts": [] }`. When using `SUBSET_USAGE_PROFILES_FILE`, the directory of that file determines where Subset looks for `usage-accounts.json`. Two profiles files in the same directory share one `usage-accounts.json`.
+With variables, use one for each account, for example `WORK_OPENROUTER_BILLING_KEY` and `PERSONAL_OPENROUTER_BILLING_KEY`. The name must contain the provider word between underscores. Vercel AI Gateway uses `AI_GATEWAY` for its gateway key and `VERCEL` for its separate team token. Restart Subset after setting or changing a variable, and an MCP host's Usage server too.
+
+You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.json`**. The eleven new providers are saved in `usage-accounts.json` beside `codex-profiles.json` (by default in `~/.config/subset/`). It stores variable names, account names, any required IDs and, for a key in the key store, a reference that is no use without that store. It has the form `{ "schemaVersion": 1, "accounts": [] }`. When using `SUBSET_USAGE_PROFILES_FILE`, the directory of that file determines where Subset looks for `usage-accounts.json`. Two profiles files in the same directory share one `usage-accounts.json`.
 
 ## Refresh and history
 
@@ -196,20 +204,34 @@ While the dashboard is open, it records quota percentages in `usage-history.json
 
 ## Address
 
-`subset usage serve` uses DevFn for `https://subset-usage.localhost`. The first time it runs in a terminal, DevFn may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx @devfn/cli setup`. [DevFn proxy](https://www.npmjs.com/package/@devfn/proxy)
+Starting in Usage 0.5.0, `subset usage serve` uses Devroll for `https://usage.localhost`. Update any bookmarks for `https://subset-usage.localhost`. The address `http://subset-usage.localhost` with a port shows a page that names the new one. The first time it runs in a terminal, Devroll may ask to set up its proxy, use local port 443 and trust a certificate authority kept on this computer. If you want to run setup later, use `npx devroll dev setup`. [Devroll proxy](https://www.npmjs.com/package/@devroll/dev)
+
+Devroll’s shared proxy keeps running after Usage stops so other local apps can still use it, and `npx devroll dev proxy restart` stops it once no routes are in use.
 
 Use the address the dashboard prints.
 
 | Address | When |
 | --- | --- |
-| `https://subset-usage.localhost` | DevFn is set up. |
-| `https://subset-usage.localhost:8443` | DevFn uses its own port because port 443 does not reach its proxy. |
-| `http://subset-usage.localhost:4174` | The plain name is unavailable and DevFn reports the dashboard's port. |
-| `http://127.0.0.1:4174` | The dashboard uses its loopback address when DevFn cannot supply a name. |
+| `https://usage.localhost` | Devroll is set up. |
+| `https://subset-usage.localhost` | Another program holds `usage.localhost`. The start says so. |
+| `https://usage.localhost:8443` | Devroll uses its own port because port 443 does not reach its proxy. |
+| `http://127.0.0.1:4174` | Devroll cannot supply an `https` name. |
 
 The one-time link that opens the dashboard shows the `https` address when there is one, and otherwise `http://127.0.0.1` with the dashboard's port.
 
-The server accepts only these hosts, each with its own origin. Browsers keep the view settings (such as appearance and sorting) per address, so they start from their defaults at a new one. `status`, `mcp` and `collect` do not use DevFn.
+The server accepts only the name that this start got, `127.0.0.1` and `localhost`, each with its own origin. Browsers keep the view settings (such as appearance and sorting) per address, so they start from their defaults at a new one. `status`, `mcp` and `collect` do not use Devroll.
+
+## Browsers
+
+`subset usage` opens the dashboard in your default browser on macOS. On Linux, Usage tries to open the browser and also prints a one-time link. Open the printed link if the browser does not open the dashboard. On Windows, open the printed link to sign in. A browser that opens the plain address without a session shows **Use this browser**. Your computer then asks in a window of its own, with the same four-digit code as the page. A browser is named only when it says its own name; otherwise the page says **This browser** and Settings says **Unnamed browser**. **Settings, Browsers** lists the allowed browsers and removes them; a removed one is out at once.
+
+An allowed browser has to ask again after Usage stops. Nothing about it is written to disk.
+
+Over SSH or on Linux without `zenity` or `kdialog`, run `subset usage serve --no-open` and open the link it prints in that browser. This also works while Usage is running. On Windows, stop Usage if it is running, then start it again with `subset usage serve --no-open` and open the new one-time link.
+
+## Start when you log in
+
+On a Mac, **Settings, Refresh** has a switch for this. It is off until you turn it on. It needs an installed `@subset.dev/usage` (`npm install -g @subset.dev/usage`, then `subset-usage`), because a program run through `npx` or `subset usage` can be cleaned up. It writes `~/Library/LaunchAgents/dev.subset.usage.plist` and a small program named `Subset Usage` in the data folder, opens no browser, and starts Usage at your next login. A program started this way does not see the variables of your terminal, so copy those keys to the Keychain first. Turning it off removes both files.
 
 ## MCP server
 
@@ -231,8 +253,8 @@ To use this checkout, set the command to `node` and the arguments to the absolut
 - Managed Codex homes, quota snapshots, collector files and history live in `~/.local/share/subset/` by default. Set `SUBSET_USAGE_DATA_DIR` to change it.
 - **Use local sign-ins** starts off. Turn it on in the dashboard to read the sign-ins stored by Claude Code, Codex, Amp, Factory Droid, the Cursor app, Devin, Pi, OpenCode, omp and Hermes, and the Antigravity account email. Some usage endpoints are undocumented and can change. Configured keys, ChatGPT accounts connected through the browser, and saved quota snapshots work independently of this setting.
 - Installing a collector edits the CLI's settings only when you ask. It keeps a backup and continues to run your previous status line. Collectors require macOS or Linux. Reading the Cursor app sign-in is unavailable on Windows.
-- Run `subset usage` again to get a new session link if the dashboard has lost its session. If a server is already running with the same settings, the command opens that server. To start it with a different environment or different options, stop the running server first.
+- If the dashboard has lost its session on Windows, stop Usage and start it again, then open the new one-time link. On macOS or Linux, choose **Use this browser** or run the command you started it with again. On macOS it opens the dashboard in your default browser. On Linux, open the printed link if the browser does not open the dashboard. The page names `subset usage` or `subset-usage`. With npx, run `npx subset.dev usage`. On macOS and Linux, you can reconnect to an already running server with the same settings. To start it with a different environment or different options, stop the running server first.
 
 ## Superfunctions packages
 
-Usage uses `@devfn/proxy@0.3.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Usage uses environment variables for those accounts.
+Usage uses `@devroll/dev@0.2.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain@0.1.0`, which is bundled and loads the optional `@napi-rs/keyring`.

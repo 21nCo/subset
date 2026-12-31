@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { ago, stale, aged, nextTry, problemText, readAt, readTitle, stamp, STATE, type Account } from './model.js';
+  import { ago, stale, aged, nextTry, problemText, readAt, readTitle, stamp, STATE, stateText, type Account } from './model.js';
   let { account, quiet = false, next = true, times = true, why = false }: { account: Account; /** Adds the reason in a few words. */ why?: boolean; quiet?: boolean; times?: boolean; next?: boolean } = $props();
   const state = $derived(STATE[account.state]);
 </script>
 
 {#if account.state === 'ok'}<span class="read" class:stale={stale(account)} data-ui-tip={readTitle(account)}>{#if !quiet}{stamp(readAt(account))}{/if}</span>
-{:else}<span class="wrap" data-ui-tip={problemText(account)}><span class={`state t-${state.tone}`} class:why={why && !!account.why}><i aria-hidden="true"></i><span>{state.label}{why && account.why ? `: ${account.why}` : ''}</span></span>{#if times && aged(account)}<small>Values from {ago(account.readMinAgo).toLowerCase()}</small>{:else if times && account.readMinAgo !== null && !account.nextReadAt}<small class:stale={stale(account)} data-ui-tip={readTitle(account)}>Read {stamp(readAt(account))}</small>{/if}{#if next && account.nextReadAt}<small>{nextTry(account)}</small>{/if}</span>{/if}
+{:else}<span class="wrap" data-ui-tip={problemText(account)}><span class={`state t-${state.tone}`} class:why={why && !!account.why}><i aria-hidden="true"></i><span>{stateText(account)}{why && account.why ? `: ${account.why}` : ''}</span></span>{#if times && aged(account)}<small>Values from {ago(account.readMinAgo).toLowerCase()}</small>{:else if times && account.readMinAgo !== null && !account.nextReadAt}<small class:stale={stale(account)} data-ui-tip={readTitle(account)}>Read {stamp(readAt(account))}</small>{/if}{#if next && account.nextReadAt}<small>{nextTry(account)}</small>{/if}</span>{/if}
 
 <style>
   .read, small { font-size: var(--ui-font-size-xs); color: var(--ui-color-text-muted); white-space: nowrap; }

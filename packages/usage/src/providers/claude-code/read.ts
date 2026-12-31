@@ -45,7 +45,7 @@ async function read(profile: ClaudeProfile, ctx: PresentContext): Promise<UsageA
     if (result.kind === 'no-credential') return empty;
     return { ...empty, state: result.state, errors: [{ code: result.code, message: result.message }], retryAfterMs: result.retryAfterMs };
   }, {
-    claude_unauthorized: 'key_rejected', claude_token_expired: 'key_rejected', claude_rate_limited: 'rate_limited',
+    claude_unauthorized: 'key_rejected', claude_token_expired: 'key_rejected', claude_sign_in_unclear: 'key_rejected', claude_rate_limited: 'rate_limited',
     claude_request_failed: 'provider_down', missing_quota: 'bad_answer',
   }), { shortRefusal: true, unobservedMs: 60_000, deadlineMs: 75_000, late: () => ({ ...empty, errors: [
     { code: 'read_timed_out', kind: 'timeout', message: 'Reading this account took too long. The next refresh shows it if the read has finished.' },

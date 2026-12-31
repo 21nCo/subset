@@ -40,6 +40,8 @@ export function readAmpProfile(profile: AmpProfile, options: { ampBinary?: strin
     const key = Object.hasOwn(base, profile.credentialEnv) ? base[profile.credentialEnv] : undefined;
     if (!key) return Promise.resolve(fail('amp_missing_key', 'The configured Amp API key variable is not set for the usage server.', 'unauthorized'));
     env.AMP_API_KEY = key;
+    // In an environment made for this account the name is a reference to a stored key. The CLI has no use for it.
+    if (options.env && profile.credentialEnv !== 'AMP_API_KEY') delete env[profile.credentialEnv];
   }
   return new Promise((resolve) => {
     execFile(options.ampBinary ?? 'amp', ['usage'], { env, encoding: 'utf8', timeout: options.timeoutMs ?? 20_000, maxBuffer: 64 * 1024, killSignal: 'SIGKILL' }, (error, stdout, stderr) => {

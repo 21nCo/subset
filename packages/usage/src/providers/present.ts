@@ -113,7 +113,7 @@ export function loginAdapter(info: ProviderInfo, loginKinds: StoredLoginProfile[
       if (!ctx.localCredentials) return needsLocal(p, info.name);
       return withHints((fetch) => readStoredLoginProfile(p, { entries: ctx.entries, fetch, now: ctx.now }), {
         stored_login_missing: 'missing_key', stored_login_unreadable: 'bad_answer', stored_login_request_failed: 'provider_down',
-        stored_login_expired: 'key_rejected', stored_login_relogin: 'key_rejected', chatgpt_unauthorized: 'key_rejected',
+        stored_login_expired: 'key_rejected', stored_login_relogin: 'key_rejected', stored_login_unclear: 'key_rejected', claude_sign_in_unclear: 'key_rejected', chatgpt_unauthorized: 'key_rejected',
         claude_unauthorized: 'key_rejected', chatgpt_request_failed: 'provider_down', claude_request_failed: 'provider_down',
         chatgpt_rate_limited: 'rate_limited', claude_rate_limited: 'rate_limited', missing_limits: 'bad_answer', missing_quota: 'bad_answer',
       });

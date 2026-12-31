@@ -16,7 +16,7 @@ export const adapter: PresentAdapter<CursorProfile> = {
   },
   sourceKey: (p) => JSON.stringify([p.provider, p.credentialEnv, p.cursorUserId]),
   cacheKey: (p) => JSON.stringify([p.credentialEnv, p.cursorUserId]),
-  read: (p) => withHints((fetch) => readCursorProfile(p, { fetch }), {
+  read: (p, ctx) => withHints((fetch) => readCursorProfile(p, { fetch, env: ctx.env }), {
     missing_credentials: 'missing_key', refused_variable: 'missing_key', invalid_credentials: 'key_rejected',
     unauthorized: 'key_rejected', forbidden: 'no_permission', rate_limited: 'rate_limited', timeout: 'timeout',
     request_failed: 'provider_down', redirect_rejected: 'bad_answer', response_too_large: 'bad_answer',

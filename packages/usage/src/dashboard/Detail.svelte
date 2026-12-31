@@ -1,27 +1,48 @@
-<!-- One account in full: all measures, source, state, pin and remove. The direction decides where it sits. -->
+<!-- One account in full: all measures, source and state. The direction decides where it sits. -->
 <script lang="ts">
+  import { tick } from 'svelte'; import KeyNote from './KeyNote.svelte'; import KeyPanel from './KeyPanel.svelte'; import { aboutKey, stopText, type KeyStop } from './keys.js';
   import { provideBars } from './bars.js';
-  import TextLink from '@subset.dev/ui/components/TextLink.svelte'; import PencilSimpleIcon from 'phosphor-svelte/lib/PencilSimpleIcon'; import PushPinIcon from 'phosphor-svelte/lib/PushPinIcon';
-  import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
+  import TextLink from '@subset.dev/ui/components/TextLink.svelte'; import PencilSimpleIcon from 'phosphor-svelte/lib/PencilSimpleIcon';
   import Button from '@subset.dev/ui/components/Button.svelte'; import TextField from '@subset.dev/ui/components/TextField.svelte'; import AlsoIn from './AlsoIn.svelte';
   import Mark from './Mark.svelte'; import Measures from './Measures.svelte'; import Problem from './Problem.svelte'; import Status from './Status.svelte'; import Text from './Text.svelte'; import TrendBlock from './TrendBlock.svelte'; import { cardTrend, moneyTrends, trendLater } from './trend.js';
-  import { bankedText, collectorHint, dayStamp, upper, removalDetail, stale, statusLineJson, wrapperScript, exact, readAt, nameOf, provider, sourceText, unavailableText, type Account } from './model.js';
+  import { bankedText, collectorHint, dayStamp, upper, stale, statusLineJson, wrapperScript, exact, readAt, keepsKey, nameOf, needsKey, provider, sinceText, sourceText, unavailableText, type Account } from './model.js';
   import type { UsageStore } from './store.svelte.js';
-  let { account, store, wide = false, head = true, readonly = false }: { account: Account; store: UsageStore; wide?: boolean; head?: boolean; readonly?: boolean } = $props();
+  let { account, store, wide = false, head = true, readonly = false, onCollectorChange }: { account: Account; store: UsageStore; wide?: boolean; head?: boolean; readonly?: boolean; onCollectorChange?: () => void } = $props();
   const look = $derived(store.lookOf(provider(account.provider).category)); provideBars({ get style() { return look.bars; } });
-  let removing = $state(false); let naming = $state(false); let name = $state(''); let busy = $state(false);
+  let naming = $state(false); let name = $state(''); let busy = $state(false);
   const profile = $derived(account.profile);
   const locked = $derived(readonly || store.readonly || !profile);
   const collector = $derived(account.collector);
   const changeable = $derived(collector && ['installed', 'not-installed', 'replaced'].includes(collector.state));
+  let root = $state<HTMLElement>(); let panel = $state<'paste' | 'remove' | null>(null);
+  let copying = $state(false); let uncopied = $state.raw<KeyStop | null>(null);
+  const words = $derived(store.keys.words);
+  /** Read with a key, on a computer that can keep one. */
+  const keyable = $derived(!locked && store.keys.available && account.source.method !== 'signin' && (!!account.credentials || !!account.keys));
+  const kept = $derived(account.keys?.[provider(account.provider).credentials[0]?.slot]);
+  const was = $derived(Object.values(account.keys ?? {}).find((key) => key.variable && !key.removed)?.variable);
+  /** The key works, and is only in a variable. */
+  const byVariable = $derived(keyable && !!store.keys.keyStore && account.source.method === 'env' && !!account.credentials && !needsKey(account));
+  const replaceable = $derived(keepsKey(profile) && account.state !== 'key-locked');
+  const from = $derived(`${sourceText(account)}${kept?.since && account.state !== 'key-missing' ? `, since ${sinceText(kept.since)}` : ''}${keyable ? '.' : ''}`);
+  const open = (next: 'paste' | 'remove') => { uncopied = null; panel = next; };
+  async function shut() { panel = null; await tick(); root?.querySelector<HTMLElement>('.keys button, .problem button')?.focus(); }
+  /** From the variable into the key store. When the provider refuses that key, the field for a new one opens instead. */
+  async function copy() {
+    if (copying || store.actionBusy) return;
+    copying = true; uncopied = null;
+    const stop = await store.keys.copyKeys(account);
+    copying = false;
+    if (stop && stop.fail !== 'refused') uncopied = stop;
+    if (aboutKey(stop)) panel = 'paste';
+  }
   let renameError = $state('');
-  let removalError = $state('');
   async function rename(event: SubmitEvent) {
     event.preventDefault();
     renameError = '';
     if (!locked && await store.rename(account.id, name, (text) => { renameError = text; })) naming = false;
   }
-  const install = async () => { busy = true; if (await store.install(account.id)) removalError = ''; busy = false; };
+  const install = async () => { busy = true; if (await store.install(account.id)) onCollectorChange?.(); busy = false; };
   const trend = $derived(look.trends ? cardTrend(account, provider(account.provider).category === 'coding', look.percent, store.tabs[account.provider]) ?? moneyTrends(account)[0] : null);
 </script>
 
@@ -29,15 +50,27 @@
   <p>{label}</p><code>{value}</code><TextLink onclick={() => store.copy(value)}>Copy {label}</TextLink>
 {/snippet}
 
-<div class="detail" class:wide>
+<div class="detail" class:wide bind:this={root}>
+  {#if panel === 'remove' && keyable}<KeyPanel {account} {store} mode="remove" done={() => void shut()} />{/if}
   {#if account.state === 'newer'}<strong>{nameOf(account)}</strong><Status {account} />{:else}
   {#if head}<div class="head"><Mark id={account.provider} size={36} tile /><div>{#if locked}<strong>{provider(account.provider).name} · {nameOf(account)}</strong>{:else}<strong><TextLink variant="quiet" icon={PencilSimpleIcon} iconSize={14} class="rename" data-ui-tip="Rename" aria-label={`Rename ${nameOf(account)}`} onclick={() => { name = profile?.label ?? ''; renameError = ''; naming = !naming; }}>{provider(account.provider).name} · {nameOf(account)}</TextLink></strong>{/if}<p>{[account.tag && 'Default sign-in', account.who, account.plan].filter(Boolean).join(' · ') || 'No plan reported'}{#if account.alsoIn}<span class="also"><AlsoIn ids={account.alsoIn} /></span>{/if}</p></div><Status {account} /></div>
     {#if naming && !locked}<form onsubmit={rename}><TextField label="Account name" bind:value={name} maxlength={80} placeholder={account.who ?? provider(account.provider).name} hint={account.who ? 'Leave it empty to show the email.' : 'Shown wherever this account appears.'} />{#if renameError}<small class="t-bad" role="alert">{renameError}</small>{/if}<span><Button size="sm" variant="primary" type="submit" disabled={store.actionBusy}>Save</Button><Button size="sm" onclick={() => { naming = false; }}>Cancel</Button></span></form>{/if}{/if}
-  <Problem {account} retry={readonly || store.readonly ? undefined : (id) => void store.retry(id)} />
+  <Problem {account} paste={keyable && panel !== 'paste' ? () => open('paste') : undefined} retry={readonly || store.readonly ? undefined : (id) => void store.retry(id)} />
+  {#if panel === 'paste' && keyable}<KeyPanel {account} {store} mode="paste" done={() => void shut()} />{/if}
   <div class="body"><div class="first"><Measures {account} percent={look.percent} resets={(label) => store.resets(account.id, label)} full />{#if trend}<TrendBlock {trend} name={`${provider(account.provider).name} ${nameOf(account)}`} open={() => { store.trendId = account.id; }} />{:else if look.trends && trendLater(account)}<p class="later">{trendLater(account)}</p>{/if}</div>
     <dl>
       {#if account.banked}<div><dt>Banked</dt><dd><TextLink onclick={() => store.resets(account.id)}>{bankedText(account)}</TextLink>{account.bankedUntil ? `, next expires ${account.bankedUntil}` : ''}</dd></div>{/if}
-      <div><dt>Read from</dt><dd><Text text={sourceText(account)} /></dd></div>
+      <div><dt>Read from</dt><dd><Text text={from} />
+        {#if keyable}
+          {#if was}<p class="more"><Text text={was.same ? `Subset no longer needs \`${was.name}\`. You can remove that variable.` : `\`${was.name}\` now holds a different key. Subset uses the one in ${words.short}.`} /></p>
+          {:else if byVariable}<p class="more">This works only while the variable is set. A key in {words.short} stays.</p>{/if}
+          {#if uncopied}<div class="more"><KeyNote fail={uncopied.fail} text={stopText(provider(account.provider), uncopied, words)} /></div>{/if}
+          {#if !panel && (byVariable || was && !was.same || replaceable)}<span class="do keys">
+            {#if byVariable}<Button size="sm" aria-disabled={copying || store.actionBusy} onclick={() => void copy()}>{copying ? 'Copying…' : `Copy to ${words.short}`}</Button>
+            {:else if was && !was.same}<Button size="sm" aria-disabled={copying || store.actionBusy} onclick={() => void copy()}>{copying ? 'Copying…' : 'Use the variable’s key'}</Button>{/if}
+            {#if replaceable}{#if !needsKey(account)}<Button size="sm" onclick={() => open('paste')}>Replace key</Button>{/if}<Button size="sm" onclick={() => open('remove')}>Remove key</Button>{/if}
+          </span>{/if}
+        {/if}</dd></div>
       {#if account.scope}<div><dt>{provider(account.provider).scopeField?.label ?? 'ID'}</dt><dd>{account.scope}</dd></div>{/if}
       <div><dt>Last read</dt><dd class:stale={stale(account)}>{readAt(account) === null ? 'Not read yet' : exact(readAt(account)!)}</dd></div>
       {#if collector}<div><dt>Collector</dt><dd>{collectorHint(account, store.visible)}
@@ -58,10 +91,7 @@
       {#if account.sameAs}<div><dt>Same account</dt><dd>Also connected as {account.sameAs}. Totals count it once.</dd></div>{/if}
       {#if unavailableText(account.provider, [account])}<div><dt>Not offered</dt><dd>{unavailableText(account.provider, [account])}</dd></div>{/if}
     </dl></div>
-  {#if profile && !locked}<div class="foot">
-    {#if removing}<p>Subset forgets this account and its history. {removalDetail(profile)}</p>{#if removalError}<p class="t-bad" role="alert">{removalError}</p>{/if}<Button size="sm" onclick={() => { removing = false; }}>Keep</Button><Button size="sm" variant="danger" disabled={store.actionBusy} onclick={async () => { removalError = ''; if (await store.remove(account.id, (text) => { removalError = text; })) removing = false; }}>Remove account</Button>
-    {:else}<Button size="sm" icon={PushPinIcon} disabled={store.actionBusy} onclick={() => store.pin(account.id)}>{account.pinned ? 'Unpin' : 'Pin'}</Button><Button size="sm" icon={TrashIcon} disabled={store.actionBusy} onclick={() => { removalError = ''; removing = true; }}>Remove…</Button>{/if}
-  </div>{/if}
+
   {/if}
 </div>
 
@@ -77,6 +107,6 @@
   .first { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-4); align-content: start; }
   dl { display: grid; gap: var(--ui-space-2); align-content: start; } dl div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--ui-space-2); font-size: var(--ui-font-size-sm); } dd { min-width: 0; overflow-wrap: break-word; }
   strong :global(.rename) { white-space: normal; } strong :global(.rename svg) { color: var(--ui-color-text-muted); } .also { display: inline-flex; gap: .25rem; margin-left: .375rem; vertical-align: -2px; } form { display: grid; gap: var(--ui-space-2); } form > span { display: flex; gap: var(--ui-space-2); } .do { display: block; margin-top: var(--ui-space-2); }
-  .foot { display: flex; align-items: center; gap: var(--ui-space-2); flex-wrap: wrap; } .foot p { flex: 1 1 14rem; font-size: var(--ui-font-size-sm); color: var(--ui-color-text-secondary); }
+  dd .more { margin-top: var(--ui-space-1); font-size: var(--ui-font-size-sm); color: var(--ui-color-text-secondary); } .do.keys { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }  @media (max-width: 30rem) { .head { flex-wrap: wrap; } .head > :global(.wrap) { flex-basis: 100%; max-width: none; } }
   @container (max-width: 760px) { .wide .body { grid-template-columns: 1fr; } }
 </style>

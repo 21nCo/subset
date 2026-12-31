@@ -179,7 +179,7 @@ export async function readStoredLoginProfile(profile: StoredLoginProfile, option
   }
   try {
     if (profile.login === 'claude') {
-      const result = await fetchClaudeUsage({ id: profile.id, label: profile.label, claudeConfigDir: '' }, token, { fetch: options.fetch, app: tool });
+      const result = await fetchClaudeUsage({ id: profile.id, label: profile.label, claudeConfigDir: '' }, token, { fetch: options.fetch, app: tool, undated: !entry.expires });
       if (result.kind !== 'ok') return result.kind === 'error' ? { ...fail(result.code, result.message, result.state), retryAfterMs: result.retryAfterMs } as UsageAccount : fail('stored_login_unreadable', 'No Claude login.');
       return { ...result.account, provider: profile.provider, service: 'claude-code', source, email: result.account.email ?? entry.email ?? null };
     }
@@ -188,6 +188,7 @@ export async function readStoredLoginProfile(profile: StoredLoginProfile, option
       const response = await fetchJson('https://chatgpt.com/backend-api/wham/usage', { headers: {
         Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'subset-usage/0.0.0', ...(accountId ? { 'ChatGPT-Account-Id': accountId } : {}),
       } }, { fetch: options.fetch });
+      if ((response.status === 401 || response.status === 403) && !entry.expires) return fail('stored_login_unclear', `ChatGPT did not accept ${tool}'s login. It may have run out. Open ${tool}, or sign in again there.`, 'unauthorized');
       if (response.status === 401 || response.status === 403) return fail('chatgpt_unauthorized', `ChatGPT rejected ${tool}'s login. Open ${tool} to sign in again.`, 'unauthorized');
       if (response.status === 429) return { ...fail('chatgpt_rate_limited', 'ChatGPT is rate-limiting usage checks. Subset will try again in a few minutes.'), retryAfterMs: response.retryAfterMs } as UsageAccount;
       if (response.status !== 200 || !object(response.json)) return fail('chatgpt_request_failed', 'Could not read ChatGPT usage for this login.');

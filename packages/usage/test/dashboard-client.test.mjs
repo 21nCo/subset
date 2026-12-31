@@ -101,5 +101,9 @@ test('invalid names and IDs stop before transport, and malformed frames and miss
   await assert.rejects(client.status(), /Status response is invalid/);
   await assert.rejects(client.history(), /Invalid quota history/);
   await assert.rejects(client.measureHistory(), /Invalid measure history/);
-  await assert.rejects(httpClient(async () => new Response(null, { status: 401 })).status(), /no dashboard session/);
+  const refused = (body) => httpClient(async () => new Response(body, { status: 401 })).status();
+  for (const command of ['subset usage', 'subset-usage']) await assert.rejects(refused(JSON.stringify({ command })),
+    { message: `This page has no dashboard session. Run "${command}" again to open the dashboard in your default browser.` });
+  for (const body of [null, 'null', '{}', ...[1, '', 'subset-usage; ls', '<b>subset-usage</b>', 'rm -rf'].map((command) => JSON.stringify({ command }))])
+    await assert.rejects(refused(body), { message: 'This page has no dashboard session. Start Usage again to reopen the dashboard.' });
 });

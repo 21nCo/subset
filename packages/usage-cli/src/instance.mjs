@@ -6,7 +6,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
-import { isRecord } from './state-files.mjs';
+import { isRecord } from '@subset.dev/local-access/state-files';
 
 export const LOCK_NAME = 'usage-serve.lock';
 // The system limit on a socket path is 104 bytes on macOS and 108 on Linux.
@@ -48,7 +48,7 @@ async function runningServer(text, lockFile) {
   if (!lock) return { lockFile, pid: null, url: null, port: null, openUrl: null, details: null };
   const answer = typeof lock.socket === 'string' ? await ask(lock.socket) : null;
   if (answer === 'stopped' || (!answer && !processExists(lock.pid))) return null;
-  return { lockFile, pid: lock.pid, url: answer?.url ?? lock.url ?? null, port: answer?.port ?? lock.port ?? null, openUrl: answer?.openUrl ?? null, details: lock.details };
+  return { lockFile, pid: lock.pid, url: answer?.url ?? lock.url ?? null, port: answer?.port ?? lock.port ?? null, openUrl: answer?.openUrl ?? null, details: lock.details, version: lock.version };
 }
 
 /** Removes a stopped server's lock, unless another starting server has replaced it meanwhile. */
@@ -86,9 +86,10 @@ async function lockDirectory(directory, body, staleSockets) {
 /**
  * Takes the lock of every state directory, or returns the server that already has one as `running`.
  * `openUrl()` makes a link that opens the dashboard; it is called once per answer, after `ready()`.
- * @param {{ dataDirectory: string, directories: string[], details: Record<string, string>, openUrl: () => string }} options
+ * `version` tells a later one of another version that this one is still the old program.
+ * @param {{ dataDirectory: string, directories: string[], details: Record<string, string>, version?: string, openUrl: () => string }} options
  */
-export async function claimServe({ dataDirectory, directories, details, openUrl }) {
+export async function claimServe({ dataDirectory, directories, details, version, openUrl }) {
   const id = randomUUID();
   let address;
   let announce;
@@ -117,7 +118,7 @@ export async function claimServe({ dataDirectory, directories, details, openUrl 
     server?.unref();
   }
 
-  const lock = { schemaVersion: 1, id, pid: process.pid, socket, details };
+  const lock = { schemaVersion: 1, id, pid: process.pid, socket, details, version };
   const held = [];
   const staleSockets = [];
   const release = () => {

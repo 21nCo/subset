@@ -68,9 +68,9 @@ for (const viewport of sizes) {
       await page.keyboard.type('Field example');
       await activate(details, 'Save');
       await activate(details, 'Pin', 'Space');
-      await activate(details, 'Remove…');
+      await activate(details, 'Remove');
       await activate(details, 'Keep');
-      await activate(details, 'Remove…');
+      await activate(details, 'Remove');
       await activate(details, 'Remove account');
       await details.waitFor({ state: 'hidden' });
       assert.ok(server.requests.includes('DELETE /api/profiles/field'));

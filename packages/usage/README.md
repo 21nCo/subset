@@ -1,6 +1,6 @@
 # Subset Usage
 
-See quotas, reset times, credit balances, spend and budgets for the accounts you use. The dashboard and CLI run on your computer. Open the dashboard with `subset usage`, or get JSON with `subset usage status`. You can use `npx subset.dev usage …` without installing the launcher. See the [CLI guide](../usage-cli/README.md) to run this checkout or connect a local MCP host.
+See quotas, reset times, credit balances, spend and budgets for the accounts you use. The dashboard and CLI run on your computer. After `npm install -g subset.dev`, open the dashboard with `subset usage`, or get JSON with `subset usage status`. You can use `npx subset.dev usage …` without installing the launcher. An installed `@subset.dev/usage` package has the command `subset-usage` instead. See the [CLI guide](../usage-cli/README.md) to run this checkout or connect a local MCP host.
 
 ## Providers
 
@@ -38,10 +38,11 @@ The steps for each provider are in `getKey` in `src/providers/<id>/info.ts`, and
 
 ## Add two accounts
 
-1. Set the two keys where Subset runs, for example in `WORK_OPENROUTER_BILLING_KEY` and `PERSONAL_OPENROUTER_BILLING_KEY`. Use a separate key for each account. The variable name must contain the provider word between underscores. Vercel AI Gateway uses `AI_GATEWAY` for its gateway key and `VERCEL` for its separate team token.
-2. Restart Subset after setting or changing a variable. Start it from the environment that has both variables. If you use an MCP host, restart its Usage server too.
-3. In **Accounts**, choose **Add account**, then **OpenRouter**. Give the work account a name and enter `WORK_OPENROUTER_BILLING_KEY` in **Variable name**. For workspace budgets, also enter the workspace ID or short name. Choose **Check and add**.
-4. Repeat with `PERSONAL_OPENROUTER_BILLING_KEY` and a different name. Enter variable names only. Keep the key values in your environment.
+1. Make a key for each account.
+2. In **Accounts**, choose **Add account**, then **OpenRouter**. Give the account a name, paste its key and choose **Check and add**. For workspace budgets, also enter the workspace ID or short name.
+3. Repeat with the other key and a different name.
+
+Keys are kept in the key store of the computer. With environment variables instead, under **Advanced**, use one for each account. The name must contain the provider word between underscores. Vercel AI Gateway uses `AI_GATEWAY` for its gateway key and `VERCEL` for its separate team token.
 
 You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.json`**. The eleven new providers are saved in `usage-accounts.json` beside `codex-profiles.json` (by default in `~/.config/subset/`). It stores variable names, account names and any required IDs. It has the form `{ "schemaVersion": 1, "accounts": [] }`. When using `SUBSET_USAGE_PROFILES_FILE`, the directory of that file determines where Subset looks for `usage-accounts.json`. Two profiles files in the same directory share one `usage-accounts.json`.
 
@@ -49,9 +50,9 @@ You can save up to **50 accounts in all**, with at most **20 in `codex-profiles.
 
 - **Home** shows your providers, where spend was reported and which accounts need attention. **Running out** shows quota windows and other limits close to exhaustion, plus credit expiry when reported.
 - **Spend** shows the amounts and billing periods each provider returned. The total includes only accounts with a known period. Open an account to see its source, last read, any missing figures, and the next time Subset can try after an error.
-- **Accounts** lists the source and status for each account. Open an account to rename it, pin it or remove it. The dashboard keeps quota history in `usage-history.json` and daily balances and spend in `usage-measures.json`. History is local and covers up to eight days. You can clear it in **Settings**.
+- **Accounts** lists the source and status for each account. Open an account to rename it or use Pin, Hide and Remove in its header. Hidden accounts still collect history and keep their pins. Choose Undo within ten seconds, or Show in Accounts, to restore one. The dashboard and the agent view exclude hidden accounts from totals. The dashboard keeps quota history in `usage-history.json` and daily balances and spend in `usage-measures.json`. History is local and covers up to eight days. You can clear it in **Settings**.
 - OpenRouter and Vercel hosting supply daily spend. For other providers, daily spend is calculated from successive readings when possible. A gap can cover several days. Missing readings stay unknown.
-- **Settings** lets you change automatic refresh and local sign-ins. The dashboard also lets you choose light, dark or system mode and a colour scheme.
+- **Settings** lets you change automatic refresh and local sign-ins. The dashboard also lets you choose light, dark or system mode and a colour scheme. Appearance also offers Comfortable and Compact spacing. **Tile size** (Small, Medium or Large) sets how wide each account is on the cards, for all kinds of service or for one. At full page width a page of one kind shows five, four or three accounts in a row. On Home, Small is the same as Medium. Every account has the same width, however many a provider has.
 
 ## Local sign-ins
 
@@ -79,8 +80,8 @@ Claude's status line reports five-hour and weekly usage for Pro and Max. Antigra
 
 ## Cursor team accounts
 
-Set a team Admin API key in the environment that starts Subset, for example under `CURSOR_WORK_TEAM_KEY`, and restart Subset. In **Add account**, choose **Cursor team**. Enter the variable name and the member ID beginning with `user_`. You can use the same variable for another member of the same team. For a different team, use its own key. [Cursor team Admin API](https://cursor.com/docs/account/teams/admin-api)
+In **Add account**, choose **Cursor team**. Paste a team Admin API key and enter the member ID beginning with `user_`. You can use the same key for another member of the same team. For a different team, use its own key. [Cursor team Admin API](https://cursor.com/docs/account/teams/admin-api)
 
 ## Superfunctions packages
 
-Usage uses `@devfn/proxy@0.3.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Usage uses environment variables for those accounts.
+Usage uses `@devroll/dev@0.2.0` for its local address and `@mcpfn/core@0.0.7` for MCP. The MCP tests use `@mcpfn/testing@0.0.5`. We checked `@plugfn/core@0.3.2`, which needs a database adapter, an auth provider and an encryption key, and `@plugfn/providers@0.0.5`, which covers none of the eleven new providers. Pasted keys go through `@secfn/keychain@0.1.0`.

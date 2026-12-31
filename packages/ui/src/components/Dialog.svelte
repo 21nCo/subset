@@ -11,16 +11,20 @@
     title: string;
     open?: boolean;
     width?: string;
+    /** Give the dialog title initial focus when the leading controls perform actions. */
+    focusTitle?: boolean;
     /** `end` docks the panel to the right edge at full height, for forms beside the page they change; `start` docks it to the left, for a menu drawer. */
     placement?: 'center' | 'start' | 'end';
     onclose?: () => void;
     /** A mark before the title, such as the app's logo in its menu drawer. */
     lead?: Snippet;
+    /** What can be done with the thing the dialog shows, at the right of the title and before the close button. */
+    actions?: Snippet;
     children: Snippet;
     footer?: Snippet;
   }
 
-  let { title, open = $bindable(false), width = '32rem', placement = 'center', onclose, lead, children, footer }: Props = $props();
+  let { title, open = $bindable(false), width = '32rem', focusTitle = false, placement = 'center', onclose, lead, actions, children, footer }: Props = $props();
   const titleId = $props.id();
   let dialog = $state<HTMLDialogElement>();
   // A click closes the dialog only when the press also began on the backdrop, so a drag (selecting text in a
@@ -29,7 +33,10 @@
 
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      if (focusTitle) dialog.querySelector('h2')?.focus({ preventScroll: true });
+    }
     else if (!open && dialog.open) dialog.close();
   });
 </script>
@@ -54,7 +61,8 @@
   <div class="panel">
     <header>
       {#if lead}{@render lead()}{/if}
-      <h2 id={titleId}>{title}</h2>
+      <h2 id={titleId} tabindex="-1">{title}</h2>
+      {#if actions}<div class="actions">{@render actions()}</div>{/if}
       <IconButton icon={XIcon} label="Close" variant="ghost" size="sm" onclick={() => (open = false)} />
     </header>
     <div class="body">{@render children()}</div>
@@ -80,5 +88,6 @@
   .panel { display: grid; gap: var(--ui-space-4); padding: var(--ui-space-5); }
   header { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); }
   h2 { flex: 1; margin: 0; font-size: var(--ui-font-size-lg); font-weight: var(--ui-font-weight-bold); }
+  .actions { flex: none; display: flex; align-items: center; gap: var(--ui-space-2); }
   footer { display: flex; justify-content: flex-end; gap: var(--ui-space-2); }
 </style>

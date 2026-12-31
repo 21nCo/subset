@@ -22,7 +22,14 @@ child.execFile = (file, args, options, done) => {
   setImmediate(done, new Error('No fixture keychain'));
   return {};
 };
-const { open } = files;
+const { open, stat } = files;
+files.stat = async (path, ...rest) => {
+  if (basename(String(path)) === 'chat' && fs.existsSync(CALLS + '.pause-stat')) {
+    log('stat chat');
+    while (fs.existsSync(CALLS + '.pause-stat')) await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return stat(path, ...rest);
+};
 files.open = (path, ...rest) => {
   if (String(path).endsWith('.credentials.json')) log('sign-in ' + basename(dirname(path)));
   return open(path, ...rest);
@@ -60,7 +67,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   fs.appendFileSync(CALLS, 'codex ' + name + ' ' + method + '\\n');
   while (paused(method)) await new Promise((resolve) => setTimeout(resolve, 20));
   const result = method === 'account/read'
-    ? { account: name in accounts ? accounts[name] : { type: 'chatgpt', email: name + '@example.test', planType: 'plus' } }
+    ? { account: name in accounts ? accounts[name] : { type: 'chatgpt', email: name + '@example.test', planType: 'plus' }, ...(name === 'shared' ? { workspaceRouting: { chatgptAccountId: 'ws_shared' } } : {}) }
     : method === 'account/rateLimits/read' ? { rateLimits: { primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1900000000 } } }
       : method === 'account/rateLimitResetCredit/consume' ? { outcome: 'reset' } : {};
   console.log(JSON.stringify({ id, result }));
@@ -185,6 +192,21 @@ test('switching off during a Codex call stops before the next one, for every use
   assert.deepEqual((await f.lines()).filter((line) => line.endsWith('/rateLimits/read') && !line.includes('connected')), ['codex chat account/rateLimits/read']);
 });
 
+test('switching off just before a Codex reset starts never starts Codex', { timeout: 40_000 }, async (t) => {
+  const f = await fixture(t, ({ home }) => [{ id: 'chat', label: '', codexHome: join(home, 'chat') }]);
+  const page = await f.serve();
+  await f.pause('stat');
+  const late = page.post('/api/profiles/chat/reset', { idempotencyKey: '00000000-0000-4000-8000-000000000001' });
+  try {
+    await f.started('stat chat');
+    await page.local(false);
+  } finally { await f.resume('stat'); }
+  const answer = await late;
+  assert.equal(answer.status, 400);
+  assert.match((await answer.json()).error, /local sign-ins in Settings/);
+  assert.deepEqual((await f.lines()).filter((line) => line.startsWith('codex ')), []);
+});
+
 test('an account change found while switching off keeps the earlier account\'s snapshot hidden', { timeout: 60_000 }, async (t) => {
   const f = await fixture(t, ({ home, data }) => [claudeProfile(home, data, 'live')]);
   const collect = () => {
@@ -223,4 +245,60 @@ test('an account change found while switching off keeps the earlier account\'s s
   assert.doesNotMatch(await readFile(identities, 'utf8'), /next@example\.test/);
   collect();
   assert.equal((await page.status()).accounts[0].windows.length, 1);
+});
+
+test('switching off hides a login shared by a hidden account and a visible one, also during a read', { timeout: 40_000 }, async (t) => {
+  const f = await fixture(t, ({ home }) => [
+    { id: 'shared', label: '', codexHome: join(home, 'shared'), hidden: true },
+    { id: 'pi_login', label: '', provider: 'pi', managed: false, login: 'chatgpt', dataDir: join(home, 'pi') },
+  ]);
+  for (const name of ['shared', 'pi']) await mkdir(join(f.env.HOME, name));
+  const claims = { 'https://api.openai.com/profile': { email: 'shared@example.test' }, 'https://api.openai.com/auth': { chatgpt_account_id: 'ws_shared', chatgpt_plan_type: 'plus' } };
+  // Expired, so the Pi login itself is never sent.
+  await writeFile(join(f.env.HOME, 'pi', 'auth.json'), JSON.stringify({ 'openai-codex': { type: 'oauth',
+    access: ['test', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'test'].join('.'), expires: Date.now() - 60_000 } }));
+  const page = await f.serve();
+  const shown = ({ accounts }) => accounts.map(({ id, hidden, sameAs, windows }) => [id, !!hidden, sameAs, windows.length]);
+  await f.pause('codex', 'account/rateLimits/read');
+  const late = page.status();
+  try {
+    await f.started('codex shared account/rateLimits/read');
+    await page.local(false);
+  } finally { await f.resume('codex'); }
+  for (const answer of [await late, await page.status()]) {
+    assert.equal(answer.localSignInsOff, true);
+    assert.deepEqual(shown(answer), [['shared', true, undefined, 0], ['pi_login', false, undefined, 0]]);
+    assert.doesNotMatch(JSON.stringify(answer), /shared@example\.test/);
+  }
+
+  await page.local(true);
+  assert.deepEqual(shown(await page.status()), [['shared', true, undefined, 1], ['pi_login', false, 'shared', 1]]);
+  // The reading is kept once, under the account it came from.
+  const history = await readFile(join(f.data, 'usage-history.json'), 'utf8');
+  assert.match(history, /shared/);
+  assert.doesNotMatch(history, /pi_login/);
+});
+
+test('hiding either of two tools with one login keeps the other under Claude or ChatGPT', { timeout: 60_000 }, async (t) => {
+  const f = await fixture(t, () => []);
+  const claims = { 'https://api.openai.com/profile': { email: 'both@example.test' }, 'https://api.openai.com/auth': { chatgpt_account_id: 'ws_both' } };
+  const access = ['test', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'test'].join('.');
+  // The Claude login reads the made-up quota. The ChatGPT login has expired, so it is never sent and its reading names no service.
+  for (const [login, service, keys, expires, windows] of [
+    ['claude', 'claude-code', { pi: 'anthropic', opencode: 'anthropic' }, Date.now() + 3_600_000, 1],
+    ['chatgpt', 'codex-chatgpt', { pi: 'openai-codex', opencode: 'openai' }, Date.now() - 60_000, 0],
+  ]) {
+    for (const [tool, key] of Object.entries(keys)) {
+      await mkdir(join(f.env.HOME, tool), { recursive: true });
+      await writeFile(join(f.env.HOME, tool, 'auth.json'), JSON.stringify({ [key]: { type: 'oauth', access, expires } }));
+    }
+    for (const hidden of ['pi', 'opencode']) {
+      await writeFile(f.env.SUBSET_USAGE_PROFILES_FILE, JSON.stringify(Object.keys(keys).map((tool) => (
+        { id: tool, label: '', provider: tool, managed: false, login, dataDir: join(f.env.HOME, tool), ...(tool === hidden ? { hidden: true } : {}) }))));
+      const run = spawnSync(process.execPath, ['src/server.mjs', 'status'], { cwd: hostDirectory, encoding: 'utf8', timeout: 20_000, env: f.env });
+      assert.equal(run.status, 0, run.stderr);
+      const second = JSON.parse(run.stdout).accounts.find(({ id }) => id === 'opencode');
+      assert.deepEqual([second.sameAs, !!second.hidden, second.service, second.windows.length], ['pi', hidden === 'opencode', service, windows], `${login}, ${hidden} hidden`);
+    }
+  }
 });

@@ -7,7 +7,7 @@
   interface Props extends HTMLButtonAttributes {
     icon: Component<Record<string, unknown>>;
     label: string;
-    variant?: 'primary' | 'secondary' | 'ghost';
+    variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
     size?: 'sm' | 'md' | 'lg';
     weight?: 'regular' | 'bold' | 'fill';
     /** A tooltip other than the label, such as one naming the key shortcut. */
@@ -47,4 +47,5 @@
   .primary:not(:disabled):hover:not(:focus-visible) { box-shadow: 0 0 0 3px var(--ui-color-accent-soft); }
   .ghost { background: transparent; border-color: transparent; color: var(--ui-color-text-secondary); }
   .ghost:not(:disabled):hover { color: var(--ui-color-text-primary); }
+  .danger { color: var(--ui-color-danger-text); border-color: var(--ui-color-danger-subtle); }
 </style>
