@@ -244,6 +244,10 @@ final class TimerController {
     }
 
     func openBoard(_ runtime: Runtime) {
+        if board?.isStopping == true {
+            nextBoardRuntime = runtime
+            return
+        }
         boardServer(runtime, requested: true)?.openBoard()
     }
 
@@ -254,16 +258,16 @@ final class TimerController {
             // The server holds this call-back, so it must not hold the server.
             weak var started: BoardServer?
             let server = try BoardServer(runtime: runtime, dataDir: paths.dataDir, limits: boardLimits, prompt: browserPrompt, open: openURL) { [weak self] problem in
-                guard let self else { return }
-                if board === started { board = nil }
+                guard let self, board === started else { return }
+                board = nil
                 if let problem, started?.wasOpened == true { onError(problem) }
+                if let runtime = nextBoardRuntime {
+                    nextBoardRuntime = nil
+                    openBoard(runtime)
+                }
             }
             started = server
-            server.onProblem = { [weak self, weak server] problem in
-                // A server that was stopped for not answering is replaced by the next Open Board.
-                if let self, let server, board === server, server.isStopping { board = nil }
-                self?.onError(problem)
-            }
+            server.onProblem = { [weak self] problem in self?.onError(problem) }
             board = server
             return server
         } catch {
@@ -273,6 +277,7 @@ final class TimerController {
     }
 
     private(set) var board: BoardServer?
+    private var nextBoardRuntime: Runtime?
 
     nonisolated static func openInBrowser(_ url: URL) -> Bool {
         // Debug builds only: SUBSET_TIMER_BROWSER names a program that gets the link instead of the default browser, so a
@@ -287,7 +292,8 @@ final class TimerController {
 
     /// Stops the board server this app started, whether it is still starting or serving. The daemon keeps running.
     func stopBoard() {
-        board?.stop()
+        nextBoardRuntime = nil
+        if board?.isStopping == false { board?.stop() }
     }
 }
 

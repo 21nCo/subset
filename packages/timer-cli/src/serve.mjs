@@ -113,12 +113,13 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
     try {
       answer = await reply;
     } catch (error) {
+      if (response.destroyed) return;
       if (!signedIn()) return fail(response, 401, 'no_session', NO_SESSION);
       fail(response, 503, 'daemon_unavailable', error.message);
       return;
     }
     if (!signedIn()) return fail(response, 401, 'no_session', NO_SESSION);
-    json(response, answer.status, answer.body);
+    if (!response.destroyed) json(response, answer.status, answer.body);
   }
 
   /** The request's JSON body as `{ input }` (undefined for an empty body), or null once it has been refused. */
@@ -144,7 +145,12 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
   async function runOp(request, response, name, signedIn) {
     const body = await readInput(request, response);
     if (!signedIn()) return fail(response, 401, 'no_session', NO_SESSION);
-    if (body) await proxy(response, client.op(name, body.input, authorize(signedIn)), signedIn);
+    if (!body || response.destroyed || stop.signal.aborted) return;
+    await proxy(response, client.op(name, body.input, () => {
+      stop.signal.throwIfAborted();
+      if (response.destroyed) throw new Error('The browser connection closed.');
+      if (!signedIn()) throw new Error(NO_SESSION);
+    }), signedIn);
   }
 
   /** Relays the daemon's state and heartbeat events; the stream ends when the daemon's does. */

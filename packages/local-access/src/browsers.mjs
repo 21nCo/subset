@@ -134,8 +134,11 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
  * `name` is null for a browser that does not say its own. `confirm({ name, number, signal })` shows the window and gives 'yes', 'no', 'late' or 'unavailable'.
  * One window is open at a time, others wait in line; its time starts when it opens.
  */
-export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE, pauseMs = 10 * MINUTE, maxWaiting = 3, maxWindows = 8 }) {
+export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE, pauseMs = 10 * MINUTE, maxWaiting = 3, maxWindows = 8, drawNumber = randomInt }) {
   const requests = new Map();
+  // A suspended page can still display a number after its request is gone.
+  const usedNumbers = new Set();
+  const numberCount = 10_000;
   let line = [];
   let current = null;
   let windows = [];
@@ -200,12 +203,15 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
 
   return {
     open({ name }) {
-      if (closed) return { state: 'unavailable' };
+      if (closed || usedNumbers.size === numberCount) return { state: 'unavailable' };
       if (now() < pausedUntil) return paused();
       if (!current && tooMany()) { pause(windows.find((at) => now() - at < pauseMs) + pauseMs); return paused(); }
       if (line.length >= maxWaiting) return { state: 'full' };
+      let number = drawNumber(numberCount);
+      while (usedNumbers.has(number)) number = (number + 1) % numberCount;
+      usedNumbers.add(number);
       const given = secret();
-      const request = { id: randomUUID(), name, number: String(randomInt(10_000)).padStart(4, '0'), secretDigest: digest(given), state: 'queued', seenAt: now(), shown: 0 };
+      const request = { id: randomUUID(), name, number: String(number).padStart(4, '0'), secretDigest: digest(given), state: 'queued', seenAt: now(), shown: 0 };
       requests.set(request.id, request);
       line.push(request);
       next();

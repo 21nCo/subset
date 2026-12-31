@@ -792,6 +792,36 @@ test('a change waiting for the daemon is refused if its browser was removed befo
   assert.deepEqual(list.body.structuredContent.timers, []);
 });
 
+test('a change waiting for the daemon is refused after the board closes', async (t) => {
+  const waiting = Promise.withResolvers();
+  const ready = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  let dispatched = false;
+  const client = {
+    paths: { dataDir: tempDataDir(t) },
+    async op(_name, _input, authorize) {
+      waiting.resolve();
+      try {
+        await ready.promise;
+        authorize();
+        dispatched = true;
+        return { status: 200, body: {} };
+      } finally { finished.resolve(); }
+    }
+  };
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(async () => { ready.resolve(); await host.close(); });
+  const browser = await signIn(host.port, host.openingUrl());
+  const pending = op(host.port, browser, 'start', { timer: { kind: 'stopwatch' } });
+  void pending.catch(() => {});
+  await within(waiting.promise, 5_000, 'the queued timer request');
+  await host.close();
+  ready.resolve();
+  await within(finished.promise, 5_000, 'the dispatch check');
+  await assert.rejects(pending);
+  assert.equal(dispatched, false);
+});
+
 test('the desktop grants one browser, revocation closes its stream, and a restart asks again', async (t) => {
   const { dataDir } = await startTestDaemon(t);
   const client = createClient({ dataDir, spawn: refuseSpawn });

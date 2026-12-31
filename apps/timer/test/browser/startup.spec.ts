@@ -8,7 +8,7 @@ test('the board opens on its first stream', async ({ page, board }) => {
   await expect(page.getByRole('article')).toHaveCount(2, { timeout: 5_000 });
 });
 
-type FirstReply = 'no-state' | 'no-headers' | 'unavailable' | 'refused';
+type FirstReply = 'no-state' | 'no-headers' | 'unavailable' | 'refused' | 'stalled-session';
 
 async function firstStreams(page: Page, replies: FirstReply[]) {
   await page.clock.install();
@@ -17,6 +17,12 @@ async function firstStreams(page: Page, replies: FirstReply[]) {
     let attempts = 0;
     Object.defineProperty(window, 'timerStreamAttempts', { get: () => attempts });
     window.fetch = (input, init) => {
+      if (input === '/api/session' && replies[attempts] === 'stalled-session') {
+        attempts++;
+        return new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+        });
+      }
       if (input !== '/api/events') return send(input, init);
       const reply = replies[attempts++];
       const signal = init?.signal;
@@ -92,5 +98,14 @@ test('a stream that never sends headers uses the same startup deadline', async (
   await expect.poll(() => streamAttempts(page)).toBe(2);
   await page.clock.runFor(5_100);
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  expect(await streamAttempts(page)).toBe(2);
+});
+
+test('a session request that never answers times out and shows the browser gate', async ({ page, board }) => {
+  await firstStreams(page, ['stalled-session']);
+  await page.goto(board.url);
+  await expect.poll(() => streamAttempts(page)).toBe(1);
+  await page.clock.runFor(6_500);
+  await expect(page.getByRole('button', { name: 'Use this browser' })).toBeVisible();
   expect(await streamAttempts(page)).toBe(2);
 });

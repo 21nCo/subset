@@ -168,8 +168,7 @@ struct BoardTests {
             let process = try #require(board.controller.board?.process)
             try await eventually { !board.errors.isEmpty }
             #expect(board.errors == [BoardServer.noAnswer])
-            #expect(board.controller.board == nil)
-            try await eventually { !process.isRunning }
+            try await eventually { board.controller.board == nil && !process.isRunning }
             board.open()
             try await eventually { board.serve.launches.count == 2 }
             board.controller.stopBoard()
@@ -186,6 +185,25 @@ struct BoardTests {
         try await eventually { !process.isRunning }
         #expect(board.serve.marks == ["up", "released"])
         #expect(process.terminationReason == .exit)
+    }
+
+    @Test func openingWhileTheTimedOutServerStopsWaitsForItsExit() async throws {
+        let board = try Board(
+            "trap 'sleep 1; mark released; exit 0' TERM; mark up; while :; do sleep 0.1; done",
+            limits: .init(start: .milliseconds(800))
+        )
+        board.open()
+        defer { board.controller.stopBoard() }
+        let first = try #require(board.controller.board)
+        try await eventually { !board.errors.isEmpty }
+        #expect(first.process.isRunning)
+        board.open()
+        board.open()
+        #expect(board.controller.board === first)
+        #expect(board.serve.launches.count == 1)
+        try await eventually { board.serve.launches.count == 2 }
+        #expect(!first.process.isRunning)
+        #expect(board.serve.marks.prefix(2) == ["up", "released"])
     }
 
     @Test func aServerThatDoesNotHearTheSignalIsKilledWhenItsTimeIsOver() async throws {

@@ -6,9 +6,9 @@ import type { TimerActionOutcome, TimerBoardActions } from '@subset.dev/timer-co
 const { key, keep } = sessionStorageFor('subset-timer.session');
 const apiHeaders = () => ({ 'X-Subset-Request': '1', 'X-Subset-Session': key() });
 
-async function accessRequest<T>(path: string, method = 'GET', body?: object, more?: Record<string, string>, allow: number[] = []): Promise<T> {
+async function accessRequest<T>(path: string, method = 'GET', body?: object, more?: Record<string, string>, allow: number[] = [], signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api/' + path, {
-    method, cache: 'no-store', redirect: 'error',
+    method, cache: 'no-store', redirect: 'error', signal,
     headers: { ...apiHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}), ...more },
     body: body ? JSON.stringify(body) : undefined,
   }).catch(() => { throw Object.assign(new Error('Subset Timer doesn’t answer.'), { code: 'stopped' }); });
@@ -102,12 +102,13 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
       staleHandle = setTimeout(() => current.abort(), STALE_MS);
     };
     try {
-      await browser.startSession();
-      if (stopped) return;
       firstStateHandle = setTimeout(() => {
         waitingForState = true;
         current.abort();
       }, FIRST_STATE_MS);
+      await browser.startSession(current.signal);
+      current.signal.throwIfAborted();
+      if (stopped) return;
       const response = await fetch('/api/events', { headers: apiHeaders(), cache: 'no-store', signal: current.signal });
       if (response.status === 401) failure = 'no-session';
       if (!response.ok || !response.body) {

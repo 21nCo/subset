@@ -50,6 +50,7 @@
   let expandedId = $state<string | null>(null);
   const expanded = $derived(expandedId === null ? null : (projected.find((timer) => timer.definition.id === expandedId) ?? null));
   let createOpen = $state(false);
+  let createDialogGeneration = 0;
   let appearanceOpen = $state(false);
   let appearanceByPointer = $state(false);
   let appearanceTrigger: HTMLButtonElement | undefined;
@@ -195,6 +196,11 @@
     }
   }
 
+  function openCreateDialog() {
+    createDialogGeneration++;
+    createOpen = true;
+  }
+
   function fail(next: ActionFailure) {
     failure = next;
     // The open New timer dialog announces its own inline alert.
@@ -320,7 +326,7 @@
         appearanceOpen = true;
       }} />
       {#if capabilities.create && read.ok && density === 'full'}
-        <Button variant="primary" icon={PlusIcon} onclick={() => (createOpen = true)}>New timer</Button>
+        <Button variant="primary" icon={PlusIcon} onclick={openCreateDialog}>New timer</Button>
       {/if}
     </div>
   </header>
@@ -381,7 +387,7 @@
         <div class="empty">
           <p>No timers yet.</p>
           {#if capabilities.create && density === 'full'}
-            <Button variant="primary" icon={PlusIcon} onclick={() => (createOpen = true)}>New timer</Button>
+            <Button variant="primary" icon={PlusIcon} onclick={openCreateDialog}>New timer</Button>
           {/if}
         </div>
       {/each}
@@ -395,7 +401,11 @@
           busy={busy.create ?? false}
           failure={createFailure}
           {loadPresets}
-          oncreate={async (input) => (await run('create', input, null)) !== null}
+          oncreate={async (input) => {
+            const generation = createDialogGeneration;
+            const result = await run('create', input, null);
+            return result !== null && generation === createDialogGeneration && createOpen;
+          }}
           oncreated={() => (createOpen = false)}
         />
         <div class="elsewhere-gap"><CreateElsewhere /></div>

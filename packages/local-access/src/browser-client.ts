@@ -6,7 +6,7 @@ export interface AllowedBrowser { id: string; name: string | null; addedAt: stri
 export interface AllowedBrowsers { browsers: AllowedBrowser[]; /** Sign-ins go on after Usage stops. */ lasting: boolean; /** A newer Devroll would make them last. */ update: boolean }
 
 export interface BrowserClient {
-  startSession(): Promise<boolean>;
+  startSession(signal?: AbortSignal): Promise<boolean>;
   access(): Promise<Access>;
   askBrowser(): Promise<BrowserRequest | BrowserAnswer>;
   browserAnswer(request: BrowserRequest): Promise<BrowserAnswer>;
@@ -17,7 +17,7 @@ export interface BrowserClient {
   restoreBrowsers(ids: string[]): Promise<string[]>;
 }
 
-type Request = <T>(path: string, method?: string, body?: object, more?: Record<string, string>, allow?: number[]) => Promise<T>;
+type Request = <T>(path: string, method?: string, body?: object, more?: Record<string, string>, allow?: number[], signal?: AbortSignal) => Promise<T>;
 
 /** The page's half of the session; a different tab of the same browser may have updated it. */
 export function sessionStorageFor(name: string) {
@@ -39,13 +39,13 @@ export function browserClient(api: Request, keep: (session: unknown) => void, pa
   const asked = (request: BrowserRequest, method: string, end = '') =>
     api<BrowserAnswer & { session?: string }>('browser-request/' + pathId(request.id) + end, method, undefined, { 'X-Subset-Browser-Request': request.secret }, [409, 429]);
   return {
-    async startSession() {
+    async startSession(signal) {
       const nonce = linkNonce();
       if (!nonce) return false;
       history.replaceState(null, '', location.pathname + location.search);
       try {
-        const opened = await api<{ session: string }>('session', 'POST', { nonce });
-        keep(opened.session);
+        const opened = await api<{ session: string }>('session', 'POST', { nonce }, undefined, undefined, signal);
+        if (!signal?.aborted) keep(opened.session);
       } catch { /* Already used links may still have a valid session. */ }
       return true;
     },

@@ -52,3 +52,33 @@ test('a refused creation says why inside the window and keeps what was typed', a
   await expect(dialog).toBeHidden();
   await expect(page.getByText(message)).toHaveCount(0);
 });
+
+test('a slow creation leaves a reopened dialog and its name alone', async ({ page, board }) => {
+  const requested = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route('**/api/ops/create', async (route) => {
+    requested.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  try {
+    await page.goto(board.url);
+    const open = page.locator('header').getByRole('button', { name: 'New timer', exact: true });
+    await open.click();
+    const dialog = page.getByRole('dialog', { name: 'New timer' });
+    const name = dialog.getByRole('textbox', { name: 'Name (optional)' });
+    await name.fill('First timer');
+    const add = dialog.getByRole('button', { name: 'Add timer' });
+    await add.click();
+    await requested.promise;
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await open.click();
+    await name.fill('Second timer');
+    release.resolve();
+    await expect(page.getByRole('article', { name: 'First timer' })).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await expect(add).toBeEnabled();
+    await expect(name).toHaveValue('Second timer');
+  } finally { release.resolve(); }
+});
