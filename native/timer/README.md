@@ -97,6 +97,8 @@ The app target is named `Timer` and its bundle ID is `dev.subset.timer` (`LSUIEl
 
 The **Timer macOS** workflow (`.github/workflows/timer.yml`, `macos-26`) runs `npm ci --ignore-scripts && npm run build`, `swift test` with `SUBSET_TIMER_CLI_PATH` set, the project-regeneration check, and an unsigned Release `xcodebuild`, then checks that the embedded runtime is present.
 
+After that it walks through the app it built as a new person does, on a Mac that never had Timer (`Tests/FreshMac/fresh-mac.mjs`): first start, a countdown, quit and start again with the countdown still right, a quiet minute with a limit on processor time, the board's event stream while Usage and Timer stop and start, and `https://timer.localhost` after the setup `serve` offers. If macOS wants a password for that setup, the run stays green and says "Not shown" in a warning and in its summary. The app has no signature there, so Gatekeeper, the signed file, clicks in the menu and alerts after the permission is given are not covered.
+
 ## Superfunctions reuse review
 
 Reviewed `/Users/ar/dev/superfunctions` (branch `next`, commit `9cf3812`) on 2026-10-22. Swift packages exist only for `authfn`, `datafn`, `filefn` and `searchfn`. None of them provides a Unix-socket HTTP client, a server-sent-event parser or a local daemon client. `mcpfn` is TypeScript and serves agents, not this app. **Package/version used: none.** No Superfunctions code was copied or linked.

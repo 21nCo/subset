@@ -88,3 +88,43 @@ jobs:
           for file in dist/cli.mjs web/index.html mcp-app/board.html skills/subset-timer/SKILL.md node_modules/@devroll/dev/package.json; do
             test -f "$resources/$file" || { echo "Timer.app is missing timer-cli/$file" >&2; exit 1; }
           done
+
+      # From here on: Timer as a new person meets it, on this Mac that never had it (Tests/FreshMac/fresh-mac.mjs). The
+      # app is the one built above, without a signature of its own, so Gatekeeper and the signed file are not covered.
+      - name: 'Fresh Mac: put the app into Applications'
+        id: fresh
+        timeout-minutes: 4
+        run: |
+          ditto "$RUNNER_TEMP/derived/Build/Products/Release/Timer.app" /Applications/Timer.app
+          swiftc native/timer/Tests/FreshMac/mac.swift -o "$RUNNER_TEMP/fresh-mac-helper"
+          # The app looks for Node.js where its installers put it, not in this job's PATH.
+          if [ ! -x /opt/homebrew/bin/node ] && [ ! -x /usr/local/bin/node ]; then
+            sudo mkdir -p /usr/local/bin
+            sudo ln -s "$(command -v node)" /usr/local/bin/node
+          fi
+          npx --no-install playwright install --only-shell chromium
+
+      - name: 'Fresh Mac: first start, a countdown, quit, start again'
+        timeout-minutes: 4
+        run: node native/timer/Tests/FreshMac/fresh-mac.mjs app
+
+      - name: 'Fresh Mac: a quiet minute'
+        if: ${{ !cancelled() && steps.fresh.outcome == 'success' }}
+        timeout-minutes: 3
+        run: node native/timer/Tests/FreshMac/fresh-mac.mjs quiet
+
+      - name: 'Fresh Mac: the board and its event stream'
+        if: ${{ !cancelled() && steps.fresh.outcome == 'success' }}
+        timeout-minutes: 3
+        run: node native/timer/Tests/FreshMac/fresh-mac.mjs board
+
+      # Last, because it changes this Mac. A password that only a person can give is reported as "not shown".
+      - name: 'Fresh Mac: the address without a port'
+        if: ${{ !cancelled() && steps.fresh.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node native/timer/Tests/FreshMac/fresh-mac.mjs name
+
+      - name: 'Fresh Mac: stop what is left'
+        if: ${{ always() && steps.fresh.outcome == 'success' }}
+        timeout-minutes: 1
+        run: node native/timer/Tests/FreshMac/fresh-mac.mjs end
