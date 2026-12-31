@@ -1,7 +1,7 @@
 import { createWriteStream, type WriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import type { Page } from 'playwright-core';
-import { MinutesError } from '../driver.js';
+import { FileNotClosedError, MinutesError } from '../driver.js';
 
 const CHUNK_BINDING = '__minutesAudioChunk__';
 const TRACK_BINDING = '__minutesAudioTrack__';
@@ -229,6 +229,8 @@ const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolv
 export interface CaptureOptions {
   /** Opens the output file. Tests pass a stream that fails; the default creates `outputPath` with mode 0600. */
   openStream?: (outputPath: string) => WriteStream;
+  /** How long `stop` waits for the file to close, so a drive that hangs cannot hold the session. Defaults to 10 seconds. */
+  closeTimeoutMs?: number;
 }
 
 /** Installs the capture script and the chunk binding on `page`. Call before navigating. */
@@ -363,11 +365,13 @@ export async function installAudioCapture(page: Page, outputPath: string, option
         }
         // Wait until the file is closed: a last write or the close itself can still fail, and the stream's 'error'
         // event (see above) comes before its 'close' event.
-        await new Promise<void>((resolve) => {
-          if (stream.closed) { resolve(); return; }
-          stream.once('close', () => resolve());
+        const closed = await new Promise<boolean>((resolve) => {
+          if (stream.closed) { resolve(true); return; }
+          const timer = setTimeout(() => resolve(false), options.closeTimeoutMs ?? 10_000);
+          stream.once('close', () => { clearTimeout(timer); resolve(true); });
           stream.end();
         });
+        if (!closed) throw new FileNotClosedError('capture_failed', writeError ? writeFailureMessage(writeError) : 'The file could not be closed in time.');
         if (writeError) throw new MinutesError('capture_failed', writeFailureMessage(writeError));
         if (failure) throw failure;
         if (!flushed || lateSlices > 0) {

@@ -133,3 +133,17 @@ test('a last write that fails after a reload is reported too, with the reload', 
   assert.deepEqual([result.state, result.reason, result.error.code, result.error.message], ['failed', 'failed', 'capture_failed', errors[1]]);
   assert.equal(await readFile(result.path, 'utf8'), 'audio');
 });
+
+test('a file that never closes ends the session as failed in time and keeps the file', async (t) => {
+  // A network drive that takes the last write and then hangs while the file is being closed.
+  let finishClose;
+  const openStream = (file) => fs.createWriteStream(file, {
+    fs: { open: fs.open, write: fs.write, close: (fd, done) => { finishClose = () => fs.close(fd, done); } },
+  });
+  const { events, result } = await run(t, (page) => page.showEndScreen(), { openStream, closeTimeoutMs: 50 });
+  assert.deepEqual([result.state, result.reason, result.error.code], ['failed', 'failed', 'capture_failed']);
+  assert.equal(result.error.message, 'The recording\'s file could not be checked, so it may be incomplete: The file could not be closed in time.');
+  assert.deepEqual([events.at(-1).type, events.at(-1).path], ['ended', result.path]);
+  assert.equal(await readFile(result.path, 'utf8'), 'audio');
+  await new Promise((resolve) => { finishClose(); setImmediate(resolve); });
+});

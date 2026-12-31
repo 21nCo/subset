@@ -48,3 +48,6 @@ export class MinutesError extends Error {
     this.code = code;
   }
 }
+
+/** The recording's file did not close in time, so its size on disk says nothing yet: data may still be on its way. */
+export class FileNotClosedError extends MinutesError {}

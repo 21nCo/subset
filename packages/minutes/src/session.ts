@@ -8,7 +8,7 @@ import {
   type SessionRecord,
   type SessionState,
 } from './contract.js';
-import { MinutesError, type MeetingDriver, type MeetingPage } from './driver.js';
+import { FileNotClosedError, MinutesError, type MeetingDriver, type MeetingPage } from './driver.js';
 import { redactUrlsInText, type MeetingLink } from './link.js';
 import { createSessionId, reserveRecordingPath } from './paths.js';
 
@@ -238,7 +238,7 @@ export async function runMeetingSession(options: RunSessionOptions): Promise<Ses
       // A recording that could not be flushed is not a success; report what is on disk. A session that already
       // failed (for example because the recording broke during the meeting) has reported its cause; the same cause is
       // not reported again. Another one is, together with the first, because `status` and the app show the last error.
-      bytes = await fileSize(record.outputPath);
+      bytes = error instanceof FileNotClosedError ? null : await fileSize(record.outputPath);
       const details = errorDetails(error);
       const first = failure as { code: ErrorCode; message: string } | null;
       const sameCause = first?.message === details.message;
