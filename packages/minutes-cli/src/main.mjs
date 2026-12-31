@@ -353,7 +353,13 @@ function humanPrinter(io) {
       case 'status': io.stdout(`  ${event.message}\n`); break;
       case 'recording': io.stdout(`Recording to ${event.path}\n`); break;
       case 'error': io.stderr(`Error (${event.code}): ${event.message}\n`); break;
-      case 'ended': io.stdout(event.path ? `Done (${event.reason}). ${event.bytes} bytes in ${event.path}\n` : `Done (${event.reason}). No recording was written.\n`); break;
+      case 'ended':
+        // A failed session is never "Done": it says so, and where the part recorded until then is.
+        // A path with 0 bytes is a file whose size could not be read (an empty one is removed).
+        if (event.reason === 'failed' && event.path && event.bytes === 0) io.stderr(`The session failed. The recording's file could not be checked. It should be at ${event.path}\n`);
+        else if (event.reason === 'failed') io.stderr(event.path ? `The session failed. What was recorded until then is kept: ${event.bytes} bytes in ${event.path}\n` : 'The session failed. No recording was written.\n');
+        else io.stdout(event.path ? `Done (${event.reason}). ${event.bytes} bytes in ${event.path}\n` : `Done (${event.reason}). No recording was written.\n`);
+        break;
     }
   };
 }

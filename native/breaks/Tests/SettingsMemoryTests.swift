@@ -19,6 +19,7 @@ private final class MemoryDefaults: UserDefaults {
 extension GeneralSettingsTab: DynamicProperty {}
 extension RemindersSettingsTab: DynamicProperty {}
 extension HardStopEditor: DynamicProperty {}
+extension MenuBarLabel: DynamicProperty {}
 
 private final class Counter { var count = 0 }
 
@@ -79,7 +80,8 @@ final class SettingsMemoryTests: XCTestCase {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 560, height: 1300), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: view.environmentObject(controller).environmentObject(controller.settingsModel))
+        let hosting = NSHostingView(rootView: view.environmentObject(controller).environmentObject(controller.settingsModel)
+            .environmentObject(controller.menuBarLabelModel))
         window.contentView = hosting
         window.orderBack(nil)
         windows.append(window)
@@ -160,6 +162,88 @@ final class SettingsMemoryTests: XCTestCase {
         controller.settings.snoozesAllowedPerDay += 1
         settle()
         XCTAssertGreaterThan(counter.count, 0, "\(name) was not redrawn by a settings change")
+    }
+
+    // MARK: - The menu bar item
+
+    /// While paused or off hours the item shows the same words and icon, so the clock must not draw it again. Every
+    /// change of what it shows still does, once.
+    func testTicksRedrawTheMenuBarItemOnlyWhenItChanges() {
+        let controller = makeController()
+        let counter = Counter()
+        host(Counted(counter: counter, content: MenuBarLabel()), controller)
+        XCTAssertGreaterThan(counter.count, 0, "The item was not drawn")
+
+        func assertRedraws(_ expected: Int, _ name: String, _ change: () -> Void) {
+            counter.count = 0
+            change()
+            settle()
+            XCTAssertEqual(counter.count, expected, name)
+        }
+
+        assertRedraws(5, "The countdown") { tick(controller, times: 5) }
+        assertRedraws(1, "Pausing") { controller.pause() }
+        assertRedraws(0, "Ticks while paused") { tick(controller, times: 100) }
+        assertRedraws(1, "Resuming") { controller.resume(at: clock) }
+        assertRedraws(1, "Off hours") {
+            let hour = Calendar.current.component(.hour, from: clock)
+            controller.settings.officeHours = OfficeHours(isEnabled: true, startHour: hour + 2, endHour: hour + 4, weekdays: Set(1...7))
+        }
+        assertRedraws(0, "Ticks off hours") { tick(controller, times: 100) }
+        assertRedraws(1, "Hiding the text") { controller.settings.desktop.showsMenuBarCountdown = false }
+        assertRedraws(0, "Ticks off hours, icon only") { tick(controller, times: 100) }
+        // As after a wake: one tick a long time later, into office hours.
+        assertRedraws(1, "A tick after a long sleep") { advance(controller, by: 3 * 3600) }
+    }
+
+    /// What the item shows is what the controller says, after each tick and operation, whichever values changed.
+    func testMenuBarItemShowsTheControllersWords() {
+        let controller = makeController { $0.shortBreakDuration = 60 }
+        let model = controller.menuBarLabelModel
+        func assertCurrent(_ name: String) {
+            settle()
+            let showsText = controller.settings.desktop.showsMenuBarCountdown
+            XCTAssertEqual(model.label.text, showsText ? controller.menuBarText : nil, name)
+            XCTAssertEqual(model.label.icon, controller.menuBarSymbol, name)
+            XCTAssertEqual(model.label.accessibilityLabel, controller.menuBarAccessibilityLabel, name)
+        }
+        assertCurrent("Focusing")
+        for _ in 0..<3 {
+            tick(controller)
+            assertCurrent("Countdown")
+        }
+        // VoiceOver's words follow the countdown also while its text is hidden.
+        controller.settings.desktop.showsMenuBarCountdown = false
+        assertCurrent("Icon only")
+        let spoken = model.label.accessibilityLabel
+        advance(controller, by: 120)
+        assertCurrent("Icon only, later")
+        XCTAssertNotEqual(model.label.accessibilityLabel, spoken)
+        controller.settings.desktop.showsMenuBarCountdown = true
+        controller.pause(for: 1_800)
+        assertCurrent("Paused for a time")
+        controller.resume()
+        controller.pause()
+        assertCurrent("Paused")
+        XCTAssertEqual(model.label.accessibilityLabel, "Breaks: Paused. Paused")
+        controller.resume()
+        assertCurrent("Resumed")
+    }
+
+    func testHardStopShowsItsTextWhileTheCountdownIsHidden() {
+        // Hidden by an extension, so no overlay is shown.
+        let controller = makeController { $0.desktop.showsMenuBarCountdown = false } snapshot: {
+            $0.activeHardStop = ActiveHardStop(
+                id: UUID(), name: "Lunch", occurrence: self.clock, occurrenceKey: 1, startedAt: self.clock,
+                endsAt: self.clock.addingTimeInterval(1_800), escapeHatch: .extend(minutes: 15, times: 3),
+                extensionsUsed: 1, extendedUntil: self.clock.addingTimeInterval(1_200)
+            )
+        }
+        settle()
+        XCTAssertEqual(controller.menuBarLabelModel.label.text, "Extended · 20:00")
+        advance(controller, by: 1_801)
+        settle()
+        XCTAssertNil(controller.menuBarLabelModel.label.text, "The stop has ended")
     }
 
     func testObservationRegistrationsStayConstant() throws {

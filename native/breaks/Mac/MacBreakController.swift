@@ -43,6 +43,47 @@ final class MacSettingsModel: ObservableObject {
     }
 }
 
+/// What the menu bar item observes instead of `MacBreakController`: its text, icon, and VoiceOver words. This publishes
+/// only when one of them changes, so a tick that changes nothing shown (while paused or off hours, for example) does not
+/// make the system lay out and draw the item again.
+@MainActor
+final class MenuBarLabelModel: ObservableObject {
+    struct Label: Equatable {
+        /// Nil when only the icon shows.
+        var text: String?
+        var icon: MenuBarIcon
+        var accessibilityLabel: String
+
+        @MainActor fileprivate init(_ controller: MacBreakController) {
+            // A hard stop's status shows even with the countdown turned off.
+            let showsText = controller.settings.desktop.showsMenuBarCountdown || controller.hardStop.menuBar != nil
+            text = showsText ? controller.menuBarText : nil
+            icon = controller.menuBarSymbol
+            accessibilityLabel = controller.menuBarAccessibilityLabel
+        }
+    }
+
+    @Published private(set) var label: Label
+    private var isUpdateScheduled = false
+    private var subscription: AnyCancellable?
+
+    fileprivate init(controller: MacBreakController) {
+        label = Label(controller)
+        // The controller announces a change before it makes it, and one tick makes several. Read the label once, after them.
+        subscription = controller.objectWillChange.sink { [weak self, weak controller] in
+            guard let self, !self.isUpdateScheduled else { return }
+            self.isUpdateScheduled = true
+            DispatchQueue.main.async { [weak self, weak controller] in
+                guard let self else { return }
+                self.isUpdateScheduled = false
+                guard let controller else { return }
+                let label = Label(controller)
+                if self.label != label { self.label = label }
+            }
+        }
+    }
+}
+
 /// What the controller needs from the break screen, so tests can run a hard stop without covering the displays.
 @MainActor
 protocol BreakOverlayPresenting: AnyObject {
@@ -84,6 +125,7 @@ final class MacBreakController: ObservableObject {
     @Published private(set) var emergencyExit = HardStopEmergencyExit()
 
     private(set) lazy var settingsModel = MacSettingsModel(controller: self)
+    private(set) lazy var menuBarLabelModel = MenuBarLabelModel(controller: self)
     /// The last draft the editor validated and its errors, until the clock or the scheduler changes.
     private var draftErrors: (draft: HardStopDraft, errors: [HardStopFieldError])?
     private let repository: BreakRepository
