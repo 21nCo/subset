@@ -292,6 +292,8 @@
   .card:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
   /* Paused: the time in the muted text colour (still 3:1 for large text) and a faded arc. */
   .card[data-status='paused'] .time { color: var(--ui-color-text-muted); }
+  /* In a ring an hour or more is set too small to count as large text. */
+  .card[data-status='paused'] .long-time { color: var(--ui-color-text-secondary); }
   .card[data-status='paused'] .arc { opacity: 0.55; }
   .compact { padding: var(--ui-space-3); gap: var(--ui-space-2); }
   header { display: flex; align-items: center; gap: var(--ui-space-2); min-height: 1.875rem; }

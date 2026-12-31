@@ -527,9 +527,9 @@
   .empty p { margin: 0; }
   /* Every card is as tall as the tallest: rows share one height and cards stretch to fill them. */
   /* A size container, so a wide Display tile spans two columns only when two fit (TimerCard). */
-  .list { container-type: inline-size; display: grid; gap: var(--ui-space-3); align-items: stretch; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
-  [data-timer-style='display'] .list { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); grid-auto-flow: dense; }
-  [data-timer-style='ring'] .list { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); }
+  .list { container-type: inline-size; display: grid; gap: var(--ui-space-3); align-items: stretch; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); }
+  [data-timer-style='display'] .list { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); grid-auto-flow: dense; }
+  [data-timer-style='ring'] .list { grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); }
   .compact .list { grid-template-columns: 1fr; grid-auto-rows: auto; }
   .list:focus-visible { outline: 2px solid transparent; box-shadow: var(--ui-focus-ring); }
   .elsewhere-gap { margin-top: var(--ui-space-4); }
