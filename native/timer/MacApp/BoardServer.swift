@@ -74,6 +74,7 @@ final class BoardServer {
     private(set) var isReady = false
     /// Set while an Open Board waits for its link; more of them meanwhile open the board once.
     private(set) var isOpening = false
+    private(set) var wasOpened = false
     private let input = Pipe()
     private let prompt: BrowserPrompting
     private let open: (URL) -> Bool
@@ -151,6 +152,7 @@ final class BoardServer {
     /// Asks for a new link and opens it. While one is on its way, that one is opened.
     func openBoard() {
         guard !isOpening else { return }
+        wasOpened = true
         isOpening = true
         send(["open": true])
         limit(isReady ? limits.link : limits.start)

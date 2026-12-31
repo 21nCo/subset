@@ -19,8 +19,11 @@ public enum DurationParser {
             ms = [(match.1, 3_600_000), (match.2, 60_000), (match.3, 1_000)].reduce(0) { $0 + (Int($1.0) ?? 0) * $1.1 }
         }
         guard let ms else {
-            let hint = value.wholeMatch(of: /[0-9]+/) != nil ? " Add a unit, for example \(value)s or \(value)m." : ""
-            return .failure(DurationError(message: "\u{201C}\(value)\u{201D} is not a duration such as 90s, 25m, 1h30m or 1:30.\(hint)"))
+            let sample = String(value.prefix(32))
+            let shortened = sample != value
+            let shown = shortened ? sample + "…" : sample
+            let hint = !shortened && value.wholeMatch(of: /[0-9]+/) != nil ? " Add a unit, for example \(value)s or \(value)m." : ""
+            return .failure(DurationError(message: "\u{201C}\(shown)\u{201D} is not a duration such as 90s, 25m, 1h30m or 1:30.\(hint)"))
         }
         guard ms >= minimumMs, ms <= maximumMs else {
             return .failure(DurationError(message: "\u{201C}\(value)\u{201D} must be from 1 second to 24 hours."))

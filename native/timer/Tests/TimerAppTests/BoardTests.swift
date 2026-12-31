@@ -74,7 +74,10 @@ private final class Board {
 
     init(_ body: String, limits: BoardServer.Limits = .init()) throws {
         serve = try FakeServe(body)
-        controller = TimerController(browserPrompt: prompt, boardLimits: limits) { [unowned self] url in
+        let runtime = serve.runtime
+        let services = TimerController.Services(locate: { .success(runtime) }, perform: { _, _, _ in },
+                                               events: { _ in AsyncStream { $0.finish() } })
+        controller = TimerController(services: services, browserPrompt: prompt, boardLimits: limits) { [unowned self] url in
             opened.append(url.absoluteString)
             return opens
         }
@@ -99,6 +102,19 @@ private func confirm(_ id: String) -> String {
 @Suite(.serialized)
 @MainActor
 struct BoardTests {
+    @Test func launchServesExistingTabsWithoutOpeningABrowser() async throws {
+        let board = try Board("\(ready); next; \(link("one"))")
+        board.controller.start()
+        defer { board.controller.stopBoard() }
+        try await eventually { board.controller.board?.isReady == true }
+        let pid = board.controller.board?.process.processIdentifier
+        #expect(board.serve.heard.isEmpty)
+        #expect(board.opened.isEmpty)
+        board.controller.openBoard()
+        try await eventually { board.opened.count == 1 }
+        #expect(board.controller.board?.process.processIdentifier == pid)
+    }
+
     @Test func openBoardWhileStartingReusesTheStartingProcessAndQuitStopsIt() async throws {
         let board = try Board("sleep 1; \(ready); next; \(link("one"))")
         board.open()

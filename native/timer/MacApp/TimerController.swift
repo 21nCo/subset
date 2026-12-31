@@ -95,7 +95,7 @@ final class TimerController {
         presenter = AlertPresenter(notifications: notifications, sounds: sounds)
     }
 
-    func start() {
+    func start(startBoard: Bool = true) {
         subscription?.cancel()
         setup = .locating
         timers = []
@@ -106,6 +106,7 @@ final class TimerController {
             case .success(let runtime):
                 setup = .ready(runtime)
                 subscribe(runtime)
+                if startBoard { _ = boardServer(runtime) }
             case .failure(let problem):
                 setup = .problem(problem)
             }
@@ -242,17 +243,20 @@ final class TimerController {
         openBoard(runtime)
     }
 
-    /// The one `serve` process this app runs: Open Board while it starts waits for it instead of starting another, so
-    /// Quit always has every board process to stop.
     func openBoard(_ runtime: Runtime) {
-        if let board { return board.openBoard() }
+        boardServer(runtime, requested: true)?.openBoard()
+    }
+
+    /// Starts serving for an existing tab at launch. Only Open Board asks for a link or reports a startup error.
+    private func boardServer(_ runtime: Runtime, requested: Bool = false) -> BoardServer? {
+        if let board { return board }
         do {
             // The server holds this call-back, so it must not hold the server.
             weak var started: BoardServer?
             let server = try BoardServer(runtime: runtime, dataDir: paths.dataDir, limits: boardLimits, prompt: browserPrompt, open: openURL) { [weak self] problem in
                 guard let self else { return }
                 if board === started { board = nil }
-                if let problem { onError(problem) }
+                if let problem, started?.wasOpened == true { onError(problem) }
             }
             started = server
             server.onProblem = { [weak self, weak server] problem in
@@ -261,9 +265,10 @@ final class TimerController {
                 self?.onError(problem)
             }
             board = server
-            server.openBoard()
+            return server
         } catch {
-            onError("Could not open the Timer board: \(error.localizedDescription)")
+            if requested { onError("Could not open the Timer board: \(error.localizedDescription)") }
+            return nil
         }
     }
 
