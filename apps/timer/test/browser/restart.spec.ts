@@ -17,7 +17,7 @@ for (const width of [1280, 390]) {
 
     await board.restart();
     await expect(page.getByRole('heading', { name: /has to be allowed again/ })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/may have been started again/)).toBeVisible();
+    await expect(page.getByText(/may have been started again\. Your /)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use this browser' })).toBeVisible();
   });
 }
