@@ -47,6 +47,23 @@ test('it is off until it is turned on, and turning it off takes the file away', 
   assert.deepEqual(await login.disable(), { supported: true, on: false });
 });
 
+test('turning it off while it is being turned on ends with it off', async (t) => {
+  const { folder, starter, make } = await machine(t);
+  const login = make();
+  let off;
+  // Asked right before the first of the two files is written.
+  await login.enable(() => { off ??= login.disable(); });
+  assert.deepEqual(await off, { supported: true, on: false });
+  assert.deepEqual(await login.state(), { supported: true, on: false });
+  assert.deepEqual(await readdir(folder), []);
+  await assert.rejects(stat(starter), { code: 'ENOENT' });
+  // The last one asked for counts, also after one that failed.
+  const refused = login.enable(() => { throw new Error('The browser was removed.'); });
+  const on = login.enable();
+  await assert.rejects(refused, /The browser was removed/);
+  assert.deepEqual(await on, { supported: true, on: true });
+});
+
 test('macOS can read the file, with signs that XML needs escaped', { skip: process.platform !== 'darwin' }, async (t) => {
   const { root, file, make } = await machine(t);
   const programs = join(root, 'data & <more>');

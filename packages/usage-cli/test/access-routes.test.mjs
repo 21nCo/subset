@@ -529,6 +529,16 @@ for (const scoped of [false, true]) test(`checked Vercel key save requires its o
   assert.ok(response.body.check.errors.some(({ kind }) => kind === 'wrong_scope'));
   assert.equal(await stored(), before);
   if (scoped) assert.equal((await json(path, 'PUT', { keys: { team: 'test-key-good-team' } })).body.saved, true);
+  else {
+    // With the ID beside it the token can be tried, and both are saved together.
+    const other = await json('/api/profiles', 'POST', { provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-gateway-two' } });
+    const save = (team) => json(`/api/profiles/${other.body.id}/keys`, 'PUT', { keys: { team }, scope: 'team_example' });
+    const scopeOf = async () => (await json('/api/profiles')).body.profiles.find(({ id }) => id === other.body.id).scope;
+    assert.equal((await save('test-key-refused')).body.saved, false);
+    assert.equal(await scopeOf(), undefined);
+    assert.equal((await save('test-key-good-team')).body.saved, true);
+    assert.equal(await scopeOf(), 'team_example');
+  }
   assert.equal((await json(path, 'PUT', { keys: { team: 'test-key-refused' }, unchecked: true })).body.saved, true);
   if (!scoped) {
     const added = await json('/api/profiles', 'POST', { provider: 'vercel-ai-gateway',
@@ -537,6 +547,22 @@ for (const scoped of [false, true]) test(`checked Vercel key save requires its o
     const copied = await json(`/api/profiles/${added.body.id}/keys`, 'PUT', { fromVariables: true });
     assert.equal(copied.body.saved, true);
   }
+});
+
+for (const reason of ['locked', 'refused', 'failed', 'unavailable']) test(`a valid Team ID keeps the key store diagnosis (${reason})`, { timeout: 30_000 }, async (t) => {
+  const { at, server, json } = await start(t);
+  await server.signIn();
+  const added = await json('/api/profiles', 'POST', { provider: 'vercel-ai-gateway', keys: { gateway: key } });
+  assert.equal(added.status, 201);
+  const stored = () => readFile(join(at, 'keys.json'), 'utf8');
+  const before = await stored();
+  await writeFile(join(at, 'read-error'), reason);
+  const result = await json(`/api/profiles/${added.body.id}/keys`, 'PUT', { scope: 'team_example', keys: { team: other } });
+  assert.equal(result.body.code, `key_store_${reason}`);
+  assert.equal(result.status, 400);
+  const listed = (await json('/api/profiles')).body.profiles.find(({ id }) => id === added.body.id);
+  assert.equal(listed.scope, undefined);
+  assert.equal(await stored(), before);
 });
 
 test('a check that nobody answered is made again, an answered one is not', { timeout: 30_000 }, async (t) => {

@@ -20,7 +20,7 @@ export const keyMessages = [pasteKey, keyTooLong, oneKeyEach, accountKeyLeft, ol
 const notSaved = { unavailable: keyStoreUnavailable, locked: keyStoreLocked, refused: keyStoreRefused, failed: keyStoreFailed };
 /** The change itself is saved; only a key is left behind. */
 export const keyLeft = (message) => Object.assign(new Error(message), { code: 'key_left' });
-const storeError = (reason) => Object.assign(new Error(notSaved[reason]), { code: `key_store_${reason}` });
+export const storeError = (reason) => Object.assign(new Error(notSaved[reason]), { code: `key_store_${reason}` });
 
 const random = () => randomBytes(16).toString('hex').toUpperCase();
 export const storedName = (suggestedEnv, now = new Date()) =>
@@ -80,9 +80,10 @@ export function createKeyChanges({ file, accountFiles, keyStore }) {
   const late = new Set();
   const write = (names, owners) => writeStateFile(file, `${JSON.stringify({ schemaVersion: 1, names,
     owners: Object.fromEntries(names.filter((name) => Object.hasOwn(owners, name)).map((name) => [name, owners[name]])) }, null, 2)}\n`);
+  /** A profiles file can have the name of a list. It is a list of accounts, so no key waits in it. */
   async function listed() {
-    const read = await readStateFile(file, valid);
-    return read.state === 'ok' ? read.value : read.state === 'missing' ? { names: [] } : null;
+    const read = await readStateFile(file, (value) => valid(value) || Array.isArray(value));
+    return read.state === 'ok' && !Array.isArray(read.value) ? read.value : ['ok', 'missing'].includes(read.state) ? { names: [] } : null;
   }
 
   /** References in the account files, or null when one of the files cannot be read. */

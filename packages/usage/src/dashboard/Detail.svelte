@@ -18,7 +18,8 @@
   let copying = $state(false); let uncopied = $state.raw<KeyStop | null>(null);
   const words = $derived(store.keys.words);
   /** Read with a key, on a computer that can keep one. */
-  const keyable = $derived(!locked && store.keys.available && account.source.method !== 'signin' && (!!account.credentials || !!account.keys));
+  const keyed = $derived(!locked && account.source.method !== 'signin' && (!!account.credentials || !!account.keys));
+  const keyable = $derived(keyed && store.keys.available);
   const kept = $derived(account.keys?.[provider(account.provider).credentials[0]?.slot]);
   const was = $derived(Object.values(account.keys ?? {}).find((key) => key.variable && !key.removed)?.variable);
   /** The key works, and is only in a variable. */
@@ -56,7 +57,8 @@
   {#if head}<div class="head"><Mark id={account.provider} size={36} tile /><div>{#if locked}<strong>{provider(account.provider).name} · {nameOf(account)}</strong>{:else}<strong><TextLink variant="quiet" icon={PencilSimpleIcon} iconSize={14} class="rename" data-ui-tip="Rename" aria-label={`Rename ${nameOf(account)}`} onclick={() => { name = profile?.label ?? ''; renameError = ''; naming = !naming; }}>{provider(account.provider).name} · {nameOf(account)}</TextLink></strong>{/if}<p>{[account.tag && 'Default sign-in', account.who, account.plan].filter(Boolean).join(' · ') || 'No plan reported'}{#if account.alsoIn}<span class="also"><AlsoIn ids={account.alsoIn} /></span>{/if}</p></div><Status {account} /></div>
     {#if naming && !locked}<form onsubmit={rename}><TextField label="Account name" bind:value={name} maxlength={80} placeholder={account.who ?? provider(account.provider).name} hint={account.who ? 'Leave it empty to show the email.' : 'Shown wherever this account appears.'} />{#if renameError}<small class="t-bad" role="alert">{renameError}</small>{/if}<span><Button size="sm" variant="primary" type="submit" disabled={store.actionBusy}>Save</Button><Button size="sm" onclick={() => { naming = false; }}>Cancel</Button></span></form>{/if}{/if}
   <Problem {account} paste={keyable && panel !== 'paste' ? () => open('paste') : undefined} retry={readonly || store.readonly ? undefined : (id) => void store.retry(id)} />
-  {#if panel === 'paste' && keyable}<KeyPanel {account} {store} mode="paste" done={() => void shut()} />{/if}
+  <!-- It stays when the computer turns out to have no place for keys: only this form says so. -->
+  {#if panel === 'paste' && keyed}<KeyPanel {account} {store} mode="paste" done={() => void shut()} />{/if}
   <div class="body"><div class="first"><Measures {account} percent={look.percent} resets={(label) => store.resets(account.id, label)} full />{#if trend}<TrendBlock {trend} name={`${provider(account.provider).name} ${nameOf(account)}`} open={() => { store.trendId = account.id; }} />{:else if look.trends && trendLater(account)}<p class="later">{trendLater(account)}</p>{/if}</div>
     <dl>
       {#if account.banked}<div><dt>Banked</dt><dd><TextLink onclick={() => store.resets(account.id)}>{bankedText(account)}</TextLink>{account.bankedUntil ? `, next expires ${account.bankedUntil}` : ''}</dd></div>{/if}
@@ -64,7 +66,9 @@
         {#if keyable}
           {#if was}<p class="more"><Text text={was.same ? `Subset no longer needs \`${was.name}\`. You can remove that variable.` : `\`${was.name}\` now holds a different key. Subset uses the one in ${words.short}.`} /></p>
           {:else if byVariable}<p class="more">This works only while the variable is set. A key in {words.short} stays.</p>{/if}
-          {#if uncopied}<div class="more"><KeyNote fail={uncopied.fail} text={stopText(provider(account.provider), uncopied, words)} /></div>{/if}
+        {/if}
+        {#if uncopied && keyed}<div class="more"><KeyNote fail={uncopied.fail} text={stopText(provider(account.provider), uncopied, words)} /></div>{/if}
+        {#if keyable}
           {#if !panel && (byVariable || was && !was.same || replaceable)}<span class="do keys">
             {#if byVariable}<Button size="sm" aria-disabled={copying || store.actionBusy} onclick={() => void copy()}>{copying ? 'Copying…' : `Copy to ${words.short}`}</Button>
             {:else if was && !was.same}<Button size="sm" aria-disabled={copying || store.actionBusy} onclick={() => void copy()}>{copying ? 'Copying…' : 'Use the variable’s key'}</Button>{/if}
