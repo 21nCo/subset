@@ -59,6 +59,7 @@
 		F76B3BAD4AAB3974D2E6B0EB0056D891 /* OCRResultPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 830936C62C0BD3351BFB20F3E8DA344C /* OCRResultPanel.swift */; };
 		FA609F246545FF0E05BE276CE99C9279 /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B142CC7D890FAA06ACF68D6DF53CFDB /* AppPreferences.swift */; };
 		FBA799D357ADC0B106A7BF8131F94BC6 /* GlobalShortcutMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B8C3F9F8F7D0BE5BAF4E3C231BB1EE8 /* GlobalShortcutMonitor.swift */; };
+		9987CF6E8DB61A864A35865463388A99 /* RecordingFileWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB371249DB4DAAFB57F9152F0E843BC8 /* RecordingFileWriter.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -125,6 +126,7 @@
 		EE8EC222B889B8441AFD0E59DCC191B3 /* RecordingControlsPanelController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingControlsPanelController.swift; sourceTree = "<group>"; };
 		F2D8C8073F8D9FC025E025CC8F74AA3C /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FAFD74128727A06D3AE7DD22EB7D72E1 /* RegionCaptureController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RegionCaptureController.swift; sourceTree = "<group>"; };
+		CB371249DB4DAAFB57F9152F0E843BC8 /* RecordingFileWriter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecordingFileWriter.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -303,9 +305,19 @@
 				0BFD14A654DD2097604C018014B7EB33 /* Models */,
 				ABF5082A1F5EA2B64A54EE89C2299844 /* Services */,
 				B564ACB17D25093A5207C94A903000AE /* Views */,
+				A0E290641A21D058D8D7BE1A37BFDE6A /* Recording */,
 			);
 			name = Sources;
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		A0E290641A21D058D8D7BE1A37BFDE6A /* Recording */ = {
+			isa = PBXGroup;
+			children = (
+				CB371249DB4DAAFB57F9152F0E843BC8 /* RecordingFileWriter.swift */,
+			);
+			name = Recording;
+			path = Recording;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -422,6 +434,7 @@
 				539229F7561E86BB7A97AC21BA7A1980 /* RecordingMarker.swift in Sources */,
 				93DB34B8F393C2A003D28C7F657A9AA7 /* RegionCaptureController.swift in Sources */,
 				DE8E4C3E15307A41387E2137218F7394 /* ScreenCaptureService.swift in Sources */,
+				9987CF6E8DB61A864A35865463388A99 /* RecordingFileWriter.swift in Sources */,
 				BF24CF8A1985988FD6220D96D3EE1C46 /* ScreenRecordingService.swift in Sources */,
 				66FF1283E3D8D5CB182946E9004511E2 /* ScrollingCaptureService.swift in Sources */,
 				6017C7CCAEE78560CD6C3A9B57396C7E /* URLCommand.swift in Sources */,

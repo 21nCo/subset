@@ -116,33 +116,20 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
 
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let nextStream = SCStream(filter: filter, configuration: configuration, delegate: self)
-        let nextWriter = try AVAssetWriter(outputURL: destination, fileType: .mp4)
-        Self.writeInParts(nextWriter)
-
-        let videoSettings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: configuration.width,
-            AVVideoHeightKey: configuration.height,
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: max(4_000_000, configuration.width * configuration.height * 4),
-                AVVideoExpectedSourceFrameRateKey: 60,
-                AVVideoMaxKeyFrameIntervalKey: 120
-            ]
-        ]
-        let nextVideoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-        nextVideoInput.expectsMediaDataInRealTime = true
+        let nextWriter = try RecordingFileWriter.make(at: destination)
+        let nextVideoInput = RecordingFileWriter.videoInput(width: configuration.width, height: configuration.height)
         guard nextWriter.canAdd(nextVideoInput) else { throw ScreenRecordingError.writerSetup }
         nextWriter.add(nextVideoInput)
 
         var nextSystemInput: AVAssetWriterInput?
         if preferences.recordSystemAudio {
-            let input = makeAudioInput(channels: 2)
+            let input = RecordingFileWriter.audioInput(channels: 2)
             if nextWriter.canAdd(input) { nextWriter.add(input); nextSystemInput = input }
         }
 
         var nextMicrophoneInput: AVAssetWriterInput?
         if preferences.recordMicrophone, #available(macOS 15.0, *) {
-            let input = makeAudioInput(channels: 1)
+            let input = RecordingFileWriter.audioInput(channels: 1)
             if nextWriter.canAdd(input) { nextWriter.add(input); nextMicrophoneInput = input }
         }
 
@@ -281,13 +268,6 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         return result
     }
 
-    /// Has the movie written in parts, so a file cut off by a crash, a force quit or a full disk
-    /// still plays up to the last part. Call it before writing starts.
-    static func writeInParts(_ writer: AVAssetWriter) {
-        writer.initialMovieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
-        writer.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
-    }
-
     /// The picture size of a video that opens and has something to play; nil otherwise.
     static func playableSize(of url: URL) async -> CGSize? {
         let asset = AVURLAsset(url: url)
@@ -417,18 +397,6 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
             sampleBufferOut: &output
         )
         return status == noErr ? output : nil
-    }
-
-    private func makeAudioInput(channels: Int) -> AVAssetWriterInput {
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 48_000,
-            AVNumberOfChannelsKey: channels,
-            AVEncoderBitRateKey: channels == 1 ? 96_000 : 192_000
-        ]
-        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
-        input.expectsMediaDataInRealTime = true
-        return input
     }
 
     private func reset() {

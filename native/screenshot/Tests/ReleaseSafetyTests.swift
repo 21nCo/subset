@@ -604,7 +604,7 @@ final class ReleaseSafetyTests: XCTestCase {
         ])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         writer.add(input)
-        ScreenRecordingService.writeInParts(writer)
+        RecordingFileWriter.writeInParts(writer)
         XCTAssertTrue(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
         for frame in 0..<(seconds * 10) {

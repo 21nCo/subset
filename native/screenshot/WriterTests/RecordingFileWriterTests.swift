@@ -1,0 +1,231 @@
+import AudioToolbox
+import AVFoundation
+import CoreVideo
+import XCTest
+@testable import ScreenshotRecordingWriter
+
+final class RecordingFileWriterTests: XCTestCase {
+    private enum Audio: String, CaseIterable {
+        case none
+        case system
+        case microphone
+
+        var channels: Int? {
+            switch self {
+            case .none: nil
+            case .system: 2
+            case .microphone: 1
+            }
+        }
+    }
+
+    private struct Scenario {
+        let name: String
+        let audio: Audio
+        var gap = false
+        var duplicate = false
+        var width = 1024
+        var height = 768
+    }
+
+    private enum Failure: Error, CustomStringConvertible {
+        case sample(OSStatus)
+        case writer(String)
+        case duration(TimeInterval)
+
+        var description: String {
+            switch self {
+            case let .sample(status): "Creating a sample returned OSStatus \(status)"
+            case let .writer(detail): detail
+            case let .duration(seconds): "Writer produced \(seconds)s, expected 60s"
+            }
+        }
+    }
+
+    private let fps = 60
+    private let seconds = 60
+    private let audioRate: Int32 = 48_000
+    private let audioFrames = 1_024
+    // ScreenCaptureKit uses host-clock timestamps, which are nonzero when recording starts.
+    private let start = CMTime(seconds: 100, preferredTimescale: 48_000)
+
+    func testWritesAnEntireRecording() async throws {
+        let cases = Audio.allCases.flatMap { audio in
+            [
+                Scenario(name: "continuous-\(audio.rawValue)", audio: audio),
+                Scenario(name: "gap-\(audio.rawValue)", audio: audio, gap: true)
+            ]
+        } + [
+            Scenario(name: "duplicate-frame-time", audio: .system, duplicate: true),
+            Scenario(name: "5k-60fps", audio: .system, width: 5_120, height: 2_880)
+        ]
+        let compare = ProcessInfo.processInfo.environment["SCREENSHOT_COMPARE_UNFRAGMENTED"] == "1"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotWriterTests-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer {
+            print("Removing test directory: \(directory.path)")
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        for scenario in cases {
+            for useAppWriter in compare ? [true, false] : [true] {
+                let mode = useAppWriter ? "app" : "unfragmented"
+                let file = directory.appendingPathComponent("\(scenario.name)-\(mode).mp4")
+                print("START \(scenario.name) \(mode)")
+                do {
+                    let duration = try await write(scenario, to: file, useAppWriter: useAppWriter)
+                    print("PASS \(scenario.name) \(mode) duration=\(duration)")
+                } catch {
+                    let detail = describe(error)
+                    print("FAIL \(scenario.name) \(mode) \(detail)")
+                    if useAppWriter { XCTFail("\(scenario.name): \(detail)") }
+                }
+                if FileManager.default.fileExists(atPath: file.path) {
+                    print("Removing test movie: \(file.path)")
+                    try FileManager.default.removeItem(at: file)
+                }
+            }
+        }
+    }
+
+    private func write(_ scenario: Scenario, to file: URL, useAppWriter: Bool) async throws -> TimeInterval {
+        let writer: AVAssetWriter
+        if useAppWriter {
+            writer = try RecordingFileWriter.make(at: file)
+        } else {
+            writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
+        }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        let video = RecordingFileWriter.videoInput(width: scenario.width, height: scenario.height)
+        let audio = scenario.audio.channels.map(RecordingFileWriter.audioInput)
+        for input in [video] + [audio].compactMap({ $0 }) {
+            guard writer.canAdd(input) else { throw Failure.writer("Writer refused \(input.mediaType.rawValue) input") }
+            writer.add(input)
+        }
+        guard writer.startWriting() else { throw Failure.writer(writerFailure(writer, at: "start")) }
+        writer.startSession(atSourceTime: start)
+
+        let videoData = try makeVideoData(width: scenario.width, height: scenario.height)
+        let audioData = try scenario.audio.channels.map(makeAudioData)
+        var frames = Array(0..<(seconds * fps))
+        if scenario.gap { frames.removeAll { (2 * fps..<(14 * fps)).contains($0) } }
+        if scenario.duplicate { frames.insert(fps * 7, at: fps * 7 + 1) }
+        var videoIndex = 0
+        var audioIndex = 0
+        let audioCount = audio == nil ? 0 : Int(audioRate) * seconds / audioFrames
+        let stalled = ContinuousClock()
+        var lastWrite = stalled.now
+
+        while videoIndex < frames.count || audioIndex < audioCount {
+            let videoTime = videoIndex < frames.count ? CMTime(value: Int64(frames[videoIndex]), timescale: Int32(fps)) : .positiveInfinity
+            let audioTime = audioIndex < audioCount ? CMTime(value: Int64(audioIndex * audioFrames), timescale: audioRate) : .positiveInfinity
+            let videoReady = videoTime.isNumeric && video.isReadyForMoreMediaData
+            let audioReady = audioTime.isNumeric && audio?.isReadyForMoreMediaData == true
+            if videoReady && (!audioReady || videoTime <= audioTime) {
+                let sample = try videoSample(videoData, at: start + videoTime)
+                guard video.append(sample) else { throw Failure.writer(writerFailure(writer, at: "video \(videoTime.seconds)s")) }
+                videoIndex += 1
+                if videoIndex == frames.count { video.markAsFinished() }
+            } else if audioReady, let audio, let audioData {
+                let sample = try audioSample(audioData, at: start + audioTime)
+                guard audio.append(sample) else { throw Failure.writer(writerFailure(writer, at: "audio \(audioTime.seconds)s")) }
+                audioIndex += 1
+                if audioIndex == audioCount { audio.markAsFinished() }
+            } else {
+                guard writer.status == .writing, stalled.now - lastWrite < .seconds(15) else {
+                    throw Failure.writer(writerFailure(writer, at: "waiting for an input at video \(videoTime.seconds)s, audio \(audioTime.seconds)s"))
+                }
+                try await Task.sleep(for: .milliseconds(2))
+                continue
+            }
+            lastWrite = stalled.now
+        }
+
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw Failure.writer(writerFailure(writer, at: "finish")) }
+        let asset = AVURLAsset(url: file)
+        let duration = try await asset.load(.duration).seconds
+        guard abs(duration - Double(seconds)) < 0.1 else { throw Failure.duration(duration) }
+        return duration
+    }
+
+    private func describe(_ error: Error) -> String {
+        if let failure = error as? Failure { return failure.description }
+        let value = error as NSError
+        let detail = "\(value.domain) \(value.code) \(value.localizedDescription)"
+        guard let underlying = value.userInfo[NSUnderlyingErrorKey] as? NSError else { return detail }
+        return "\(detail), underlying \(underlying.domain) \(underlying.code)"
+    }
+
+    private func writerFailure(_ writer: AVAssetWriter, at point: String) -> String {
+        let detail = writer.error.map(describe) ?? "no error reported"
+        return "\(point), writer status \(writer.status.rawValue), \(detail)"
+    }
+
+    private func makeVideoData(width: Int, height: Int) throws -> (CVPixelBuffer, CMVideoFormatDescription) {
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            nil, width, height, kCVPixelFormatType_32BGRA,
+            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer
+        )
+        guard status == kCVReturnSuccess, let buffer else { throw Failure.sample(status) }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        if let bytes = CVPixelBufferGetBaseAddress(buffer) {
+            memset(bytes, 0, CVPixelBufferGetDataSize(buffer))
+        }
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        var format: CMVideoFormatDescription?
+        let result = CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer, formatDescriptionOut: &format)
+        guard result == noErr, let format else { throw Failure.sample(result) }
+        return (buffer, format)
+    }
+
+    private func videoSample(_ data: (CVPixelBuffer, CMVideoFormatDescription), at pts: CMTime) throws -> CMSampleBuffer {
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        let result = CMSampleBufferCreateReadyWithImageBuffer(
+            allocator: nil, imageBuffer: data.0, formatDescription: data.1, sampleTiming: &timing, sampleBufferOut: &sample
+        )
+        guard result == noErr, let sample else { throw Failure.sample(result) }
+        return sample
+    }
+
+    private func makeAudioData(channels: Int) throws -> (CMBlockBuffer, CMAudioFormatDescription, Int) {
+        let bytesPerFrame = channels * MemoryLayout<Float>.size
+        var description = AudioStreamBasicDescription(
+            mSampleRate: Double(audioRate), mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: UInt32(bytesPerFrame), mFramesPerPacket: 1,
+            mBytesPerFrame: UInt32(bytesPerFrame), mChannelsPerFrame: UInt32(channels), mBitsPerChannel: 32, mReserved: 0
+        )
+        var format: CMAudioFormatDescription?
+        let result = CMAudioFormatDescriptionCreate(
+            allocator: nil, asbd: &description, layoutSize: 0, layout: nil,
+            magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format
+        )
+        guard result == noErr, let format else { throw Failure.sample(result) }
+        let size = bytesPerFrame * audioFrames
+        var block: CMBlockBuffer?
+        let create = CMBlockBufferCreateWithMemoryBlock(
+            allocator: nil, memoryBlock: nil, blockLength: size, blockAllocator: nil, customBlockSource: nil,
+            offsetToData: 0, dataLength: size, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block
+        )
+        guard create == noErr, let block else { throw Failure.sample(create) }
+        let fill = CMBlockBufferFillDataBytes(with: 0, blockBuffer: block, offsetIntoDestination: 0, dataLength: size)
+        guard fill == noErr else { throw Failure.sample(fill) }
+        return (block, format, bytesPerFrame)
+    }
+
+    private func audioSample(_ data: (CMBlockBuffer, CMAudioFormatDescription, Int), at pts: CMTime) throws -> CMSampleBuffer {
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: audioRate), presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+        var size = data.2
+        var sample: CMSampleBuffer?
+        let result = CMSampleBufferCreateReady(
+            allocator: nil, dataBuffer: data.0, formatDescription: data.1, sampleCount: audioFrames,
+            sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size,
+            sampleBufferOut: &sample
+        )
+        guard result == noErr, let sample else { throw Failure.sample(result) }
+        return sample
+    }
+}
