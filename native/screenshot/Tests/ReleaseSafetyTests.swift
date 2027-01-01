@@ -604,7 +604,9 @@ final class ReleaseSafetyTests: XCTestCase {
         ])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         writer.add(input)
-        RecordingFileWriter.writeInParts(writer)
+        // A fixture for partial movies made by earlier versions that used fragments.
+        writer.initialMovieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
+        writer.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
         XCTAssertTrue(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
         for frame in 0..<(seconds * 10) {

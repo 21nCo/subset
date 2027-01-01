@@ -62,7 +62,7 @@ final class RecordingFileWriterTests: XCTestCase {
             Scenario(name: "duplicate-frame-time", audio: .system, extraFrame: 420),
             Scenario(name: "5k-60fps", audio: .system, width: 5_120, height: 2_880)
         ]
-        try await run(cases, compare: ProcessInfo.processInfo.environment["SCREENSHOT_COMPARE_UNFRAGMENTED"] == "1")
+        try await run(cases)
     }
 
     func testWritesAcrossRecordingBoundaries() async throws {
@@ -76,7 +76,7 @@ final class RecordingFileWriterTests: XCTestCase {
         ])
     }
 
-    private func run(_ cases: [Scenario], compare: Bool = false) async throws {
+    private func run(_ cases: [Scenario]) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotWriterTests-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer {
@@ -85,33 +85,25 @@ final class RecordingFileWriterTests: XCTestCase {
         }
 
         for scenario in cases {
-            for useAppWriter in compare ? [true, false] : [true] {
-                let mode = useAppWriter ? "app" : "unfragmented"
-                let file = directory.appendingPathComponent("\(scenario.name)-\(mode).mp4")
-                print("START \(scenario.name) \(mode)")
-                do {
-                    let duration = try await write(scenario, to: file, useAppWriter: useAppWriter)
-                    print("PASS \(scenario.name) \(mode) duration=\(duration)")
-                } catch {
-                    let detail = describe(error)
-                    print("FAIL \(scenario.name) \(mode) \(detail)")
-                    if useAppWriter { XCTFail("\(scenario.name): \(detail)") }
-                }
-                if FileManager.default.fileExists(atPath: file.path) {
-                    print("Removing test movie: \(file.path)")
-                    try FileManager.default.removeItem(at: file)
-                }
+            let file = directory.appendingPathComponent("\(scenario.name).mp4")
+            print("START \(scenario.name)")
+            do {
+                let duration = try await write(scenario, to: file)
+                print("PASS \(scenario.name) duration=\(duration)")
+            } catch {
+                let detail = describe(error)
+                print("FAIL \(scenario.name) \(detail)")
+                XCTFail("\(scenario.name): \(detail)")
+            }
+            if FileManager.default.fileExists(atPath: file.path) {
+                print("Removing test movie: \(file.path)")
+                try FileManager.default.removeItem(at: file)
             }
         }
     }
 
-    private func write(_ scenario: Scenario, to file: URL, useAppWriter: Bool) async throws -> TimeInterval {
-        let writer: AVAssetWriter
-        if useAppWriter {
-            writer = try RecordingFileWriter.make(at: file)
-        } else {
-            writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
-        }
+    private func write(_ scenario: Scenario, to file: URL) async throws -> TimeInterval {
+        let writer = try RecordingFileWriter.make(at: file)
         defer { if writer.status == .writing { writer.cancelWriting() } }
         let video = RecordingFileWriter.videoInput(width: scenario.width, height: scenario.height)
         let audio = scenario.audio.channels.map(RecordingFileWriter.audioInput)
@@ -143,9 +135,9 @@ final class RecordingFileWriterTests: XCTestCase {
             let audioReady = audioTime.isNumeric && audio?.isReadyForMoreMediaData == true
             if videoReady && (!audioReady || videoTime <= audioTime) {
                 let sample = try videoSample(videoData, at: captureTime(videoTime, in: scenario))
-                // Keep the raw unfragmented writer as a control for the baseline failure.
-                let accepted = useAppWriter ? videoFrames.append(sample, to: video) : video.append(sample)
-                guard accepted else { throw Failure.writer(writerFailure(writer, at: "video \(videoTime.seconds)s")) }
+                guard videoFrames.append(sample, to: video) else {
+                    throw Failure.writer(writerFailure(writer, at: "video \(videoTime.seconds)s"))
+                }
                 videoIndex += 1
             } else if audioReady, let audio, let audioData {
                 let sample = try audioSample(audioData, at: captureTime(audioTime, in: scenario))
@@ -162,23 +154,12 @@ final class RecordingFileWriterTests: XCTestCase {
             lastWrite = stalled.now
         }
 
-        if useAppWriter {
-            let end = start + CMTime(value: Int64(seconds), timescale: 1)
-            if scenario.idleUntilStop {
-                for second in 1..<seconds {
-                    try await waitForVideo(video, writer: writer)
-                    let time = start + CMTime(value: Int64(second), timescale: 1)
-                    guard videoFrames.fillGap(before: time, to: video) else {
-                        throw Failure.writer(writerFailure(writer, at: "idle \(second)s"))
-                    }
-                }
-            }
-            try await waitForVideo(video, writer: writer)
-            guard videoFrames.fillGap(before: end, to: video, finishing: true) else {
-                throw Failure.writer(writerFailure(writer, at: "padding before stop"))
-            }
-            writer.endSession(atSourceTime: end)
+        let end = start + CMTime(value: Int64(seconds), timescale: 1)
+        try await waitForVideo(video, writer: writer)
+        guard videoFrames.appendFinalFrame(endingAt: end, to: video) else {
+            throw Failure.writer(writerFailure(writer, at: "writing the final frame"))
         }
+        writer.endSession(atSourceTime: end)
         video.markAsFinished()
         await writer.finishWriting()
         guard writer.status == .completed else { throw Failure.writer(writerFailure(writer, at: "finish")) }

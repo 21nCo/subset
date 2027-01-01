@@ -80,8 +80,9 @@ Run the headless recording writer tests from the repository root with `swift tes
 
 #### Screenshot 1.0.1 draft
 
-- Use the most recent picture to keep a still recording's video track continuous, including the interval just before Stop.
-- Skip duplicate and out-of-order picture timestamps. Keep movie fragments available for recovery after an interruption.
+- Keep the last picture visible through Stop when the display stays still.
+- Skip duplicate and out-of-order picture timestamps.
+- Finalize MP4s when recording stops. A force quit or crash before finalization can make the entire current recording unplayable.
 
 #### Recording release check
 

@@ -227,7 +227,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
                 if writer.status == .writing, let sessionStart, let stopTime, let videoInput, terminalError == nil {
                     let end = (pauseBeganAt ?? stopTime) - pausedDuration
                     if end > sessionStart {
-                        if videoFrames.fillGap(before: end, to: videoInput, finishing: true) {
+                        if videoFrames.appendFinalFrame(endingAt: end, to: videoInput) {
                             writer.endSession(atSourceTime: end)
                         } else {
                             terminalError = writer.error ?? ScreenRecordingError.writerFailure("The final video frame was rejected.")
@@ -343,27 +343,21 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
-        guard isCapturing, pauseBeganAt == nil, sampleBuffer.isValid, let writer else { return }
+        guard isCapturing, sampleBuffer.isValid, CMSampleBufferDataIsReady(sampleBuffer), let writer else { return }
         if outputType == .screen {
-            guard let attachments = CMSampleBufferGetSampleAttachmentsArray(
+            guard CMSampleBufferGetImageBuffer(sampleBuffer) != nil,
+                  let attachments = CMSampleBufferGetSampleAttachmentsArray(
                     sampleBuffer,
                     createIfNecessary: false
                   ) as? [[SCStreamFrameInfo: Any]],
                   let rawStatus = attachments.first?[.status] as? Int,
-                  let status = SCFrameStatus(rawValue: rawStatus) else { return }
-            if status == .idle, let videoInput {
-                let time = sampleBuffer.presentationTimeStamp - pausedDuration
-                if time.isNumeric, !videoFrames.fillGap(before: time, to: videoInput) {
-                    fail("The repeated video frame was rejected.")
-                }
-                return
-            }
-            guard status == .complete, CMSampleBufferGetImageBuffer(sampleBuffer) != nil else { return }
+                  SCFrameStatus(rawValue: rawStatus) == .complete else { return }
         }
         // Drop paused samples and shift later ones back by the paused time, so a pause
         // leaves no frozen gap in the output.
-        guard CMSampleBufferDataIsReady(sampleBuffer), let sampleBuffer = retimed(sampleBuffer) else { return }
+        guard pauseBeganAt == nil, let sampleBuffer = retimed(sampleBuffer) else { return }
         let timestamp = sampleBuffer.presentationTimeStamp
+        guard timestamp.isNumeric else { return }
         if sessionStart == nil, outputType == .screen {
             guard writer.startWriting() else {
                 fail("The video file could not be opened for writing.")
