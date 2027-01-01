@@ -13,7 +13,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         statusItem.button?.toolTip = "Screenshot"
-        statusItem.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .regular), weight: .regular)
         // The recorded time changes several times a second, the text only once.
         statusUpdates = appState.$recordingActivity.combineLatest(appState.$recordingDuration)
             .map { MenuBarStatus(activity: $0, duration: $1) }
@@ -25,12 +24,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     private func show(_ status: MenuBarStatus) {
-        guard let button = statusItem.button else { return }
-        statusItem.length = status.icon == .recording ? NSStatusItem.variableLength : NSStatusItem.squareLength
-        button.image = status.text.isEmpty ? status.icon.image : status.icon.imageBesideText
-        button.imagePosition = status.text.isEmpty ? .imageOnly : .imageLeading
-        button.title = status.text
-        button.setAccessibilityLabel(status.accessibilityLabel)
+        RecordingStatusItem.update(
+            statusItem,
+            title: status.text,
+            image: status.text.isEmpty ? status.icon.image : status.icon.imageBesideText,
+            accessibilityLabel: status.accessibilityLabel
+        )
     }
 
     func menuWillOpen(_ menu: NSMenu) {

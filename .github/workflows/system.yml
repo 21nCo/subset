@@ -6,11 +6,13 @@ on:
   pull_request:
     paths:
       - 'native/system/**'
+      - 'native/shared/macos/MenuBarText.swift'
       - '.github/workflows/system.yml'
   push:
     branches: [dev, main]
     paths:
       - 'native/system/**'
+      - 'native/shared/macos/MenuBarText.swift'
       - '.github/workflows/system.yml'
 
 permissions:
