@@ -98,3 +98,28 @@ struct RecordingTimeline {
         return time - elapsedPause
     }
 }
+
+struct RecordingStop {
+    private var appRequest: (time: CMTime, end: CMTime)?
+    private var systemStop: (time: CMTime, end: CMTime, reason: String?)?
+
+    var streamHasEnded: Bool { systemStop != nil }
+
+    mutating func requestInApp(at time: CMTime, end: CMTime) {
+        appRequest = (time, end)
+    }
+
+    mutating func streamEnded(at time: CMTime, end: CMTime, reason: String?) {
+        systemStop = (time, end, reason)
+    }
+
+    var outcome: (end: CMTime?, reason: String?) {
+        guard let systemStop else { return (appRequest?.end, nil) }
+        if let reason = systemStop.reason {
+            // Compare host times because two stops during a pause share a movie time.
+            if let appRequest, appRequest.time < systemStop.time { return (appRequest.end, nil) }
+            return (nil, reason)
+        }
+        return (min(systemStop.end, appRequest?.end ?? systemStop.end), nil)
+    }
+}

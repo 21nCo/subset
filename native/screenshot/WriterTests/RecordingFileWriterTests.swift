@@ -90,6 +90,34 @@ final class RecordingFileWriterTests: XCTestCase {
         XCTAssertEqual(timeline.recordingTime(at: start + CMTime(value: 72, timescale: 1)), start + CMTime(value: 60, timescale: 1))
     }
 
+    func testEarlierSystemInterruptionKeepsItsNoticeAfterAppStop() {
+        let appTime = start + CMTime(value: 1, timescale: 1)
+        var stop = RecordingStop()
+        stop.requestInApp(at: appTime, end: appTime)
+        stop.streamEnded(at: start, end: start, reason: "Display disconnected")
+        XCTAssertEqual(stop.outcome.reason, "Display disconnected")
+        XCTAssertNil(stop.outcome.end)
+    }
+
+    func testEarlierMenuBarStopWinsAfterAppStopHasChosenAnEndpoint() {
+        let appTime = start + CMTime(value: 1, timescale: 1)
+        var stop = RecordingStop()
+        stop.requestInApp(at: appTime, end: appTime)
+        XCTAssertEqual(stop.outcome.end, appTime)
+        stop.streamEnded(at: start, end: start, reason: nil)
+        XCTAssertEqual(stop.outcome.end, start)
+        XCTAssertNil(stop.outcome.reason)
+    }
+
+    func testLaterSystemCallbackKeepsAppStop() {
+        let callbackTime = start + CMTime(value: 1, timescale: 1)
+        var stop = RecordingStop()
+        stop.requestInApp(at: start, end: start)
+        stop.streamEnded(at: callbackTime, end: callbackTime, reason: "Stream stopped")
+        XCTAssertEqual(stop.outcome.end, start)
+        XCTAssertNil(stop.outcome.reason)
+    }
+
     private func run(_ cases: [Scenario]) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotWriterTests-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
