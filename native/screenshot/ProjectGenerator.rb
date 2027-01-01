@@ -50,7 +50,7 @@ app_target.build_configurations.each do |config|
     "GENERATE_INFOPLIST_FILE" => "NO",
     "INFOPLIST_FILE" => "MacApp/Info.plist",
     "LD_RUNPATH_SEARCH_PATHS" => ["$(inherited)", "@executable_path/../Frameworks"],
-    "MARKETING_VERSION" => "1.0.0",
+    "MARKETING_VERSION" => "1.0.1",
     "CODE_SIGN_ENTITLEMENTS" => "MacApp/Screenshot.entitlements",
     "ENABLE_HARDENED_RUNTIME" => "YES",
     "CURRENT_PROJECT_VERSION" => "1",

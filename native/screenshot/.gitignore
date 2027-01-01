@@ -1,4 +1,5 @@
 .derived-data/
+.build/
 share-worker/node_modules/
 share-worker/.wrangler/
 share-worker/.dev.vars

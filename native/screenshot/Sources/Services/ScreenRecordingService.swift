@@ -43,6 +43,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
     private var stream: SCStream?
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
+    private var videoFrames = RecordingVideoFrames()
     private var systemAudioInput: AVAssetWriterInput?
     private var microphoneInput: AVAssetWriterInput?
     private var sessionStart: CMTime?
@@ -51,14 +52,9 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
     private var captureSize: CGSize = .zero
     /// The writer failure that ended the recording, if any (only touched on `outputQueue`).
     private var terminalError: Error?
-    /// Why macOS ended the stream, if it did and the person did not ask for it, and whether the
-    /// stream has ended on its own (both only touched on `outputQueue`).
-    private var systemStopReason: String?
-    private var streamHasEnded = false
-    /// Total paused time removed from the output timeline, and the host time at which the
-    /// current pause began (both only touched on `outputQueue`).
-    private var pausedDuration: CMTime = .zero
-    private var pauseBeganAt: CMTime?
+    /// Stop requests and the stream's terminal callback, resolved on `outputQueue`.
+    private var recordingStop = RecordingStop()
+    private var timeline = RecordingTimeline()
     private(set) var isPaused = false
     private(set) var isCapturing = false
     /// Reserve start and stop across their awaits, so a repeated request cannot set up a second
@@ -116,33 +112,20 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
 
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let nextStream = SCStream(filter: filter, configuration: configuration, delegate: self)
-        let nextWriter = try AVAssetWriter(outputURL: destination, fileType: .mp4)
-        Self.writeInParts(nextWriter)
-
-        let videoSettings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: configuration.width,
-            AVVideoHeightKey: configuration.height,
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: max(4_000_000, configuration.width * configuration.height * 4),
-                AVVideoExpectedSourceFrameRateKey: 60,
-                AVVideoMaxKeyFrameIntervalKey: 120
-            ]
-        ]
-        let nextVideoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-        nextVideoInput.expectsMediaDataInRealTime = true
+        let nextWriter = try RecordingFileWriter.make(at: destination)
+        let nextVideoInput = RecordingFileWriter.videoInput(width: configuration.width, height: configuration.height)
         guard nextWriter.canAdd(nextVideoInput) else { throw ScreenRecordingError.writerSetup }
         nextWriter.add(nextVideoInput)
 
         var nextSystemInput: AVAssetWriterInput?
         if preferences.recordSystemAudio {
-            let input = makeAudioInput(channels: 2)
+            let input = RecordingFileWriter.audioInput(channels: 2)
             if nextWriter.canAdd(input) { nextWriter.add(input); nextSystemInput = input }
         }
 
         var nextMicrophoneInput: AVAssetWriterInput?
         if preferences.recordMicrophone, #available(macOS 15.0, *) {
-            let input = makeAudioInput(channels: 1)
+            let input = RecordingFileWriter.audioInput(channels: 1)
             if nextWriter.canAdd(input) { nextWriter.add(input); nextMicrophoneInput = input }
         }
 
@@ -164,10 +147,8 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         captureSize = CGSize(width: configuration.width, height: configuration.height)
         sessionStart = nil
         terminalError = nil
-        systemStopReason = nil
-        streamHasEnded = false
-        pausedDuration = .zero
-        pauseBeganAt = nil
+        recordingStop = RecordingStop()
+        timeline = RecordingTimeline()
         isPaused = false
         isCapturing = true
 
@@ -208,9 +189,17 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         defer { isStopping = false }
         // ScreenCaptureKit may emit a terminal, non-display sample while stopping.
         // Close the append gate first so that sample cannot poison the writer.
+        let requestedTime = CMClockGetTime(CMClockGetHostTimeClock())
+        let requestedByApp = isCapturing
         isCapturing = false
         // A stream that ended in the meantime makes this throw; the file must still be finished.
-        if !outputQueue.sync(execute: { streamHasEnded }) { try? await stream.stopCapture() }
+        let needsStop = outputQueue.sync {
+            if requestedByApp {
+                recordingStop.requestInApp(at: requestedTime, end: timeline.recordingTime(at: requestedTime))
+            }
+            return !recordingStop.streamHasEnded
+        }
+        if needsStop { try? await stream.stopCapture() }
         do {
             return try await finish(destination: destination, convertsToGIF: convertsToGIF)
         } catch {
@@ -219,14 +208,16 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         }
     }
 
+    private typealias WriterEnding = (reason: String?, writerError: Error?)
+
     private func finish(destination: URL, convertsToGIF: Bool) async throws -> ScreenRecordingResult {
-        let ending = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(reason: String?, writerError: Error?), Error>) in
+        let ending = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<WriterEnding, Error>) in
             outputQueue.async { [weak self] in
                 guard let self, let writer else {
                     continuation.resume(throwing: ScreenRecordingError.writerSetup)
                     return
                 }
-                let reason = systemStopReason
+                let reason = recordingStop.outcome.reason
                 guard sessionStart != nil else {
                     writer.cancelWriting()
                     let ended = reason.map { ScreenRecordingError.interrupted($0) } ?? ScreenRecordingError.noFrames
@@ -238,11 +229,10 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
                     continuation.resume(returning: (reason, writer.error ?? terminalError ?? ScreenRecordingError.writerSetup))
                     return
                 }
-                videoInput?.markAsFinished()
                 systemAudioInput?.markAsFinished()
                 microphoneInput?.markAsFinished()
-                writer.finishWriting {
-                    continuation.resume(returning: (reason, writer.error))
+                finishVideo(writer, deadline: .now() + .seconds(1)) { ending in
+                    continuation.resume(returning: ending)
                 }
             }
         }
@@ -281,11 +271,29 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         return result
     }
 
-    /// Has the movie written in parts, so a file cut off by a crash, a force quit or a full disk
-    /// still plays up to the last part. Call it before writing starts.
-    static func writeInParts(_ writer: AVAssetWriter) {
-        writer.initialMovieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
-        writer.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
+    private func finishVideo(_ writer: AVAssetWriter, deadline: DispatchTime, completion: @escaping (WriterEnding) -> Void) {
+        let stop = recordingStop.outcome
+        let end = terminalError == nil ? stop.end : nil
+        var frameError = terminalError
+        if writer.status == .writing, let end, let sessionStart, end > sessionStart, let videoInput {
+            switch videoFrames.appendFinalFrame(endingAt: end, isReady: videoInput.isReadyForMoreMediaData, append: videoInput.append) {
+            case .waiting where DispatchTime.now() < deadline:
+                outputQueue.asyncAfter(deadline: .now() + .milliseconds(20)) {
+                    self.finishVideo(writer, deadline: deadline, completion: completion)
+                }
+                return
+            case .waiting, .rejected:
+                frameError = writer.error ?? ScreenRecordingError.writerFailure("The final video frame could not be written.")
+            case .done:
+                writer.endSession(atSourceTime: end)
+            }
+        }
+        guard writer.status == .writing else {
+            completion((stop.reason, writer.error ?? frameError ?? ScreenRecordingError.writerSetup))
+            return
+        }
+        videoInput?.markAsFinished()
+        writer.finishWriting { [frameError] in completion((stop.reason, writer.error ?? frameError)) }
     }
 
     /// The picture size of a video that opens and has something to play; nil otherwise.
@@ -311,25 +319,19 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         // ScreenCaptureKit stamps samples with the host clock, so measure the pause on it.
         let now = CMClockGetTime(CMClockGetHostTimeClock())
         outputQueue.async { [weak self] in
-            guard let self else { return }
-            if pausing {
-                if pauseBeganAt == nil { pauseBeganAt = now }
-            } else if let began = pauseBeganAt {
-                pausedDuration = CMTimeAdd(pausedDuration, CMTimeSubtract(now, began))
-                pauseBeganAt = nil
-            }
+            self?.timeline.setPaused(pausing, at: now)
         }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         let endedStream = ObjectIdentifier(stream)
+        let time = CMClockGetTime(CMClockGetHostTimeClock())
         outputQueue.async { [weak self] in
             // A late message about an earlier stream must not end the current recording.
             guard let self, let current = self.stream, ObjectIdentifier(current) == endedStream else { return }
-            streamHasEnded = true
+            recordingStop.streamEnded(at: time, end: timeline.recordingTime(at: time), reason: Self.stopReason(for: error))
             // Stopping already, on request or after a write failure.
             guard isCapturing else { return }
-            systemStopReason = Self.stopReason(for: error)
             endCapture()
         }
     }
@@ -361,8 +363,9 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         }
         // Drop paused samples and shift later ones back by the paused time, so a pause
         // leaves no frozen gap in the output.
-        guard pauseBeganAt == nil, let sampleBuffer = retimed(sampleBuffer) else { return }
+        guard !timeline.isPaused, let sampleBuffer = retimed(sampleBuffer) else { return }
         let timestamp = sampleBuffer.presentationTimeStamp
+        guard timestamp.isNumeric else { return }
         if sessionStart == nil, outputType == .screen {
             guard writer.startWriting() else {
                 fail("The video file could not be opened for writing.")
@@ -375,8 +378,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
 
         switch outputType {
         case .screen:
-            if videoInput?.isReadyForMoreMediaData == true,
-               videoInput?.append(sampleBuffer) == false {
+            if let videoInput, !videoFrames.append(sampleBuffer, to: videoInput) {
                 fail("The video frame was rejected.")
             }
         case .audio:
@@ -395,6 +397,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
     }
 
     private func retimed(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer? {
+        let pausedDuration = timeline.pausedDuration
         guard pausedDuration > .zero else { return sampleBuffer }
         var count: CMItemCount = 0
         CMSampleBufferGetSampleTimingInfoArray(sampleBuffer, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
@@ -419,19 +422,8 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         return status == noErr ? output : nil
     }
 
-    private func makeAudioInput(channels: Int) -> AVAssetWriterInput {
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 48_000,
-            AVNumberOfChannelsKey: channels,
-            AVEncoderBitRateKey: channels == 1 ? 96_000 : 192_000
-        ]
-        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
-        input.expectsMediaDataInRealTime = true
-        return input
-    }
-
     private func reset() {
+        outputQueue.sync { videoFrames = RecordingVideoFrames() }
         stream = nil
         writer = nil
         videoInput = nil
@@ -440,10 +432,8 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         destination = nil
         sessionStart = nil
         terminalError = nil
-        systemStopReason = nil
-        streamHasEnded = false
-        pausedDuration = .zero
-        pauseBeganAt = nil
+        recordingStop = RecordingStop()
+        timeline = RecordingTimeline()
         isPaused = false
         isCapturing = false
     }

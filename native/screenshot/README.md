@@ -49,6 +49,7 @@ native/screenshot/
   MacApp/                    App entry, AppDelegate, Info.plist, asset catalog
   Sources/                   Editor, Models, Services, Views
   Tests/                     Unit tests
+  WriterTests/               Tests that run the recording writer without a display
   share-worker/              Optional Cloudflare Worker for hosted links (not a workspace, not deployed)
 ```
 
@@ -71,9 +72,30 @@ No `DEVELOPMENT_TEAM` is set. To run with stable TCC grants, open the project in
 
 Debug builds accept launch arguments that capture, record, and take window snapshots for automation (`handleLaunchActions` in `AppDelegate.swift`). Release builds do not contain them, because any local process could use them to capture with the permission given to Screenshot.
 
+Run the headless recording writer tests from the repository root with `swift test --package-path native/screenshot`.
+
 ### Release (macOS)
 
 `macos-release.json` opts the `Screenshot` scheme into the signed Developer ID release flow described in [docs/macos-release.md](../../docs/macos-release.md). The hardened-runtime build carries `MacApp/Screenshot.entitlements` (camera and microphone input, both unrestricted). Beta builds were tagged `macos/screenshot/v1.0.0-beta.<n>` and published as GitHub pre-releases for testing ([Beta builds](../../docs/macos-release.md#beta-builds)); they are not releases and are not listed as available.
+
+#### Screenshot 1.0.1 draft
+
+- Fix recordings that could end by themselves when the picture stayed still. The last picture now stays visible through Stop, and duplicate or out-of-order picture timestamps are skipped.
+- Keep the recording time the same width in the menu bar as the digits change.
+- Check free space in the recording folder before starting and about every five seconds during capture. Below 1 GB, Screenshot reports that the disk is nearly full and either declines to start or stops, saves and lists the recording in Capture History. If it cannot read the free space, recording can continue.
+- Normal Stop and Quit finish and save the MP4. A crash or force quit before it finishes can cost the whole recording in progress.
+- Follow-up for the next version: pressing Pause just before macOS menu-bar Stop can briefly extend the last picture. Stop from the macOS menu bar was not checked for this draft.
+
+#### Recording release check
+
+Use a clean Mac for the recording checks. Run the headless writer tests first, then make these recordings with the release candidate:
+
+1. Record a still display for ten minutes with system audio enabled. Repeat with both audio sources off.
+2. Record a moving display for ten minutes with system audio enabled.
+3. Record an MP4, pause, wait, then resume and stop. Check that audio and video stay in sync and the pause is absent from the file.
+4. Record and save a GIF. Check that the GIF opens and its frame delays cover the recording.
+
+For each recording, record the elapsed time, file duration, and how it ended. Check that the entire file decodes and record the timestamp of its last frame. If capture stops early, keep the app and capture-service logs and the picture timestamps around the stop.
 
 #### Screenshot 1.0.0 for macOS
 
@@ -118,11 +140,12 @@ Release check for 1.0.0, on 2027-01-01: the DMG and the zip downloaded from the 
 
 ### Recordings
 
-The MP4 is written in parts (the first after 1 second, then every 5 seconds), so a file that is cut off should still play up to the last part.
+Screenshot 1.0.1 finalizes the MP4 on Stop. In 1.0.0, the writer saved fragments during capture, so an interrupted file could play through its last saved fragment.
 
-- **macOS stops the recording** (a display is disconnected, permission is withdrawn, the Mac sleeps) or the file cannot be written any more: what was recorded is finished, listed in Capture History, and Screenshot says why it ended. The stop button that macOS shows in the menu bar counts as an ordinary stop.
+- **macOS stops the recording** (a display is disconnected, permission is withdrawn, the Mac sleeps): Screenshot reports why it ended and finalizes and lists the recording when the writer can finish. The stop button that macOS shows in the menu bar counts as an ordinary stop.
+- **The file can no longer be written:** Screenshot reports the write error. It keeps and lists a playable partial file, or tells you where it left the unfinished file.
 - **Quitting** finishes the recording first and waits at most 10 seconds. A GIF recording is then kept as an MP4, because making the GIF can take longer.
-- **After a crash, a force quit, or a quit that ran out of time**, the next launch lists the recording and says so. A file that cannot be played is left where it is, and Screenshot names it.
+- **After a crash, a force quit, or a quit that ran out of time**, the next launch lists a playable recording. An unfinished 1.0.1 file can be entirely unplayable. Screenshot leaves the file where it is and names it.
 - If a GIF cannot be made, the MP4 is kept.
 
 ### Editor
