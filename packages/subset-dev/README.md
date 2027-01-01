@@ -112,9 +112,9 @@ Every key is always present. `platform` is Node.js's `process.platform`. `appDet
 
 ```console
 $ subset install breaks
-Downloading Breaks 0.1.1 from https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.1/Breaks-0.1.1.dmg
+Downloading Breaks 0.1.2 from https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.2/Breaks-0.1.2.dmg
 Verifying Breaks.app
-Installed Breaks 0.1.1 in /Applications/Breaks.app
+Installed Breaks 0.1.2 in /Applications/Breaks.app
 ```
 
 1. It downloads the channel's disk image over HTTPS (following at most 5 redirects, each to an `https:` URL) into a new private folder (`mkdtemp`, mode 0700), and checks that its SHA-256 is the feed's. The feed's download URL must start with `https://github.com/21nCo/subset/releases/download/`; the feed schema enforces this, and `subset install` checks it again.
@@ -149,9 +149,9 @@ On Linux and Windows it exits with code 1 (`Mac apps can be installed only on ma
 
 ```console
 $ subset update
-Downloading Breaks 0.1.1 from https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.1/Breaks-0.1.1.dmg
+Downloading Breaks 0.1.2 from https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.2/Breaks-0.1.2.dmg
 Verifying Breaks.app
-Updated Breaks 0.1.0 to 0.1.1 in /Applications/Breaks.app
+Updated Breaks 0.1.0 to 0.1.2 in /Applications/Breaks.app
 Moved Breaks 0.1.0 to the Trash: /Users/me/.Trash/Breaks 2026-11-14 10.32.05.app
 ```
 
@@ -167,7 +167,7 @@ Moved Breaks 0.1.0 to the Trash: /Users/me/.Trash/Breaks 2026-11-14 10.32.05.app
 
 So either the old app or the new verified one is always there. A Ctrl-C, SIGTERM or hangup before step 1 stops the update and leaves the old app untouched (exit code 128 plus the signal number); one after it changes nothing.
 
-**Only our apps.** Before the download, and so before anything is quit or moved, the installed copy itself must pass `codesign --verify -R=<requirement>` with the same requirement as a new one: a valid signature, made as this bundle ID with the Subset team's Developer ID. Another program that has the app's name and bundle ID, or an app changed since it was signed, is left alone and its update fails with the *signature* or *team* check (`subset: Breaks in /Applications was not updated to 0.1.1: the team check failed: /Applications/Breaks.app is not signed as ...`).
+**Only our apps.** Before the download, and so before anything is quit or moved, the installed copy itself must pass `codesign --verify -R=<requirement>` with the same requirement as a new one: a valid signature, made as this bundle ID with the Subset team's Developer ID. Another program that has the app's name and bundle ID, or an app changed since it was signed, is left alone and its update fails with the *signature* or *team* check (`subset: Breaks in /Applications was not updated to 0.1.2: the team check failed: /Applications/Breaks.app is not signed as ...`).
 
 **One at a time.** `subset install`, `update` and `uninstall` each hold the app's lock (a file `<key>.<pid>.<random>.lock` in `~/Library/Application Support/Subset/locks`, where the key is the SHA-256 of the bundle ID in hex, so the name is short for any bundle ID) from before they put back an interrupted copy until its receipt is written or removed. Another of them for the same app meanwhile changes nothing and fails (`another subset (pid 123) is installing, updating or uninstalling Breaks; run this again once it has finished ...`); with no apps named, `subset update` updates the others. Two that start at the same moment may both fail; running one again works. A lock whose `subset` no longer runs (a `SIGKILL` or a power loss) is removed by the next one (when it cannot be removed, that app is not changed and the message names the lock file to remove by hand; with no apps named, `subset update` updates the others); if its pid has since been reused by another process (after a restart, say), the message names the lock file to remove by hand. The lock is per user (it is in your home folder): `subset` run by another user on the same `/Applications` is not kept out by it, only by the checks of the copy's device and inode before it is replaced or moved. `subset list` takes no lock. Only a `SIGKILL` or power loss between steps 1 and 2 can leave `<appName>.app` missing, and then both copies are still in the folder under hidden names (`.<appName>.app.subset-update-<pid>-*` is the old one, `.<appName>.app.subset-install-*` the new, possibly unverified, one). The next `subset install`, `update` or `uninstall` of that app renames the old one back to `<appName>.app` (`subset: note: Breaks was put back at /Applications/Breaks.app: ...`) when it is the only one and the `subset` that set it aside (its pid) no longer runs; otherwise it names the hidden copies and leaves them. `subset list` names them too, without changing anything. A copy that is no longer the installed one is never put back: an old copy (`subset-old`) that could not reach the Trash, or one that was being removed, stays hidden and is named as a previous copy that can be moved to the Trash (`subset: note: a previous copy of Breaks that subset did not move to the Trash is at ...`); a backup left beside an `<appName>.app` that is in place (a `SIGKILL` right after step 2) is renamed to such an old name by the next `subset install`, `update` or `uninstall`. So a later uninstall followed by an install never brings an old version back.
 
