@@ -414,12 +414,12 @@ final class AppState: ObservableObject {
             return
         }
         let directory = preferredDirectory ?? preferences.exportDirectory
-        guard !recordingDiskIsNearlyFull(in: directory) else { return showError("The recording cannot start because the disk is nearly full.") }
         let destination = HistoryStore.uniqueURL(
             in: directory,
             fileName: preferences.formattedFileName(suffix: "Recording") + ".mp4",
             reservingExtensions: format == .gif ? ["gif"] : []
         )
+        guard !recordingDiskIsNearlyFull(in: directory) else { return showError("The recording cannot start because the disk is nearly full.") }
 
         let area = screen.frame
         Task {
@@ -567,12 +567,11 @@ final class AppState: ObservableObject {
     }
 
     private func recordingDiskIsNearlyFull(in directory: URL) -> Bool {
-        (recordingFreeSpace(directory) ?? .max) < 1_000_000_000
+        (recordingFreeSpace(directory.resolvingSymlinksInPath()) ?? .max) < 1_000_000_000
     }
 
     func beginRecording(area: CGRect, format: RecordingFormat, directory: URL? = nil) async {
         let directory = directory ?? preferences.exportDirectory
-        guard !recordingDiskIsNearlyFull(in: directory) else { return showError("The recording cannot start because the disk is nearly full.") }
         var startedDestination: URL?
         do {
             // Both formats record to an MP4 first; GIF is converted from it when recording stops.
@@ -582,6 +581,7 @@ final class AppState: ObservableObject {
                 fileName: preferences.formattedFileName() + ".mp4",
                 reservingExtensions: format == .gif ? ["gif"] : []
             )
+            guard !recordingDiskIsNearlyFull(in: directory) else { return showError("The recording cannot start because the disk is nearly full.") }
             recordingService.onUnexpectedStop = { [weak self] in self?.stopRecording() }
             startedDestination = destination
             recordingMarker.begin(destination)

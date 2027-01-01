@@ -603,7 +603,8 @@ final class ReleaseSafetyTests: XCTestCase {
         await startRecordingWithoutDisplay(appState)
         appState.recordingTimerDidTick(at: ProcessInfo.processInfo.systemUptime + 5)
         XCTAssertTrue(appState.isRecording)
-        XCTAssertEqual(checked.map(\.path), [directory.path, directory.path])
+        let movieFolder = directory.resolvingSymlinksInPath().path
+        XCTAssertEqual(checked.map(\.path), [movieFolder, movieFolder])
         XCTAssertNil(appState.lastError)
         appState.stopRecording()
         try await waitForRecordingToStop(appState)
@@ -669,10 +670,45 @@ final class ReleaseSafetyTests: XCTestCase {
         try await waitForRecordingToStop(appState)
     }
 
-    private func startRecordingWithoutDisplay(_ appState: AppState, started: @escaping (URL) -> Void = { _ in }) async {
+    func testRecordingChecksTheTargetOfALinkedExportFolder() async throws {
+        let appState = makeAppState()
+        let target = directory.appendingPathComponent("Recorded movies", isDirectory: true)
+        let link = directory.appendingPathComponent("Export folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        var checked: [URL] = []
+        appState.recordingFreeSpace = { checked.append($0); return 1_000_000_000 }
+        await startRecordingWithoutDisplay(appState, in: link)
+        appState.recordingTimerDidTick(at: ProcessInfo.processInfo.systemUptime + 5)
+        let movieFolder = target.resolvingSymlinksInPath().path
+        XCTAssertEqual(checked.map(\.path), [movieFolder, movieFolder])
+        XCTAssertTrue(appState.isRecording)
+        appState.stopRecording()
+        try await waitForRecordingToStop(appState)
+    }
+
+    func testRecordingChecksARecreatedExportFolderBeforeStarting() async throws {
+        let appState = makeAppState()
+        let missingFolder = directory.appendingPathComponent("Removed export folder", isDirectory: true)
+        appState.recordingFreeSpace = { folder in
+            FileManager.default.fileExists(atPath: folder.path) ? 999_999_999 : nil
+        }
+        await startRecordingWithoutDisplay(appState, in: missingFolder) { _ in
+            XCTFail("Screen capture started on a nearly full disk")
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: missingFolder.path))
+        XCTAssertFalse(appState.isRecording)
+        XCTAssertEqual(appState.lastError, "The recording cannot start because the disk is nearly full.")
+        if appState.isRecording {
+            appState.stopRecording()
+            try await waitForRecordingToStop(appState)
+        }
+    }
+
+    private func startRecordingWithoutDisplay(_ appState: AppState, in folder: URL? = nil, started: @escaping (URL) -> Void = { _ in }) async {
         appState.startRecordingCapture = { _, url, _, _ in started(url) }
         appState.finishRecordingCapture = { _ in nil }
-        await appState.beginRecording(area: CGRect(x: 0, y: 0, width: 64, height: 48), format: .mp4, directory: directory)
+        await appState.beginRecording(area: CGRect(x: 0, y: 0, width: 64, height: 48), format: .mp4, directory: folder ?? directory)
     }
 
     private func waitForRecordingToStop(_ appState: AppState) async throws {
