@@ -85,9 +85,9 @@ Debug builds accept launch arguments that capture, record, and take window snaps
 
 To install:
 
-1. Download `Screenshot-1.0.0.dmg` and, optionally, check it: `shasum -a 256 Screenshot-1.0.0.dmg` must print the SHA-256 above (or run `shasum -a 256 -c SHA256SUMS --ignore-missing` next to the downloaded `SHA256SUMS`).
+1. Download `Screenshot-1.0.0.dmg` and, optionally, check it: `shasum -a 256 Screenshot-1.0.0.dmg`, run on the exact DMG you are about to open (use its name if your browser renamed it), must print the SHA-256 above.
 2. Open the DMG and drag **Screenshot** to **Applications**. If you tried a beta, quit it first and replace it.
-3. Open Screenshot from Applications and confirm the standard notice for an app downloaded from the internet. Screenshot has no Dock icon; it appears in the menu bar.
+3. Open Screenshot from Applications and confirm the standard notice for an app downloaded from the internet. Screenshot appears in the menu bar; at a first start without the Screen Recording permission it also opens its settings, and shows a Dock icon until you close that window.
 4. At the first capture, allow Screen Recording when macOS asks (see [Permissions](#permissions)).
 
 Release check for 1.0.0, on 2027-01-01: the DMG and the zip downloaded from the public links without signing in match `SHA256SUMS`; `spctl` reports "Notarized Developer ID" for the DMG and the app; both stapled tickets validate; `codesign` shows the Developer ID signature with the hardened runtime; and the app is version 1.0.0, universal, for macOS 14 or later. The app was opened once on a clean Mac with macOS 26.7.3. The points listed as not verified under [Surfaces](#surfaces) were not part of this check.
