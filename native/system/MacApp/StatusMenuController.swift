@@ -7,7 +7,7 @@ import SystemProcesses
 /// lists the three largest App groups by memory, each opening the window on that group.
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let item: NSStatusItem
     private let menu = NSMenu()
     private let cpuRow = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let pressureRow = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -17,7 +17,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private var topGroups = TopGroupsMenuState()
     private let openGroup: (OriginGroupID) -> Void
 
-    init(perform: @escaping (ShellCommand) -> Void, openGroup: @escaping (OriginGroupID) -> Void) {
+    init(item: NSStatusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength),
+         perform: @escaping (ShellCommand) -> Void, openGroup: @escaping (OriginGroupID) -> Void) {
+        self.item = item
         self.openGroup = openGroup
         super.init()
         item.button?.imagePosition = .imageLeading
@@ -52,7 +54,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         if self.topGroups.receive(topGroups) { showTopGroups() }
         guard let button = item.button else { return }
         button.image = Self.image(for: summary)
-        button.title = summary.title
+        // Leave room for 100% even when the machine is idle.
+        button.attributedTitle = MenuBarText.attributedTitle(summary.title, minimumCharacters: 4)
         button.setAccessibilityLabel(summary.accessibilityLabel)
         button.toolTip = summary.accessibilityLabel
         cpuRow.title = summary.cpuRow(logicalCoreCount: logicalCoreCount)
