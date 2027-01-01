@@ -16,9 +16,11 @@ main_group = project.main_group
 sources_group = main_group.new_group("Sources", "Sources")
 mac_group = main_group.new_group("MacApp", "MacApp")
 tests_group = main_group.new_group("Tests", "Tests")
+menu_bar_tests_group = main_group.new_group("MenuBarTests", "MenuBarTests")
 
 app_target = project.new_target(:application, "Screenshot", :osx, "14.0")
 test_target = project.new_target(:unit_test_bundle, "ScreenshotTests", :osx, "14.0")
+menu_bar_test_target = project.new_target(:unit_test_bundle, "ScreenshotMenuBarTests", :osx, "14.0")
 test_target.add_dependency(app_target)
 
 project.root_object.attributes["TargetAttributes"][app_target.uuid] = {
@@ -69,6 +71,14 @@ test_target.build_configurations.each do |config|
   )
 end
 
+menu_bar_test_target.build_configurations.each do |config|
+  config.build_settings.merge!(common_settings)
+  config.build_settings.merge!(
+    "PRODUCT_BUNDLE_IDENTIFIER" => "dev.subset.screenshot.MenuBarTests",
+    "GENERATE_INFOPLIST_FILE" => "YES"
+  )
+end
+
 def add_swift_tree(group, target, root)
   Dir.glob(File.join(root, "**", "*.swift")).sort.each do |path|
     relative = Pathname.new(path).relative_path_from(Pathname.new(root)).to_s
@@ -86,6 +96,15 @@ end
 require "pathname"
 add_swift_tree(sources_group, app_target, File.join(__dir__, "Sources"))
 app_target.add_file_references([main_group.new_file("../shared/macos/MenuBarIconSpacing.swift")])
+menu_bar_text = main_group.new_file("../shared/macos/MenuBarText.swift")
+app_target.add_file_references([menu_bar_text])
+recording_status_item = sources_group.groups.find { |group| group.display_name == "Views" }
+                                     .files.find { |ref| ref.path == "RecordingStatusItem.swift" }
+menu_bar_test_target.add_file_references([
+  menu_bar_text,
+  recording_status_item,
+  menu_bar_tests_group.new_file("RecordingStatusItemTests.swift")
+])
 Dir.glob(File.join(__dir__, "MacApp", "*.swift")).sort.each do |path|
   ref = mac_group.new_file(File.basename(path))
   app_target.add_file_references([ref])
@@ -137,6 +156,12 @@ project.save
 
 scheme = Xcodeproj::XCScheme.new
 scheme.configure_with_targets(app_target, test_target, launch_target: true)
+scheme.add_test_target(menu_bar_test_target)
 scheme.save_as(project_path, "Screenshot", true)
+
+menu_bar_test_scheme = Xcodeproj::XCScheme.new
+menu_bar_test_scheme.add_build_target(menu_bar_test_target, false)
+menu_bar_test_scheme.add_test_target(menu_bar_test_target)
+menu_bar_test_scheme.save_as(project_path, "ScreenshotMenuBarTests", true)
 
 puts "Generated #{project_path}"

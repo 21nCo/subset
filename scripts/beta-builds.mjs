@@ -30,6 +30,11 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, String.raw`
 // The root manifest and lockfile pin the npm dependencies every npm build installs, so a change to either counts as a
 // change to each npm package and to each app that bundles npm workspaces.
 const npmDependencyFiles = ['package.json', 'package-lock.json'];
+// Swift files built by apps but tracked outside the app's source directory.
+const sharedMacosInputs = new Map([
+  ['screenshot', ['native/shared/macos/MenuBarText.swift']],
+  ['system', ['native/shared/macos/MenuBarText.swift']],
+]);
 // git from a fixed location, never from PATH.
 const gitPath = '/usr/bin/git';
 
@@ -144,7 +149,10 @@ function macosTargets() {
       if (workspaces.includes(undefined)) return { name, error: 'a listed npm workspace does not exist' };
       try {
         const version = marketingVersion(readFileSync(path.join(repoRoot, 'native', id, manifest.project, 'project.pbxproj'), 'utf8'));
-        const paths = [`native/${id}`, ...workspaces, ...(workspaces.length > 0 ? npmDependencyFiles : [])];
+        const paths = [
+          `native/${id}`, ...(sharedMacosInputs.get(id) ?? []), ...workspaces,
+          ...(workspaces.length > 0 ? npmDependencyFiles : []),
+        ];
         return { name, kind: 'macos', prefix: `macos/${id}/v`, version, paths };
       } catch (error) {
         return { name, error: error.message };

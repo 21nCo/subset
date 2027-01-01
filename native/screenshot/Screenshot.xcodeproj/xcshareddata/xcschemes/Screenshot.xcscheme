@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "3A7421428A5B15002C148782E95228BE"
+               BlueprintIdentifier = "7A95867B849580DF5BC328D2436CA341"
                BuildableName = "Screenshot.app"
                BlueprintName = "Screenshot"
                ReferencedContainer = "container:Screenshot.xcodeproj">
@@ -44,7 +44,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "3A7421428A5B15002C148782E95228BE"
+            BlueprintIdentifier = "7A95867B849580DF5BC328D2436CA341"
             BuildableName = "Screenshot.app"
             BlueprintName = "Screenshot"
             ReferencedContainer = "container:Screenshot.xcodeproj">
@@ -58,6 +58,16 @@
                BlueprintIdentifier = "D064B600892DA1F95CA28579975A3F53"
                BuildableName = "ScreenshotTests.xctest"
                BlueprintName = "ScreenshotTests"
+               ReferencedContainer = "container:Screenshot.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "E248DB80C8B17A1C9B5182517D7C4133"
+               BuildableName = "ScreenshotMenuBarTests.xctest"
+               BlueprintName = "ScreenshotMenuBarTests"
                ReferencedContainer = "container:Screenshot.xcodeproj">
             </BuildableReference>
          </TestableReference>
@@ -77,7 +87,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "3A7421428A5B15002C148782E95228BE"
+            BlueprintIdentifier = "7A95867B849580DF5BC328D2436CA341"
             BuildableName = "Screenshot.app"
             BlueprintName = "Screenshot"
             ReferencedContainer = "container:Screenshot.xcodeproj">
@@ -94,7 +104,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "3A7421428A5B15002C148782E95228BE"
+            BlueprintIdentifier = "7A95867B849580DF5BC328D2436CA341"
             BuildableName = "Screenshot.app"
             BlueprintName = "Screenshot"
             ReferencedContainer = "container:Screenshot.xcodeproj">

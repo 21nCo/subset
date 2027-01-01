@@ -19,6 +19,7 @@ on:
       - 'native/minutes/**'
       - 'native/record/**'
       - 'native/screenshot/**'
+      - 'native/shared/macos/MenuBarText.swift'
       # Minutes embeds the CLI built from these.
       - 'packages/minutes/**'
       - 'packages/minutes-cli/**'
@@ -35,6 +36,7 @@ on:
       - 'native/minutes/**'
       - 'native/record/**'
       - 'native/screenshot/**'
+      - 'native/shared/macos/MenuBarText.swift'
       - 'packages/minutes/**'
       - 'packages/minutes-cli/**'
       - '.github/workflows/native-apps.yml'
@@ -77,7 +79,7 @@ jobs:
               { "app": "launcher", "project": "Launcher.xcodeproj", "scheme": "Launcher", "destination": "platform=macOS", "actions": "build test", "paths": ["native/launcher/"] },
               { "app": "minutes", "project": "Minutes.xcodeproj", "scheme": "Minutes", "destination": "platform=macOS", "actions": "build", "paths": ["native/minutes/", "packages/minutes/", "packages/minutes-cli/"] },
               { "app": "record", "project": "Record.xcodeproj", "scheme": "Record-macOS", "destination": "platform=macOS", "actions": "build test", "paths": ["native/record/"] },
-              { "app": "screenshot", "project": "Screenshot.xcodeproj", "scheme": "Screenshot", "destination": "platform=macOS", "actions": "build test", "paths": ["native/screenshot/"] }
+              { "app": "screenshot", "project": "Screenshot.xcodeproj", "scheme": "Screenshot", "destination": "platform=macOS", "actions": "build test", "paths": ["native/screenshot/", "native/shared/macos/MenuBarText.swift"] }
             ]
         run: |
           changed="$RUNNER_TEMP/changed-files"
