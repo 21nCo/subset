@@ -144,8 +144,9 @@ export async function startWebServer({ client, webDir, port = DEFAULT_PORT, stri
 
   async function runOp(request, response, name, signedIn) {
     const body = await readInput(request, response);
+    if (!body) return;
     if (!signedIn()) return fail(response, 401, 'no_session', NO_SESSION);
-    if (!body || response.destroyed || stop.signal.aborted) return;
+    if (response.destroyed || stop.signal.aborted) return;
     await proxy(response, client.op(name, body.input, () => {
       stop.signal.throwIfAborted();
       if (response.destroyed) throw new Error('The browser connection closed.');

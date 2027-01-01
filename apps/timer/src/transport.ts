@@ -103,14 +103,19 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
       clearTimeout(staleHandle);
       staleHandle = setTimeout(() => current.abort(), STALE_MS);
     };
-    try {
+    // Once for the answer to the link, from when it is sent, and once for the first state, from when the stream is asked for.
+    const limit = () => {
+      clearTimeout(firstStateHandle);
       firstStateHandle = setTimeout(() => {
         waitingForState = true;
         current.abort();
       }, FIRST_STATE_MS);
-      await browser.startSession(current.signal);
+    };
+    try {
+      await browser.startSession(current.signal, limit);
       current.signal.throwIfAborted();
       if (stopped) return;
+      limit();
       const response = await fetch('/api/events', { headers: apiHeaders(), cache: 'no-store', signal: current.signal });
       if (response.status === 401) failure = 'no-session';
       if (!response.ok || !response.body) {

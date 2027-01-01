@@ -147,13 +147,18 @@ struct BoardTests {
     }
 
     @Test func aLinkNobodyAskedForAndOneToAnotherComputerAreNotOpened() async throws {
-        let board = try Board(#"\#(ready); \#(link("early")); next; \#(link("one")); \#(link("second")); next; echo '{"url":"https://example.com/#session=x"}'; echo '{"url":"file:///etc/hosts"}'; echo 'not JSON'; \#(link("two"))"#)
-        try await Task.sleep(for: .milliseconds(100))
+        let board = try Board(#"\#(ready); \#(link("early")); \#(confirm("a")); next; next; \#(link("one")); \#(link("second")); next; echo '{"url":"https://example.com/#session=x"}'; echo '{"url":"file:///etc/hosts"}'; echo 'not JSON'; \#(link("two"))"#)
+        // The app reads the lines in order, so with the window open it has read "early". Nobody has chosen Open Board yet.
+        board.controller.start()
+        try await eventually { board.prompt.shown.count == 1 }
+        #expect(board.opened.isEmpty)
+        board.prompt.answer?(false)
+        try await eventually { board.serve.heard.count == 1 }
         board.open()
         try await eventually { !board.opened.isEmpty }
         try await Task.sleep(for: .milliseconds(200))
-        // "early" may meet the first click; what follows an opened link never opens anything.
-        #expect(board.opened.count == 1)
+        // What follows an opened link never opens anything.
+        #expect(board.opened == ["http://127.0.0.1:4321/#session=one"])
         board.open()
         try await eventually { board.opened.count == 2 }
         #expect(board.opened.last == "http://127.0.0.1:4321/#session=two")

@@ -133,3 +133,18 @@ test('a session request that never answers times out and shows the browser gate'
   await expect(page.getByRole('button', { name: 'Use this browser' })).toBeVisible();
   expect(await streamAttempts(page)).toBe(2);
 });
+
+test('the first state has its full time from when the stream opens', async ({ page, board }) => {
+  board.run('start', '25m', '--name', 'Tea');
+  const sent = { '/api/session': 0, '/api/events': 0 };
+  for (const path of ['/api/session', '/api/events'] as const) {
+    await page.route(`**${path}`, async (route) => {
+      sent[path] += 1;
+      await new Promise((resolve) => { setTimeout(resolve, 3_000); });
+      await route.continue().catch(() => {}); // The page may have ended the call.
+    });
+  }
+  await page.goto(board.url);
+  await expect(page.getByRole('article', { name: 'Tea' })).toBeVisible({ timeout: 12_000 });
+  expect(sent).toEqual({ '/api/session': 1, '/api/events': 1 });
+});

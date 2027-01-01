@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer, request as send } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { createSession } from '../src/session.mjs';
+import { createSession, readJson } from '../src/session.mjs';
 
 const origin = 'http://127.0.0.1:4174';
 const soon = () => new Promise((resolve) => { setImmediate(resolve); });
@@ -44,4 +46,35 @@ test('a second tab that is allowed after the first stays the same browser, with 
   const third = await collect(tabs[2]);
   assert.ok(third.set && third.body.session);
   assert.equal(session.browsers.list().length, 2);
+});
+
+test('a body above 8 KiB gets its answer on a connection that goes on', { timeout: 20_000 }, async (t) => {
+  const server = createServer(async (request, response) => {
+    const answer = await readJson(request).then((value) => [200, value.text.length], (error) => [400, error.message]);
+    response.writeHead(answer[0]).end(JSON.stringify(answer[1]));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const headers = { 'content-type': 'application/json' };
+  /** A body of this size, in one piece or with a pause in the middle. */
+  const post = async (size, pause) => {
+    const text = JSON.stringify({ text: 'x'.repeat(size - 11) });
+    assert.equal(text.length, size);
+    const outgoing = send({ host: '127.0.0.1', port: server.address().port, method: 'POST', headers: { ...headers, 'content-length': size }, signal: AbortSignal.timeout(3_000) });
+    const answered = once(outgoing, 'response');
+    void answered.catch(() => {});
+    if (pause) {
+      outgoing.write(text.slice(0, size - 10));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      outgoing.end(text.slice(size - 10));
+    } else outgoing.end(text);
+    const [response] = await answered;
+    let body = '';
+    for await (const chunk of response) body += chunk;
+    return [response.statusCode, JSON.parse(body), response.headers.connection];
+  };
+  assert.deepEqual(await post(8192), [200, 8181, 'keep-alive']);
+  for (const [size, pause] of [[8193, false], [8193 + 10, true], [300_000, false], [2_000_000, false], [2_000_000, true]]) {
+    assert.deepEqual(await post(size, pause), [400, 'Request is too large.', 'keep-alive'], `${size} bytes${pause ? ' in two pieces' : ''}`);
+  }
 });

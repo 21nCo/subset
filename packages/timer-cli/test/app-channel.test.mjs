@@ -150,7 +150,10 @@ test('each Open Board gets a link of its own that works once, and an allowed bro
   assert.equal(again.json.session, first.json.session);
   assert.equal(again.headers['set-cookie'], undefined);
   // Another browser has its own session, and a used link is used up.
-  assert.notEqual((await post(nonces[2])).json.session, first.json.session);
+  const other = await post(nonces[2]);
+  assert.equal(other.status, 200);
+  for (const { json } of [first, other]) assert.match(json.session, /^[\w-]{43}$/);
+  assert.notEqual(other.json.session, first.json.session);
   for (const nonce of nonces) assert.equal((await post(nonce)).status, 401);
 });
 
@@ -197,12 +200,12 @@ test('a browser the app allowed and that was removed while the daemon starts nev
   const guest = enter(reply);
   const { id } = (await page(app.port, { method: 'GET', path: '/api/browsers', headers: guest })).json.browsers.find(({ current }) => current);
 
-  const pending = Promise.all([
-    page(app.port, { path: '/api/ops/start', headers: guest, body: { timer: { kind: 'stopwatch', name: 'Waiting timer' } } }),
-    ...['/api/timers', '/api/presets', '/api/events'].map((path) => page(app.port, { method: 'GET', path, headers: guest }))
-  ]);
-  void pending.catch(() => {}); // Stopping the server also settles this if an earlier assertion fails.
+  // The change goes alone, so the daemon startup is its own: its body was read while the browser was still allowed.
+  const change = page(app.port, { path: '/api/ops/start', headers: guest, body: { timer: { kind: 'stopwatch', name: 'Waiting timer' } } });
+  void change.catch(() => {}); // Stopping the server also settles these if an earlier assertion fails.
   await within(starting.promise, 5_000, 'the daemon startup attempt');
+  const pending = Promise.all([change, ...['/api/timers', '/api/presets', '/api/events'].map((path) => page(app.port, { method: 'GET', path, headers: guest }))]);
+  void pending.catch(() => {});
   assert.deepEqual((await page(app.port, { method: 'DELETE', path: `/api/browsers/${id}`, headers: owner })).json.removed, [id]);
 
   const daemon = await startTestDaemon(t, { dataDir });

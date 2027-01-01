@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -109,6 +109,27 @@ test('an undeletable invalid list is emptied only when it is a regular file', lo
   assert.equal(await readlink(file), target);
   assert.equal(cleared, false);
   assert.deepEqual(browsers.list(), []);
+});
+
+test('an undeletable list with a second name is left as it is, under both names', locksFolders, async (t) => {
+  const { file, make } = await fixture(t);
+  const folder = dirname(file);
+  const other = join(folder, 'elsewhere');
+  await mkdir(other);
+  const second = join(other, 'notes.txt');
+  await writeFile(second, 'Other content');
+  await link(second, file);
+  await chmod(folder, 0o500);
+  const browsers = make();
+  await assert.rejects(browsers.settle(true), (error) => ['EACCES', 'EPERM'].includes(error.code) && error.syscall !== 'open');
+  assert.equal(await readFile(second, 'utf8'), 'Other content');
+  assert.equal(await readFile(file, 'utf8'), 'Other content');
+  assert.deepEqual(browsers.list(), []);
+
+  // With its second name gone it is an ordinary list again.
+  await rm(second);
+  await make().settle(true);
+  assert.equal(await readFile(file, 'utf8'), '');
 });
 
 test('a list that nothing can change lets nobody in, and is changed as soon as that is possible', locksFolders, async (t) => {

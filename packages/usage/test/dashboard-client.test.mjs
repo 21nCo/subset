@@ -107,3 +107,40 @@ test('invalid names and IDs stop before transport, and malformed frames and miss
   for (const body of [null, 'null', '{}', ...[1, '', 'subset-usage; ls', '<b>subset-usage</b>', 'rm -rf'].map((command) => JSON.stringify({ command }))])
     await assert.rejects(refused(body), { message: 'This page has no dashboard session. Start Usage again to reopen the dashboard.' });
 });
+
+test('the exchange stops with its caller, and the address stays without the link', async (t) => {
+  const storage = browser(t);
+  const controller = new AbortController();
+  const signals = [];
+  const silent = httpClient((_url, { signal }) => {
+    signals.push(signal);
+    return new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new TypeError('Failed to fetch'))); });
+  }).local;
+  const opening = silent.startSession(controller.signal);
+  await new Promise((resolve) => setImmediate(resolve));
+  controller.abort();
+  assert.equal(await opening, true);
+  assert.deepEqual(signals, [controller.signal]);
+  assert.equal(location.hash, '');
+
+  for (const send of [() => Promise.reject(new TypeError('Failed to fetch')), async () => Response.json({ error: 'This link was already used.' }, { status: 401 })]) {
+    location.hash = '#session=test-nonce';
+    assert.equal(await httpClient(send).local.startSession(), true);
+    assert.equal(location.hash, '');
+  }
+  assert.equal(storage.size, 0);
+});
+
+test('a call that its caller cancelled does not say that Usage has stopped', async (t) => {
+  browser(t);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator; });
+  // The page goes on after a failed exchange without a word, so the lock listens to how it ended.
+  const causes = [];
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: { request: (_name, _options, run) => run().catch((cause) => { causes.push(cause); throw cause; }) } } });
+  const refused = httpClient(() => Promise.reject(new TypeError('Failed to fetch'))).local;
+  await refused.startSession(AbortSignal.abort(new DOMException('The page went on.', 'AbortError')));
+  assert.deepEqual(causes.map(({ name, message }) => ({ name, message })), [{ name: 'AbortError', message: 'The page went on.' }]);
+  const request = { id: 'one', number: '0412', secret: 'test-secret', state: 'waiting' };
+  await assert.rejects(refused.browserAnswer(request), { code: 'stopped', message: /^Subset Usage isn’t running/ });
+});

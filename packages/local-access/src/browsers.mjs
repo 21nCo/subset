@@ -55,12 +55,13 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
   let savedAt = 0;
   /** The file may still name a browser that is out. */
   let stale = false;
-  /** The whole list goes. In a folder where nothing can be deleted it is emptied in its place, and an empty one lets nobody in. */
+  /** The whole list goes. In a folder where nothing can be deleted it is emptied in its place, and an empty one lets nobody in. A file that also has another name is not only the list, and stays as it is. */
   const drop = () => rm(file, { force: true }).catch(async (error) => {
     if (!constants.O_NOFOLLOW) throw error;
     const handle = await open(file, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
-      if (!(await handle.stat()).isFile()) throw error;
+      const stats = await handle.stat();
+      if (!stats.isFile() || stats.nlink !== 1) throw error;
       await handle.truncate(0);
     } finally { await handle.close(); }
   });
