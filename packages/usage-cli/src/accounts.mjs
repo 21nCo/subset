@@ -985,7 +985,7 @@ export function createAccounts({
           if (reason) throw new Error(reason);
           if (taken(existing, keys, id) || existing.some((profile) => profile.codexHome === home || profile.snapshotFile === home)) throw new Error('Duplicate usage profile configuration.');
           return { next: [...existing, { id, label, provider: 'codex-chatgpt', codexHome: home, managed: true }], result: null };
-        });
+        }, still);
         record.state = 'connected';
         clearTimeout(record.timer); record.client.close();
         await rm(signInMarker(home), { force: true }).catch(() => {});

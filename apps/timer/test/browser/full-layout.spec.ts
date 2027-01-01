@@ -1,5 +1,30 @@
 import { expect, test } from './served.js';
 
+test('the expanded Ring and time fit beside the workout steps', async ({ page, board }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  const { id } = board.run('start', 'interval', '--work', '10m', '--rest', '5m', '--rounds', '4', '--name', 'Rowing').timer.definition;
+  board.run('pause', id);
+  await page.addInitScript(() => {
+    localStorage.setItem('subset-timer-appearance', JSON.stringify({ family: 'default', mode: 'light', timerStyle: 'ring' }));
+  });
+  await page.goto(board.url);
+  await page.getByRole('article', { name: 'Rowing' }).getByRole('heading', { name: 'Rowing' }).click();
+  const full = page.getByRole('region', { name: 'Rowing', exact: true });
+  await expect(full.getByText('Up next', { exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const { stage, dial, readout, steps } = await full.evaluate((view) => {
+    const bounds = (selector: string) => view.querySelector(selector)!.getBoundingClientRect().toJSON();
+    const digits = document.createRange();
+    digits.selectNodeContents(view.querySelector('[role="timer"]')!);
+    return { stage: bounds('.ring-stage'), dial: bounds('.dial'), readout: digits.getBoundingClientRect().toJSON(), steps: bounds('.steps') };
+  });
+  expect(dial.left).toBeGreaterThanOrEqual(stage.left - 0.5);
+  expect(dial.right).toBeLessThanOrEqual(stage.right + 0.5);
+  expect(dial.right).toBeLessThan(steps.left);
+  expect(readout.left).toBeGreaterThan(dial.left);
+  expect(readout.right).toBeLessThan(dial.right);
+});
+
 for (const style of ['meter', 'display', 'ring'] as const) {
   test(`the desktop ${style} full page centres timers without remaining steps`, async ({ page, board }) => {
     await page.setViewportSize({ width: 1280, height: 860 });

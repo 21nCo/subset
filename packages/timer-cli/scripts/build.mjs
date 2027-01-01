@@ -70,16 +70,17 @@ await stageAppRuntime();
  */
 async function optionalPackages() {
   const found = new Map();
-  const add = async (from, names) => {
+  const add = async (from, names, optional = false) => {
     for (const name of Object.keys(names ?? {})) {
-      const dir = await dependencyDir(from, name);
+      const dir = await dependencyDir(from, name, { optional });
+      if (!dir) continue;
       if (found.has(name) && found.get(name) !== dir) throw new Error(`The app runtime would need two copies of ${name}.`);
       if (found.has(name)) continue;
       found.set(name, dir);
       await add(dir, JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8')).dependencies);
     }
   };
-  await add(root, JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).optionalDependencies);
+  await add(root, JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).optionalDependencies, true);
   return found;
 }
 

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { pidAlive } from '../../src/daemon/index.mjs';
 import { eventually, tempDataDir } from '../daemon/helpers.mjs';
@@ -59,6 +60,33 @@ test('the bundle is executable, bundles its workspaces and loads Devroll only fo
 const RUNTIME = join(PACKAGE_ROOT, 'app-runtime');
 const GENERATIONS = join(PACKAGE_ROOT, '.app-runtime');
 const stage = (nodeArgs = []) => spawnSync(process.execPath, [...nodeArgs, join(PACKAGE_ROOT, 'scripts/build.mjs'), '--stage-app-runtime'], { encoding: 'utf8' });
+
+test('stages the runtime without Devroll and requires dependencies of an installed Devroll', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'timer-optional-runtime-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  cpSync(join(PACKAGE_ROOT, 'scripts'), join(folder, 'scripts'), { recursive: true });
+  cpSync(join(PACKAGE_ROOT, 'src/daemon'), join(folder, 'src/daemon'), { recursive: true });
+  cpSync(join(PACKAGE_ROOT, 'package.json'), join(folder, 'package.json'));
+  const modules = join(folder, 'node_modules');
+  mkdirSync(join(modules, '@subset.dev'), { recursive: true });
+  symlinkSync(dirname(fileURLToPath(import.meta.resolve('rolldown/package.json'))), join(modules, 'rolldown'), 'dir');
+  symlinkSync(join(PACKAGE_ROOT, '../timer'), join(modules, '@subset.dev/timer-core'), 'dir');
+  for (const asset of ['dist', 'web', 'mcp-app', 'skills']) {
+    mkdirSync(join(folder, asset));
+    writeFileSync(join(folder, asset, 'fixture.txt'), asset);
+  }
+  const restage = () => spawnSync(process.execPath, [join(folder, 'scripts/build.mjs'), '--stage-app-runtime'], { encoding: 'utf8', timeout: 10_000 });
+  const absent = restage();
+  assert.equal(absent.status, 0, absent.stderr);
+  assert.deepEqual(readdirSync(join(folder, 'app-runtime')).sort(), ['dist', 'mcp-app', 'skills', 'web']);
+
+  const devroll = join(modules, '@devroll/dev');
+  mkdirSync(devroll, { recursive: true });
+  writeFileSync(join(devroll, 'package.json'), JSON.stringify({ name: '@devroll/dev', dependencies: { 'test-required-runtime': '1.0.0' } }));
+  const incomplete = restage();
+  assert.equal(incomplete.status, 1);
+  assert.match(incomplete.stderr, /Cannot find test-required-runtime/);
+});
 // Stands for a build interrupted at the moment it publishes its generation.
 const KILL_AT_PUBLISH = ['--import', `data:text/javascript,${encodeURIComponent('import fs from "node:fs/promises"; import { syncBuiltinESMExports } from "node:module"; const { rename } = fs; fs.rename = (from, to) => (String(to).endsWith("app-runtime") ? process.kill(process.pid, "SIGKILL") : rename(from, to)); syncBuiltinESMExports();')}`];
 const assertComplete = (runtime) => {

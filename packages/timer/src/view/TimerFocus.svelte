@@ -430,8 +430,8 @@
 
   /* Ring: a large ring beside the upcoming steps. */
   .ring-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: var(--ui-space-6); align-items: center; }
-  .ring-stage { display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-5); }
-  .dial { position: relative; container-type: inline-size; width: min(60vmin, 30rem); aspect-ratio: 1; display: grid; place-items: center; }
+  .ring-stage { container-type: inline-size; display: flex; flex-direction: column; align-items: center; gap: var(--ui-space-5); }
+  .dial { position: relative; container-type: inline-size; width: min(100%, 60vmin, 30rem); aspect-ratio: 1; display: grid; place-items: center; }
   .dial svg { position: absolute; inset: 0; transform: rotate(-90deg); }
   .dial circle { fill: none; stroke-width: 2.5; }
   .track { stroke: var(--ui-color-surface-sunken); }
@@ -443,6 +443,9 @@
   .style-ring .steps { align-self: stretch; padding: var(--ui-space-3); border-radius: var(--ui-radius-panel); background: var(--ui-color-surface-canvas); max-height: calc(100dvh - 14rem); }
 
   @media (min-width: 761px) {
+    /* Keep the controls at the same height when the Ring shares its row with steps. */
+    .ring-body:has(.steps) .dial { margin-block: max(0px, calc((min(60vmin, 30rem) - 100cqi) / 2)); }
+    .ring-body:has(.steps) .time { font-size: min(clamp(3.5rem, 11vmin, 7.5rem), calc(120cqi / var(--time-length))); }
     .meter-body:not(:has(.steps)),
     .ring-body:not(:has(.steps)) { grid-template-columns: minmax(0, 1fr); }
     .meter-body:not(:has(.steps)) .readout-panel,
