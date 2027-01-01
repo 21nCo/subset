@@ -112,9 +112,9 @@ Every key is always present. `platform` is Node.js's `process.platform`. `appDet
 
 ```console
 $ subset install breaks
-Downloading Breaks 0.1.0 from https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.0/Breaks-0.1.0.dmg
+Downloading Breaks 0.1.1 from https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.1/Breaks-0.1.1.dmg
 Verifying Breaks.app
-Installed Breaks 0.1.0 in /Applications/Breaks.app
+Installed Breaks 0.1.1 in /Applications/Breaks.app
 ```
 
 1. It downloads the channel's disk image over HTTPS (following at most 5 redirects, each to an `https:` URL) into a new private folder (`mkdtemp`, mode 0700), and checks that its SHA-256 is the feed's. The feed's download URL must start with `https://github.com/21nCo/subset/releases/download/`; the feed schema enforces this, and `subset install` checks it again.

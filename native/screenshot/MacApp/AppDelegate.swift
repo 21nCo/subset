@@ -404,6 +404,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Brings Screenshot forward for its question when a link has started it. macOS then keeps the app that opened the link
+    /// in front and does not follow `activate`, however late it is called, but it does follow this. It reaches the copy
+    /// that is running and starts no other.
+    static func openOnceMore(
+        open: (URL, NSWorkspace.OpenConfiguration) -> Void = { NSWorkspace.shared.openApplication(at: $0, configuration: $1) }
+    ) {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        open(Bundle.main.bundleURL, configuration)
+    }
+
     private func confirmURLCommand(_ question: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = question
@@ -413,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         capture.keyEquivalent = "\r"
         capture.keyEquivalentModifierMask = .command
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1B}"
+        Self.openOnceMore()
         NSApp.activate(ignoringOtherApps: true)
         let isConfirmed = alert.runModal() == .alertFirstButtonReturn
         urlCapture.giveFocusBack()
