@@ -1,6 +1,6 @@
 # Screenshot (macOS)
 
-Screenshot is a native macOS menu-bar app for capturing, annotating, and sharing what is on screen. It is a Subset capability in the `building` state: the source builds and its unit tests pass, but there is no signed, notarized download, no deployed share service, and no catalog availability.
+Screenshot is a native macOS menu-bar app for capturing, annotating, and sharing what is on screen. It is released as [Screenshot 1.0.0](https://github.com/21nCo/subset/releases/tag/macos/screenshot/v1.0.0), signed with Developer ID and notarized; see [Release (macOS)](#release-macos). There is no deployed share service.
 
 ## Capability boundary
 
@@ -25,7 +25,7 @@ The native target owns screen-capture, microphone, camera, and Accessibility per
 
 | Surface | Status |
 | --- | --- |
-| macOS app (`native/screenshot`) | Proposed. Builds unsigned and unit tests pass locally; no signed/notarized artifact, no download. |
+| macOS app (`native/screenshot`) | Available: [1.0.0](https://github.com/21nCo/subset/releases/tag/macos/screenshot/v1.0.0), Developer ID signed and notarized, universal (Apple silicon and Intel), macOS 14 or later. See [Release (macOS)](#release-macos). |
 | Self-hosted share Worker (`share-worker/`) | Proposed. Typechecks only; not deployed anywhere. |
 | iOS, web, embed, agent CLI/view | Not proposed for this port. |
 
@@ -36,7 +36,7 @@ Not verified yet; each needs a person at a real Mac with the permissions granted
 - quitting while an MP4 and a GIF are being recorded, and a force quit followed by a relaunch;
 - the question asked for a `subset-screenshot://` capture: that ⌘Return, Esc and Return behave as described, that the question itself is not in the picture, that the app in front comes back within a second (also when the link was opened in a browser, or started Screenshot), that switching to another app while the picture is taken keeps nothing, and that unplugging a display while the question is open captures nothing;
 - the Save, Discard, and Cancel question when an editor closes and when the app quits;
-- signed distribution, Worker deployment and the upload round trip, and a VoiceOver pass over the accessibility labels.
+- Worker deployment and the upload round trip, and a VoiceOver pass over the accessibility labels.
 
 Scrolling capture is not part of 1.0: joining the frames repeats content at the end of a page. `ScrollingCaptureService` stays in the source, but nothing calls it.
 
@@ -71,9 +71,26 @@ No `DEVELOPMENT_TEAM` is set. To run with stable TCC grants, open the project in
 
 Debug builds accept launch arguments that capture, record, and take window snapshots for automation (`handleLaunchActions` in `AppDelegate.swift`). Release builds do not contain them, because any local process could use them to capture with the permission given to Screenshot.
 
-### Release
+### Release (macOS)
 
-`macos-release.json` opts the `Screenshot` scheme into the signed Developer ID release flow described in [docs/macos-release.md](../../docs/macos-release.md). The hardened-runtime build carries `MacApp/Screenshot.entitlements` (camera and microphone input, both unrestricted). A signed, un-notarized build was verified locally; nothing has been notarized or published.
+`macos-release.json` opts the `Screenshot` scheme into the signed Developer ID release flow described in [docs/macos-release.md](../../docs/macos-release.md). The hardened-runtime build carries `MacApp/Screenshot.entitlements` (camera and microphone input, both unrestricted). Beta builds were tagged `macos/screenshot/v1.0.0-beta.<n>` and published as GitHub pre-releases for testing ([Beta builds](../../docs/macos-release.md#beta-builds)); they are not releases and are not listed as available.
+
+#### Screenshot 1.0.0 for macOS
+
+- Release: [macos/screenshot/v1.0.0](https://github.com/21nCo/subset/releases/tag/macos/screenshot/v1.0.0), built by the **Release macOS app** workflow (run 53099607458) from the tag at commit `96e56dabdb`.
+- Download: [Screenshot-1.0.0.dmg](https://github.com/21nCo/subset/releases/download/macos/screenshot/v1.0.0/Screenshot-1.0.0.dmg). The release also has `Screenshot-1.0.0.zip` (the stapled app) and `SHA256SUMS`.
+- DMG SHA-256: `b79f8d963313c529e717dd3dd9c31fb7fb707a540d2e0dda48991d885768e540`. The same value is in the release's [SHA256SUMS](https://github.com/21nCo/subset/releases/download/macos/screenshot/v1.0.0/SHA256SUMS) and in `@subset.dev/catalog`.
+- Version 1.0.0, bundle ID `dev.subset.screenshot`, macOS 14 or later, universal binary (arm64 and x86_64).
+- Signed by Developer ID Application: Blank labs private limited (SAZVPX4CAA), with the hardened runtime. The DMG and the app are notarized, and both have stapled tickets.
+
+To install:
+
+1. Download `Screenshot-1.0.0.dmg` and, optionally, check it: `shasum -a 256 Screenshot-1.0.0.dmg` must print the SHA-256 above (or run `shasum -a 256 -c SHA256SUMS --ignore-missing` next to the downloaded `SHA256SUMS`).
+2. Open the DMG and drag **Screenshot** to **Applications**. If you tried a beta, quit it first and replace it.
+3. Open Screenshot from Applications and confirm the standard notice for an app downloaded from the internet. Screenshot has no Dock icon; it appears in the menu bar.
+4. At the first capture, allow Screen Recording when macOS asks (see [Permissions](#permissions)).
+
+Release check for 1.0.0, on 2027-01-01: the DMG and the zip downloaded from the public links without signing in match `SHA256SUMS`; `spctl` reports "Notarized Developer ID" for the DMG and the app; both stapled tickets validate; `codesign` shows the Developer ID signature with the hardened runtime; and the app is version 1.0.0, universal, for macOS 14 or later. The app was opened once on a clean Mac with macOS 26.7.3. The points listed as not verified under [Surfaces](#surfaces) were not part of this check.
 
 ### Permissions
 

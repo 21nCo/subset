@@ -72,9 +72,18 @@ export const capabilities = [
     id: 'screenshot',
     name: 'Screenshot',
     summary: 'Capture, record, annotate, and pin what is on screen from the macOS menu bar, with optional self-hosted share links.',
-    state: 'building',
+    state: 'available',
     proposedSurfaces: ['macos'],
-    availableSurfaces: []
+    availableSurfaces: [
+      {
+        surface: 'macos',
+        version: '1.0.0',
+        url: 'https://github.com/21nCo/subset/releases/download/macos/screenshot/v1.0.0/Screenshot-1.0.0.dmg',
+        releaseUrl: 'https://github.com/21nCo/subset/releases/tag/macos/screenshot/v1.0.0',
+        sha256: 'b79f8d963313c529e717dd3dd9c31fb7fb707a540d2e0dda48991d885768e540',
+        requirements: 'macOS 14 or later, Apple silicon or Intel'
+      }
+    ]
   },
   {
     id: 'annotate',
