@@ -257,7 +257,7 @@ struct AlertTests {
                                          notifications: FakeNotifications(log: log, authorized: false), sounds: FakeSounds(log: log))
         var errors: [String] = []
         controller.onError = { errors.append($0) }
-        controller.start()
+        controller.start(startBoard: false)
         controller.run(.restart, timerId: "t_1")
         try? await Task.sleep(nanoseconds: 50_000_000)
         #expect(log.all.isEmpty && errors.isEmpty)
@@ -274,7 +274,7 @@ struct AlertTests {
                                          notifications: FakeNotifications(log: log, authorized: false), sounds: FakeSounds(log: log))
         var errors: [String] = []
         controller.onError = { errors.append($0) }
-        controller.start()
+        controller.start(startBoard: false)
         controller.run(.restart, timerId: "t_1")
         locate.yield(.failure(.bundledMissing("/Timer.app/cli")))
         await until { !errors.isEmpty }

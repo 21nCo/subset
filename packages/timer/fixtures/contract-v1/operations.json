@@ -697,6 +697,90 @@
       }
     },
     {
+      "name": "go back to the start of the segment",
+      "operation": "back",
+      "writeClass": "write",
+      "input": {
+        "id": "t_adygqpxx"
+      },
+      "now": 1792400400000,
+      "result": {
+        "timer": {
+          "definition": {
+            "kind": "interval",
+            "id": "t_adygqpxx",
+            "name": "Tabata",
+            "sound": true,
+            "countdownTicks": true,
+            "createdAt": 1792400322000,
+            "segments": [
+              {
+                "label": "Work",
+                "phase": "work",
+                "durationMs": 20000
+              },
+              {
+                "label": "Rest",
+                "phase": "rest",
+                "durationMs": 10000
+              }
+            ],
+            "rounds": 8,
+            "prepMs": 10000
+          },
+          "runtime": {
+            "status": "running",
+            "startedAt": 1792400400000,
+            "accumulatedMs": 70000,
+            "pausedAt": null,
+            "laps": [],
+            "skippedMs": 0
+          },
+          "projection": {
+            "status": "running",
+            "elapsedMs": 70000,
+            "totalMs": 250000,
+            "remainingMs": 180000,
+            "finished": false,
+            "step": {
+              "index": 5,
+              "segmentIndex": 0,
+              "round": 3,
+              "phase": "work",
+              "label": "Work",
+              "startMs": 70000,
+              "durationMs": 20000,
+              "elapsedMs": 0,
+              "remainingMs": 20000
+            },
+            "next": {
+              "index": 6,
+              "segmentIndex": 1,
+              "round": 3,
+              "phase": "rest",
+              "label": "Rest",
+              "startMs": 90000,
+              "durationMs": 10000
+            }
+          }
+        },
+        "observedAt": 1792400400000
+      }
+    },
+    {
+      "name": "go back on a stopwatch",
+      "operation": "back",
+      "writeClass": "write",
+      "input": {
+        "id": "t_rcrt44q9"
+      },
+      "now": 1792400400000,
+      "error": {
+        "code": "invalid_state",
+        "message": "Timer t_rcrt44q9 is a stopwatch; only interval timers go back."
+      }
+    },
+    {
       "name": "reset a finished timer",
       "operation": "reset",
       "writeClass": "destructive",

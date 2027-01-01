@@ -26,7 +26,7 @@ function storeWith(...inputs) {
 test('write classes match the product decision', () => {
   assert.deepEqual(OPERATION_NAMES.filter((name) => OPERATION_WRITE_CLASS[name] === 'destructive'), ['reset', 'remove', 'presets.remove']);
   assert.deepEqual(OPERATION_NAMES.filter((name) => OPERATION_WRITE_CLASS[name] === 'read'), ['list', 'get', 'presets.list']);
-  assert.deepEqual(OPERATION_NAMES.filter((name) => OPERATION_WRITE_CLASS[name] === 'write'), ['create', 'start', 'pause', 'resume', 'lap', 'skip', 'presets.save']);
+  assert.deepEqual(OPERATION_NAMES.filter((name) => OPERATION_WRITE_CLASS[name] === 'write'), ['create', 'start', 'pause', 'resume', 'lap', 'skip', 'back', 'presets.save']);
 });
 
 test('create fills defaults per kind and gives each timer its own id', () => {
@@ -94,6 +94,10 @@ test('each operation returns its typed error codes', () => {
     ['skip', { id: plain }, 'invalid_state'],
     ['skip', { id: interval }, 'ok'],
     ['skip', { id: MISSING }, 'not_found'],
+    ['back', { id: stopwatch }, 'invalid_state'],
+    ['back', { id: plain }, 'invalid_state'],
+    ['back', { id: interval }, 'ok'],
+    ['back', { id: MISSING }, 'not_found'],
     ['reset', { id: finished }, 'ok'],
     ['reset', { id: idle }, 'ok'],
     ['reset', { id: MISSING }, 'not_found'],
@@ -268,7 +272,7 @@ test('a store that has issued every id returns limit_reached without writing', (
 test('every operation rejects a now that is not whole epoch milliseconds, without writing', () => {
   const { store, ids: [id] } = storeWith({ preset: 'tabata' });
   const inputs = {
-    create: { timer: { kind: 'stopwatch' } }, start: { id }, pause: { id }, resume: { id }, lap: { id }, skip: { id }, reset: { id },
+    create: { timer: { kind: 'stopwatch' } }, start: { id }, pause: { id }, resume: { id }, lap: { id }, skip: { id }, back: { id }, reset: { id },
     remove: { id }, list: {}, get: { id }, 'presets.list': {}, 'presets.save': { name: 'Mine', timer: { kind: 'stopwatch' } }, 'presets.remove': { id: 'tabata' }
   };
   assert.deepEqual(Object.keys(inputs), OPERATION_NAMES);
@@ -292,7 +296,7 @@ test('every store the operations write parses back', () => {
   const until = accept(operations.create(store, { timer: { kind: 'countdown', until: new Date(T0 + 60_000).toISOString(), lapsEnabled: true } }, T0));
   const stopwatch = accept(operations.start(store, { timer: { kind: 'stopwatch' } }, T0));
   const sequence = [
-    ['skip', interval, 1_000], ['pause', interval, 2_000], ['skip', interval, 3_000], ['resume', interval, 4_000], ['skip', interval, 5_000],
+    ['skip', interval, 1_000], ['pause', interval, 2_000], ['skip', interval, 3_000], ['back', interval, 3_500], ['resume', interval, 4_000], ['back', interval, 4_200], ['skip', interval, 4_400], ['skip', interval, 4_600], ['skip', interval, 5_000],
     ['start', until, 1_000], ['lap', until, 2_000], ['pause', until, 3_000], ['resume', until, 4_000], ['pause', until, 90_000],
     ['lap', stopwatch, 1_000], ['pause', stopwatch, 2_000], ['reset', stopwatch, 3_000], ['reset', until, 91_000], ['start', until, 92_000]
   ];

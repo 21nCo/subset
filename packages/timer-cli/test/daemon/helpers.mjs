@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { request } from 'node:http';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -187,4 +187,29 @@ export function spawnDaemonProcess(dataDir) {
   const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
   stopBeforeRemoval(dataDir, () => stopChild(child, exited));
   return { child, exited, stderr: () => stderr };
+}
+
+/** What a client answers for an operation an older daemon does not know. */
+export const OLDER_DAEMON_MESSAGE = 'An older version of Timer is still running and cannot do "back". The update takes effect when no timer runs: pause the running timers or let them finish, then try again.';
+
+/**
+ * The socket of a daemon from before `back`, version 0.1.0, as Timer 0.1.0-beta.4 leaves one after an update: it
+ * passes every other request to the in-process daemon behind it. Resolves its data directory.
+ */
+export async function daemonBeforeBack(t, daemon) {
+  const dataDir = tempDataDir(t);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const server = createServer(async (incoming, response) => {
+    const chunks = [];
+    for await (const chunk of incoming) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString('utf8');
+    let reply;
+    if (incoming.url === '/v1/ops/back') reply = { status: 404, body: { error: { code: 'not_found', message: 'Unknown operation back.' } } };
+    else reply = await socketRequest(daemon.paths.socket, incoming.method, incoming.url, text ? JSON.parse(text) : undefined);
+    if (incoming.url === '/v1/daemon') reply.body.version = '0.1.0';
+    response.writeHead(reply.status, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body));
+  });
+  await new Promise((resolve) => server.listen(join(dataDir, 'daemon.sock'), resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return dataDir;
 }

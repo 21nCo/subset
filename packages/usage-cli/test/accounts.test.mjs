@@ -160,7 +160,9 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   assert.deepEqual(await accounts.profiles(), []);
 });
 
-test('recovers starting and validating states without private fields, then clears recovery on success', async (t) => {
+for (const revoke of [false, true]) test(revoke
+  ? 'does not save a ChatGPT account when the requesting browser loses access during validation'
+  : 'recovers starting and validating states without private fields, then clears recovery on success', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'subset-login-recovery-states-test-'));
   const binary = join(root, 'fake-codex');
   const accounts = createAccounts({ profilesFile: join(root, 'profiles.json'), managedRoot: join(root, 'managed'), codexBinary: binary, loginTimeoutMs: 2000 });
@@ -192,7 +194,10 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   process.stdout.write(JSON.stringify({ id: message.id, result }) + '\\n');
 }
 `, { mode: 0o700 });
-  const starting = accounts.startLogin('Private label');
+  let authorized = true;
+  const starting = accounts.startLogin('Private label', () => {
+    if (!authorized) throw new Error('Browser access removed.');
+  });
   t.after(() => starting.catch(() => {}));
   let recovered;
   for (let index = 0; index < 100; index++) {
@@ -210,10 +215,12 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   for (let index = 0; index < 100 && accounts.connection(started.id).state === 'pending'; index++) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(accounts.activeConnection(), { id: started.id, state: 'validating', error: null, authUrl: started.authUrl });
   assert.deepEqual(accounts.connection(started.id), { id: started.id, state: 'validating', error: null });
+  if (revoke) authorized = false;
   await writeFile(join(root, 'validate'), '');
   for (let index = 0; index < 100 && accounts.connection(started.id).state === 'validating'; index++) await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(accounts.connection(started.id).state, 'connected');
+  assert.equal(accounts.connection(started.id).state, revoke ? 'error' : 'connected');
   assert.equal(accounts.activeConnection(), null);
+  assert.equal((await accounts.profiles()).length, revoke ? 0 : 1);
 });
 
 test('cancelling while a sign-in is starting does not resurrect it or leave a managed home', async (t) => {

@@ -136,7 +136,7 @@ export function toolError(error, log, applied = '') {
   if (!(error instanceof CliError)) log(`tool call failed: ${error?.stack ?? error}`);
   if (failure.code === 'daemon_unavailable') {
     log(`daemon unavailable: ${failure.message}`);
-    failure = new CliError('daemon_unavailable', 'The Timer daemon could not be reached or started. Run subset-timer daemon status in a terminal for details.', failure.details);
+    failure = new CliError('daemon_unavailable', 'Timer is not answering. Run subset timer daemon status in a terminal for details.', failure.details);
   }
   // A change the daemon made before a later read failed is reported, so the model does not repeat it.
   const message = applied ? `${applied} Reading the timers afterwards failed: ${failure.message}` : failure.message;
@@ -297,7 +297,8 @@ export function timerTools({ client, now = Date.now, log = () => {} }) {
       ['timer_pause', 'pause', 'Pause a timer', 'Pause a running timer; it keeps its place.', 'Paused'],
       ['timer_resume', 'resume', 'Resume a timer', 'Resume a paused timer from where it stopped.', 'Resumed'],
       ['timer_lap', 'lap', 'Record a lap', 'Record a lap on a running stopwatch or a countdown with laps (amrap).', 'Recorded a lap on'],
-      ['timer_skip', 'skip', 'Skip a step', 'Jump a running or paused interval timer to the start of its next step.', 'Skipped a step of']
+      ['timer_skip', 'skip', 'Skip a step', 'Jump a running or paused interval timer to the start of its next step.', 'Skipped a step of'],
+      ['timer_back', 'back', 'Go back a step', 'Return a running or paused interval timer to the start of its current step, or to the step before when the current one began at most 2 seconds ago.', 'Went back in']
     ].map(([name, operation, title, what, verb]) => ({
       name,
       title,

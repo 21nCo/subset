@@ -1,7 +1,9 @@
-import { DEFAULT_APPEARANCE, modeOrDefault, parseAppearance, serializeAppearance, type Appearance } from '@subset.dev/ui';
+import { DEFAULT_APPEARANCE, modeOrDefault, parseAppearance, rememberAppearance, serializeAppearance, type Appearance } from '@subset.dev/ui';
 import { CATEGORIES, PROVIDERS, type Category } from './model.js';
 import { lookOr, type CardLook } from './bars.js';
 import { ORDERS, type Order } from './order.js';
+
+const savedAppearance = rememberAppearance('subset.usage.appearance', parseAppearance, serializeAppearance);
 
 export const DENSITIES = [
   { value: 'comfortable', label: 'Comfortable' },
@@ -53,17 +55,15 @@ export function recall(agent: boolean): Look & { appearance: Appearance } {
     const valid = parts.filter((part): part is string => typeof part === 'string' && /^(quota:.+|credit|spend|trend|cap|plan)$/.test(part));
     if (valid.length) look.off[id] = [...new Set(valid)];
   }
-  const appearance = agent ? { ...DEFAULT_APPEARANCE } : parseAppearance(read('appearance') ??
-    JSON.stringify({ mode: modeOrDefault(read('theme')) }));
+  const appearance = agent ? { ...DEFAULT_APPEARANCE } : savedAppearance.read(() => JSON.stringify({ mode: modeOrDefault(read('theme')) }));
   if (text === null) write(agent ? 'mcp.look' : 'look', JSON.stringify(agent ? { ...look, density: undefined } : look));
-  if (!agent && read('appearance') === null) write('appearance', serializeAppearance(appearance));
   return { ...look, appearance };
 }
 
 export function remember(agent: boolean, look: Omit<Look, 'density'>, appearance: Appearance) {
   if (agent) write('mcp.look', JSON.stringify(look));
   else {
-    write('appearance', serializeAppearance(appearance));
+    savedAppearance.write(appearance);
     const { density } = parse(read('look'));
     write('look', JSON.stringify({ ...look, density }));
   }

@@ -985,13 +985,16 @@ export function createAccounts({
           if (reason) throw new Error(reason);
           if (taken(existing, keys, id) || existing.some((profile) => profile.codexHome === home || profile.snapshotFile === home)) throw new Error('Duplicate usage profile configuration.');
           return { next: [...existing, { id, label, provider: 'codex-chatgpt', codexHome: home, managed: true }], result: null };
-        });
+        }, still);
         record.state = 'connected';
         clearTimeout(record.timer); record.client.close();
         await rm(signInMarker(home), { force: true }).catch(() => {});
       } catch { await cleanup('Could not finish connecting this ChatGPT account.'); }
     };
-    const ensureStarting = () => { if (record.state !== 'starting') throw new Error('Sign-in was cancelled.'); };
+    const ensureStarting = () => {
+      if (record.state !== 'starting') throw new Error('Sign-in was cancelled.');
+      still?.();
+    };
     try {
       await mkdir(managedRoot, { recursive: true, mode: 0o700 });
       await mkdir(home, { mode: 0o700 });

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { pidAlive } from '../../src/daemon/index.mjs';
 import { eventually, tempDataDir } from '../daemon/helpers.mjs';
@@ -21,18 +22,19 @@ function cli(dataDir, ...argv) {
   return { code: result.status, stdout: result.stdout, stderr: result.stderr, json: () => JSON.parse(result.stdout) };
 }
 
-test('the manifest is ready to publish as @subset.dev/timer 0.1.0 with the subset-timer bin', () => {
+test('the manifest is ready to publish as @subset.dev/timer 0.1.1 with the subset-timer bin', () => {
   assert.deepEqual(
     { name: manifest.name, version: manifest.version, private: manifest.private, bin: manifest.bin, files: manifest.files, engines: manifest.engines },
-    { name: '@subset.dev/timer', version: '0.1.0', private: false, bin: { 'subset-timer': 'dist/cli.mjs' }, files: ['dist', 'web', 'mcp-app', 'skills', 'README.md', 'LICENSE'], engines: { node: '>=22.13' } }
+    { name: '@subset.dev/timer', version: '0.1.1', private: false, bin: { 'subset-timer': 'dist/cli.mjs' }, files: ['dist', 'web', 'mcp-app', 'skills', 'README.md', 'LICENSE'], engines: { node: '>=22.13' } }
   );
-  // Workspaces are bundled, so nothing installs at runtime.
+  // Workspaces are bundled. Only Devroll, which starts its own programs, is optional at runtime.
   assert.equal(manifest.dependencies, undefined);
+  assert.deepEqual(manifest.optionalDependencies, { '@devroll/dev': '0.2.0' });
   const releases = JSON.parse(readFileSync(join(PACKAGE_ROOT, '../../release-packages.json'), 'utf8'));
-  assert.deepEqual(releases.find((entry) => entry.slug === 'timer'), { slug: 'timer', path: 'packages/timer-cli', name: '@subset.dev/timer', inputs: ['packages/timer-cli', 'packages/timer', 'apps/timer'] });
+  assert.deepEqual(releases.find((entry) => entry.slug === 'timer'), { slug: 'timer', path: 'packages/timer-cli', name: '@subset.dev/timer', inputs: ['packages/timer-cli', 'packages/timer', 'apps/timer', 'packages/local-access', 'packages/ui'] });
 });
 
-test('the bundle is executable, imports only Node built-ins and its own chunks, and prints its version', () => {
+test('the bundle is executable, bundles its workspaces and loads Devroll only for serve', () => {
   const source = readFileSync(CLI, 'utf8');
   assert.ok(source.startsWith('#!/usr/bin/env node\n'));
   assert.equal(statSync(CLI).mode & 0o111, 0o111);
@@ -43,13 +45,14 @@ test('the bundle is executable, imports only Node built-ins and its own chunks, 
   };
   assert.ok(imports('cli.mjs').includes('node:child_process'));
   // `subset-timer mcp` alone loads the MCP server and @mcpfn/core.
-  assert.deepEqual(imports('cli.mjs').filter((specifier) => !specifier.startsWith('node:')).sort(), ['./common.mjs', './mcp-server.mjs']);
+  assert.deepEqual(imports('cli.mjs').filter((specifier) => !specifier.startsWith('node:')).sort(), ['./common.mjs', './mcp-server.mjs', '@devroll/dev/proxy/attach']);
+  assert.match(source, /\bimport\(\s*["']@devroll\/dev\/proxy\/attach["']\s*\)/);
   assert.ok(!readFileSync(join(PACKAGE_ROOT, 'dist/common.mjs'), 'utf8').includes('@modelcontextprotocol'));
   // Relative specifiers in the chunks are the chunks themselves, or JSDoc types kept from bundled packages.
   for (const file of ['common.mjs', 'mcp-server.mjs']) {
     assert.deepEqual(imports(file).filter((specifier) => !/^(?:node:|\.)/.test(specifier)), [], file);
   }
-  assert.equal(execFileSync(process.execPath, [CLI, '--version'], { encoding: 'utf8' }), '0.1.0\n');
+  assert.equal(execFileSync(process.execPath, [CLI, '--version'], { encoding: 'utf8' }), '0.1.1\n');
   // The bundled skill path is the package's own skills folder.
   assert.equal(execFileSync(process.execPath, [CLI, 'skill', 'path'], { encoding: 'utf8' }), `${join(PACKAGE_ROOT, 'skills', 'subset-timer')}\n`);
 });
@@ -57,11 +60,38 @@ test('the bundle is executable, imports only Node built-ins and its own chunks, 
 const RUNTIME = join(PACKAGE_ROOT, 'app-runtime');
 const GENERATIONS = join(PACKAGE_ROOT, '.app-runtime');
 const stage = (nodeArgs = []) => spawnSync(process.execPath, [...nodeArgs, join(PACKAGE_ROOT, 'scripts/build.mjs'), '--stage-app-runtime'], { encoding: 'utf8' });
+
+test('stages the runtime without Devroll and requires dependencies of an installed Devroll', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'timer-optional-runtime-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  cpSync(join(PACKAGE_ROOT, 'scripts'), join(folder, 'scripts'), { recursive: true });
+  cpSync(join(PACKAGE_ROOT, 'src/daemon'), join(folder, 'src/daemon'), { recursive: true });
+  cpSync(join(PACKAGE_ROOT, 'package.json'), join(folder, 'package.json'));
+  const modules = join(folder, 'node_modules');
+  mkdirSync(join(modules, '@subset.dev'), { recursive: true });
+  symlinkSync(dirname(fileURLToPath(import.meta.resolve('rolldown/package.json'))), join(modules, 'rolldown'), 'dir');
+  symlinkSync(join(PACKAGE_ROOT, '../timer'), join(modules, '@subset.dev/timer-core'), 'dir');
+  for (const asset of ['dist', 'web', 'mcp-app', 'skills']) {
+    mkdirSync(join(folder, asset));
+    writeFileSync(join(folder, asset, 'fixture.txt'), asset);
+  }
+  const restage = () => spawnSync(process.execPath, [join(folder, 'scripts/build.mjs'), '--stage-app-runtime'], { encoding: 'utf8', timeout: 10_000 });
+  const absent = restage();
+  assert.equal(absent.status, 0, absent.stderr);
+  assert.deepEqual(readdirSync(join(folder, 'app-runtime')).sort(), ['dist', 'mcp-app', 'skills', 'web']);
+
+  const devroll = join(modules, '@devroll/dev');
+  mkdirSync(devroll, { recursive: true });
+  writeFileSync(join(devroll, 'package.json'), JSON.stringify({ name: '@devroll/dev', dependencies: { 'test-required-runtime': '1.0.0' } }));
+  const incomplete = restage();
+  assert.equal(incomplete.status, 1);
+  assert.match(incomplete.stderr, /Cannot find test-required-runtime/);
+});
 // Stands for a build interrupted at the moment it publishes its generation.
 const KILL_AT_PUBLISH = ['--import', `data:text/javascript,${encodeURIComponent('import fs from "node:fs/promises"; import { syncBuiltinESMExports } from "node:module"; const { rename } = fs; fs.rename = (from, to) => (String(to).endsWith("app-runtime") ? process.kill(process.pid, "SIGKILL") : rename(from, to)); syncBuiltinESMExports();')}`];
 const assertComplete = (runtime) => {
   const listing = (folder) => readdirSync(folder, { recursive: true }).sort();
-  assert.deepEqual(readdirSync(runtime).sort(), ['dist', 'mcp-app', 'skills', 'web']);
+  assert.deepEqual(readdirSync(runtime).sort(), ['dist', 'mcp-app', 'node_modules', 'skills', 'web']);
   for (const folder of ['dist', 'web', 'mcp-app', 'skills']) assert.deepEqual(listing(join(runtime, folder)), listing(join(PACKAGE_ROOT, folder)), folder);
   assert.equal(readFileSync(join(runtime, 'dist/cli.mjs'), 'utf8'), readFileSync(CLI, 'utf8'));
 };
@@ -73,6 +103,24 @@ test('the build stages app-runtime, a link to the generation the macOS app embed
   // The embedded CLI finds its skill inside the runtime, as it does inside an installed package.
   assert.equal(execFileSync(process.execPath, [join(RUNTIME, 'dist/cli.mjs'), 'skill', 'path'], { encoding: 'utf8' }), `${join(PACKAGE_ROOT, generation, 'skills', 'subset-timer')}\n`);
   assert.deepEqual(readdirSync(GENERATIONS), [basename(generation)]);
+});
+
+test('app-runtime brings the pinned Devroll with what it needs, so the embedded CLI finds it without any other folder', (t) => {
+  // Away from the repository, whose node_modules would answer in its place.
+  const folder = mkdtempSync(join(tmpdir(), 'timer-runtime-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  cpSync(realpathSync(RUNTIME), join(folder, 'timer-cli'), { recursive: true });
+  const packages = join(folder, 'timer-cli/node_modules');
+  assert.equal(JSON.parse(readFileSync(join(packages, '@devroll/dev/package.json'), 'utf8')).version, manifest.optionalDependencies['@devroll/dev']);
+  const entries = readdirSync(packages, { recursive: true, withFileTypes: true });
+  assert.deepEqual(entries.filter((entry) => entry.isSymbolicLink()), []);
+  // Nothing inside needs a signature of its own: no Mach-O file, no Node.js add-on.
+  for (const entry of entries.filter((entry) => entry.isFile())) {
+    const start = readFileSync(join(entry.parentPath, entry.name)).subarray(0, 4).toString('hex');
+    assert.ok(!['cffaedfe', 'cefaedfe', 'feedfacf', 'feedface', 'cafebabe'].includes(start) && !entry.name.endsWith('.node'), entry.name);
+  }
+  writeFileSync(join(folder, 'timer-cli/dist/load.mjs'), "const { attach, ensurePlainNames } = await import('@devroll/dev/proxy/attach'); console.log(typeof attach, typeof ensurePlainNames);");
+  assert.equal(execFileSync(process.execPath, [join(folder, 'timer-cli/dist/load.mjs')], { cwd: folder, encoding: 'utf8' }), 'function function\n');
 });
 
 test('staging app-runtime removes what interrupted builds left behind, and keeps a running build\'s generation', (t) => {
@@ -151,9 +199,10 @@ test('npm pack ships dist/ (the CLI, its MCP server, their common chunk and the 
   const web = files.filter((file) => file.startsWith('web/'));
   assert.deepEqual(files.filter((file) => !file.startsWith('web/')), ['LICENSE', 'README.md', 'dist/THIRD_PARTY_NOTICES.md', 'dist/cli.mjs', 'dist/common.mjs', 'dist/mcp-server.mjs', 'mcp-app/board.html', 'package.json', 'skills/subset-timer/SKILL.md']);
   assert.ok(web.includes('web/index.html') && web.includes('web/favicon.svg'), web.join(', '));
-  assert.ok(web.every((file) => /^web\/(?:index\.html|favicon\.svg|assets\/index-[\w-]+\.(?:js|css))$/.test(file)), web.join(', '));
+  // The board's hashed script and stylesheet, and the bundled Twenty One Native font files the stylesheet names.
+  assert.ok(web.every((file) => /^web\/(?:index\.html|favicon\.svg|assets\/index-[\w-]+\.(?:js|css)|assets\/TwentyOneNative[A-Za-z]*-[\w-]+\.woff2)$/.test(file)), web.join(', '));
   assert.equal(packed.name, '@subset.dev/timer');
-  assert.equal(packed.version, '0.1.0');
+  assert.equal(packed.version, '0.1.1');
 });
 
 test('the built CLI starts the daemon on first use, reports it, and stops it', async (t) => {

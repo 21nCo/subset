@@ -316,6 +316,20 @@ test('the browser used longest ago makes room for the twenty-first', async (t) =
   assert.equal(browsers.accepts(header(added[0].cookie), added[0].key, web), added[0].id);
 });
 
+test('restoring several browsers stops at the twenty-browser limit', async (t) => {
+  const { make } = await fixture(t);
+  const browsers = make();
+  const add = () => browsers.add({ name: null, https: false, lasting: false });
+  const first = await add();
+  const second = await add();
+  await browsers.remove([first.id, second.id]);
+  for (let count = 0; count < 19; count++) await add();
+
+  assert.deepEqual(await browsers.restore([first.id, second.id]), [first.id]);
+  assert.equal(browsers.list().length, 20);
+  assert.equal(browsers.accepts(header(second.cookie), second.key, web), null);
+});
+
 const chromeAgent = (version, more = '') => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36${more}`;
 // What browsers sent on December 30, 2026: the real apps on a Mac, and the browsers of Playwright on Linux.
 const SAID = {
@@ -332,8 +346,8 @@ const EDGE_BRANDS = ['"Chromium";v="92", "Microsoft Edge";v="92", "Placeholder;B
 const nameOf = (userAgent, list) => browserName({ 'user-agent': userAgent, ...(list === undefined ? {} : { 'sec-ch-ua': list }) });
 
 test('a browser has a name only when it says its own', () => {
-  for (const name of ['Chrome', 'Brave', 'Firefox', 'Safari']) assert.equal(nameOf(...SAID[name]), name);
-  for (const name of ['aside', 'headless']) assert.equal(nameOf(...SAID[name]), null, name);
+  for (const name of ['Chrome', 'Brave', 'Firefox']) assert.equal(nameOf(...SAID[name]), name);
+  for (const name of ['aside', 'headless', 'Safari']) assert.equal(nameOf(...SAID[name]), null, name);
   for (const list of EDGE_BRANDS) assert.equal(nameOf(EDGE_AGENT, list), 'Edge');
   assert.equal(nameOf(EDGE_AGENT), 'Edge');
   // The order of the list changes between versions.
@@ -424,6 +438,41 @@ test('after its time the window goes away and a late yes counts for nothing', { 
   await new Promise((resolve) => { dialogs[0].signal.addEventListener('abort', resolve); });
   await answer('yes');
   assert.deepEqual(made.answer(id, secret), { state: 'late' });
+});
+
+test('a later prompt cannot reuse the digits an expired page may still show', async (t) => {
+  const { made, ask, answer } = requests(t, { drawNumber: () => 9999 });
+  const first = await ask();
+  await answer('late');
+  assert.deepEqual(made.answer(first.id, first.secret), { state: 'late' });
+  const second = await ask();
+  assert.equal(first.number, '9999');
+  assert.equal(second.number, '0000');
+});
+
+test('a cancelled queued request releases its number before any prompt showed it', async (t) => {
+  const { made, ask, dialogs, answer } = requests(t, { drawNumber: () => 412 });
+  const first = await ask();
+  const cancelled = await ask();
+  assert.equal(cancelled.state, 'queued');
+  assert.equal(made.cancel(cancelled.id, cancelled.secret), true);
+  const replacement = await ask();
+  assert.notEqual(replacement.number, first.number);
+  assert.equal(replacement.number, cancelled.number);
+  await answer('yes');
+  assert.equal(dialogs[1].number, replacement.number);
+});
+
+test('a yes after the deadline counts for nothing, also when the end of the window is reported late', async (t) => {
+  for (const [after, again, state] of [[119_999, false, 'yes'], [120_000, false, 'late'], [120_000, true, 'late']]) {
+    const { made, clock, ask, answer } = requests(t);
+    const { id, secret } = await ask();
+    // Showing the window again gives no new time.
+    if (again) { clock.at += 60_000; made.show(id, secret); await soon(); clock.at -= 60_000; }
+    clock.at += after;
+    await answer('yes');
+    assert.equal(made.answer(id, secret).state, state);
+  }
 });
 
 test('one window at a time: the next opens when the first is answered', async (t) => {

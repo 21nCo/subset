@@ -409,7 +409,7 @@ export async function startDaemon({
   /** Saves and publishes `next`, the store after an operation at `now`; answers and returns false when that fails. */
   function applyChange(response, next, now) {
     try {
-      // A stretch the change begins (a start, resume or skip) is marked from now before the change
+      // A stretch the change begins (a start, resume, skip or back) is marked from now before the change
       // is saved, so a daemon that stops before its next run neither repeats nor reports as missed
       // what the stretch jumped over. A mark for a stretch that never began is dropped later. A
       // checkpoint that is behind is saved first, so no change removes the running timer a restart
@@ -425,7 +425,7 @@ export async function startDaemon({
         return false;
       }
       log(`could not save state.json: ${error.message}`);
-      fail(response, 500, 'storage_failed', 'The daemon could not save the change.');
+      fail(response, 500, 'storage_failed', 'Timer could not save the change.');
       return false;
     }
     scheduler.run(now);
@@ -653,7 +653,7 @@ export async function startDaemon({
   const server = createServer((request, response) => {
     handle(request, response).catch((error) => {
       log(`request failed: ${error.stack ?? error.message}`);
-      if (!response.headersSent) fail(response, 500, 'internal', 'The daemon failed to handle the request.');
+      if (!response.headersSent) fail(response, 500, 'internal', 'Timer could not complete the request.');
       else response.destroy();
     });
   });

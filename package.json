@@ -12,10 +12,13 @@
     "build": "npm run build --workspace=@subset.dev/mgraph-contracts && npm run build --workspace=@subset.dev/mgraph-store && npm run build --workspace=@subset.dev/links && npm run build --workspace=@subset.dev/bookmarks-core && npm run build --workspace=@subset.dev/link-capture && npm run build --workspace=@subset.dev/catalog && npm run build --workspace=@subset.dev/usage-core && npm run build --workspace=@subset.dev/ui && npm run build --workspace=@subset.dev/timer-core && npm run build --workspace=@subset.dev/directory && npm run build --workspace=@subset.dev/usage-web && npm run build --workspace=@subset.dev/usage && npm run build --workspace=@subset.dev/minutes-core && npm run build --workspace=@subset.dev/minutes && npm run build --workspace=@subset.dev/timer-web && npm run build --workspace=@subset.dev/timer",
     "check:workspaces": "npm run build --workspace=@subset.dev/catalog && node scripts/check-workspaces.mjs",
     "build:usage": "npm run build --workspace=@subset.dev/ui && npm run build --workspace=@subset.dev/usage-core && npm run build --workspace=@subset.dev/usage-web && npm run build --workspace=@subset.dev/usage",
-    "build:timer": "npm run build --workspace=@subset.dev/timer-core && npm run build --workspace=@subset.dev/timer-web && npm run build --workspace=@subset.dev/timer",
+    "build:timer": "npm run build --workspace=@subset.dev/ui && npm run build --workspace=@subset.dev/timer-core && npm run build --workspace=@subset.dev/timer-web && npm run build --workspace=@subset.dev/timer",
     "build:minutes": "npm run build --workspace=@subset.dev/minutes-core && npm run build --workspace=@subset.dev/minutes",
+    "test:usage": "npm test --workspace=@subset.dev/local-access && npm test --workspace=@subset.dev/usage-core --if-present && npm run build:usage && npm test --workspace=@subset.dev/usage",
+    "test:timer-serve": "npm run build:timer && node --test --test-timeout=60000 packages/timer-cli/test/serve.test.mjs packages/timer-cli/test/app-channel.test.mjs",
+    "test:browsers": "node scripts/test-local-browsers.mjs",
     "test:packed": "node --test scripts/packed-packages.test.mjs",
-    "test": "npm test --workspace=subset.dev && npm test --workspace=@subset.dev/local-access && npm test --workspace=@subset.dev/usage-core --if-present && npm run build:usage && npm test --workspace=@subset.dev/usage && npm test --workspace=@subset.dev/minutes-core && npm run build --workspace=@subset.dev/minutes && npm test --workspace=@subset.dev/minutes && npm run build --workspace=@subset.dev/timer-core && npm run build --workspace=@subset.dev/timer-web && npm test --workspace=@subset.dev/timer"
+    "test": "npm test --workspace=subset.dev && npm run test:usage && npm test --workspace=@subset.dev/minutes-core && npm run build --workspace=@subset.dev/minutes && npm test --workspace=@subset.dev/minutes && npm run build --workspace=@subset.dev/timer-core && npm run build --workspace=@subset.dev/timer-web && npm test --workspace=@subset.dev/timer"
   },
   "devDependencies": { "ajv": "^8.20.0" }
 }

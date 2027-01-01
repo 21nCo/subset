@@ -49,8 +49,8 @@ async function texts(folder, skip) {
 
 test('a page without a session can ask, and only the window lets it in', { timeout: 30_000 }, async (t) => {
   const { at, server, json } = await start(t);
-  const safari = { ...own, 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15' };
-  assert.deepEqual((await json('/api/access', 'GET', undefined, server.base, safari)).body, { browser: 'Safari', command: 'subset-usage', platform: { darwin: 'mac', win32: 'windows' }[process.platform] ?? 'linux',
+  const webkit = { ...own, 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15' };
+  assert.deepEqual((await json('/api/access', 'GET', undefined, server.base, webkit)).body, { browser: null, command: 'subset-usage', platform: { darwin: 'mac', win32: 'windows' }[process.platform] ?? 'linux',
     version: JSON.parse(await readFile(join(hostDirectory, 'package.json'), 'utf8')).version });
   // A browser of Chromium is named by its own brand only.
   const chromium = { ...own, 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36' };
@@ -59,27 +59,27 @@ test('a page without a session can ask, and only the window lets it in', { timeo
   }
   // Only our own page may ask: with its header, its origin and a JSON body.
   assert.equal((await json('/api/browser-request', 'POST', {}, server.base, {})).status, 403);
-  assert.equal((await json('/api/browser-request', 'POST', {}, '', safari)).status, 403);
-  assert.equal((await json('/api/browser-request', 'POST', {}, 'http://127.0.0.1:1', safari)).status, 403);
-  assert.equal((await json('/api/browser-request', 'POST', undefined, server.base, safari)).status, 400);
+  assert.equal((await json('/api/browser-request', 'POST', {}, '', webkit)).status, 403);
+  assert.equal((await json('/api/browser-request', 'POST', {}, 'http://127.0.0.1:1', webkit)).status, 403);
+  assert.equal((await json('/api/browser-request', 'POST', undefined, server.base, webkit)).status, 400);
   await assert.rejects(access(join(at, 'asked')));
 
-  const asked = await json('/api/browser-request', 'POST', {}, server.base, safari);
+  const asked = await json('/api/browser-request', 'POST', {}, server.base, webkit);
   assert.equal(asked.status, 201);
   const { id, number, secret, state } = asked.body;
   assert.equal(state, 'waiting');
   assert.equal(asked.response.headers.get('set-cookie'), null);
-  const answer = (sent, method = 'GET') => json(`/api/browser-request/${id}`, method, undefined, server.base, { ...safari, 'X-Subset-Browser-Request': sent });
+  const answer = (sent, method = 'GET') => json(`/api/browser-request/${id}`, method, undefined, server.base, { ...webkit, 'X-Subset-Browser-Request': sent });
   assert.deepEqual((await answer(secret)).body, { state: 'waiting' });
   assert.equal((await answer('wrong')).status, 404);
   await writeFile(join(at, 'confirm'), 'yes');
   let given;
   for (let count = 0; count < 100 && (given = await answer(secret)).body.state === 'waiting'; count++) await wait(50);
   assert.equal(given.body.state, 'yes');
-  assert.deepEqual(JSON.parse((await readFile(join(at, 'asked'), 'utf8')).trim()), { name: 'Safari', number });
+  assert.deepEqual(JSON.parse((await readFile(join(at, 'asked'), 'utf8')).trim()), { name: null, number });
   assert.match(given.response.headers.get('set-cookie'), new RegExp(`^subset_usage_${server.port}=[\\w-]{43}; HttpOnly; SameSite=Strict; Path=/$`));
   assert.equal((await answer(secret)).status, 404);
-  const session = { ...safari, Cookie: cookieOf(given.response), 'X-Subset-Session': given.body.session };
+  const session = { ...webkit, Cookie: cookieOf(given.response), 'X-Subset-Session': given.body.session };
   assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 200);
 
   // The browser of the link is another one; it removes this one at once, and undo brings it back.
@@ -89,11 +89,16 @@ test('a page without a session can ask, and only the window lets it in', { timeo
   assert.deepEqual(Object.keys(list.browsers[0]).sort(), ['addedAt', 'current', 'id', 'lastUsedAt', 'name']);
   const mine = list.browsers.find((item) => item.current);
   const theirs = list.browsers.find((item) => !item.current);
-  assert.equal(theirs.name, 'Safari');
+  assert.equal(theirs.name, null);
   assert.equal((await json(`/api/browsers/${mine.id}`, 'DELETE')).status, 400);
   assert.deepEqual((await json(`/api/browsers/${theirs.id}`, 'DELETE')).body, { removed: [theirs.id] });
   assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 401);
   assert.deepEqual((await json('/api/browsers/restore', 'POST', { ids: [theirs.id] })).body, { restored: [theirs.id] });
+  assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 200);
+  assert.deepEqual((await json(`/api/browsers/${theirs.id}`, 'DELETE')).body, { removed: [theirs.id] });
+  const restored = await json('/api/browsers/restore', 'POST', { ids: [theirs.id, theirs.id] });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(restored.body, { restored: [theirs.id] });
   assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 200);
   assert.deepEqual((await json('/api/browsers', 'DELETE', { confirmation: 'others' })).body, { removed: [theirs.id] });
   assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 401);

@@ -55,12 +55,12 @@ test('subset-timer mcp speaks MCP on stdio, exits 0 when stdin closes, and leave
   const dataDir = tempDataDir(t);
   const mcp = startMcp(dataDir);
   const init = await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1.0.0' } });
-  assert.deepEqual(init.result.serverInfo, { name: 'subset-timer', version: '0.1.0' });
+  assert.deepEqual(init.result.serverInfo, { name: 'subset-timer', version: '0.1.1' });
   assert.ok(init.result.capabilities.tools);
   mcp.send({ method: 'notifications/initialized' });
 
   const listed = await mcp.request('tools/list', {});
-  assert.equal(listed.result.tools.length, 12);
+  assert.equal(listed.result.tools.length, 13);
   // The installed package serves its built MCP App view (SET-80).
   const board = await mcp.request('resources/read', { uri: 'ui://subset-timer/board@1' });
   assert.equal(board.result.contents[0].mimeType, 'text/html;profile=mcp-app');
@@ -82,7 +82,7 @@ test('subset-timer mcp speaks MCP on stdio, exits 0 when stdin closes, and leave
   // stdout held only complete JSON-RPC frames; logs went to stderr.
   assert.equal(mcp.rest(), '');
   assert.deepEqual(mcp.frames.map((frame) => [frame.jsonrpc, frame.id, 'result' in frame]), [1, 2, 3, 4, 5].map((id) => ['2.0', id, true]));
-  assert.match(mcp.stderr(), /^subset-timer mcp: 0\.1\.0 serving on stdio$/m);
+  assert.match(mcp.stderr(), /^subset-timer mcp: 0\.1\.1 serving on stdio$/m);
 
   // The daemon and the timer outlive the session.
   assert.ok(pidAlive(pid));

@@ -7,7 +7,7 @@ import { createSilentSink } from '../../src/alerts/index.mjs';
 import { createClient, socketRequest } from '../../src/daemon/index.mjs';
 import { HELP, VERSION } from '../../src/commands/index.mjs';
 import { FIXTURES, PACKAGE_ROOT, cliDaemon, refuseSpawn, runCli } from './helpers.mjs';
-import { eventually, tempDataDir, within } from '../daemon/helpers.mjs';
+import { OLDER_DAEMON_MESSAGE, daemonBeforeBack, eventually, tempDataDir, within } from '../daemon/helpers.mjs';
 
 // "Ends at" lines are local times; the fixtures' 09:00 UTC reads the same everywhere this runs.
 process.env.TZ = 'UTC';
@@ -65,6 +65,7 @@ const OPERATION_COMMANDS = [
   ['resume a paused countdown', ['resume', 't_dk1facen'], 'Tea (t_dk1facen): running · 1:40 left\nEnds at 09:01:40.'],
   ['lap a stopwatch', ['lap', 't_rcrt44q9'], 'Run (t_rcrt44q9): running · 10:00 elapsed · 3 laps'],
   ['skip to the next segment', ['skip', 't_adygqpxx'], 'Tabata (t_adygqpxx): running · rest · round 3/8 · 0:10 left · next work 0:20\nEnds at 09:02:40.'],
+  ['go back to the start of the segment', ['back', 't_adygqpxx'], 'Tabata (t_adygqpxx): running · work · round 3/8 · 0:20 left · next rest 0:10\nEnds at 09:03:00.'],
   ['reset a finished timer', ['reset', 't_daesff02'], 'Stretch (t_daesff02): idle · 0:30 total'],
   ['get one timer', ['status', 't_dk1facen'], 'Tea (t_dk1facen): paused · 1:40 left'],
   ['remove a timer', ['rm', 't_rcrt44q9'], 'Removed Run (t_rcrt44q9).'],
@@ -106,6 +107,7 @@ const REFUSALS = [
   ['resume a running timer', ['resume', 't_rcrt44q9'], 4],
   ['lap an interval timer', ['lap', 't_adygqpxx'], 4],
   ['skip a stopwatch', ['skip', 't_rcrt44q9'], 4],
+  ['go back on a stopwatch', ['back', 't_rcrt44q9'], 4],
   ['remove a built-in preset', ['preset', 'rm', 'tabata'], 4]
 ];
 
@@ -482,7 +484,7 @@ test('--help lists every command SKILL.md uses, and SKILL.md uses only commands 
     .map(([, command, sub]) => (['daemon', 'skill', 'preset'].includes(command) ? `${command} ${sub}` : command)));
   assert.deepEqual([...skillCommands].filter((command) => !helpCommands.has(command)), []);
   // The skill teaches every timer, preset, daemon and web command.
-  const expected = ['list', 'status', 'start', 'pause', 'resume', 'lap', 'skip', 'reset', 'rm', 'presets', 'preset save', 'preset rm', 'daemon run', 'daemon status', 'daemon stop', 'skill path', 'serve'];
+  const expected = ['list', 'status', 'start', 'pause', 'resume', 'lap', 'skip', 'back', 'reset', 'rm', 'presets', 'preset save', 'preset rm', 'daemon run', 'daemon status', 'daemon stop', 'skill path', 'serve'];
   // `mcp` is started by an MCP host, not run by a shell agent, so the skill leaves it out.
   assert.deepEqual([...helpCommands].sort(), [...expected, 'mcp'].sort());
   assert.deepEqual([...skillCommands].sort(), [...expected].sort());
@@ -492,4 +494,15 @@ test('--help lists every command SKILL.md uses, and SKILL.md uses only commands 
   assert.match(skill, /when it ends/);
   assert.match(skill, /keep running after your turn ends/);
   assert.match(skill, /`npx -y subset\.dev timer reset` and `npx -y subset\.dev timer rm` only when the user explicitly asks/);
+});
+
+test('back with a running daemon from before it exits 4 and says when the update takes effect', async (t) => {
+  const { daemon } = await cliDaemon(t, { fixture: true });
+  const client = createClient({ dataDir: await daemonBeforeBack(t, daemon), spawn: refuseSpawn });
+  const text = await runCli(['back', 't_adygqpxx'], { client });
+  assert.equal(text.code, 4);
+  assert.ok(text.stderr.includes(OLDER_DAEMON_MESSAGE), text.stderr);
+  const json = await runCli(['back', 't_adygqpxx', '--json'], { client });
+  assert.equal(json.code, 4);
+  assert.ok((json.stdout + json.stderr).includes(JSON.stringify(OLDER_DAEMON_MESSAGE)), json.stdout + json.stderr);
 });

@@ -110,6 +110,45 @@ test('with prep and cooldown, skip moves past the prep but finishes from the las
   assert.deepEqual(transitionsBetween(timerOf(cooling), T0 + s(26), T0 + s(60)), []);
 });
 
+test('back returns to the start of the step, or in its first 2 seconds to the step before, across rounds and from the prep', () => {
+  const at = (store, now) => stepOf(view(store, T0 + s(now)));
+  // Tabata: prep 10 s, then rounds of work 20 s and rest 10 s. 45 s is 5 s into round 2's work.
+  const tabata = started({ preset: 'tabata' });
+  assert.deepEqual(at(apply(tabata, 'back', T0 + s(45)), 45), { round: 2, phase: 'work', remainingMs: s(20) });
+  // Exactly 2 s in still counts as the step's start; 1 ms more does not.
+  assert.deepEqual(at(apply(tabata, 'back', T0 + s(42)), 42), { round: 1, phase: 'rest', remainingMs: s(10) }, 'over the round boundary');
+  assert.deepEqual(at(apply(tabata, 'back', T0 + s(42) + 1), 42.001), { round: 2, phase: 'work', remainingMs: s(20) });
+  // Two presses go to the step before, and it keeps running from there.
+  const twice = apply(apply(tabata, 'back', T0 + s(45)), 'back', T0 + s(45.5));
+  assert.deepEqual(at(twice, 45.5), { round: 1, phase: 'rest', remainingMs: s(10) });
+  assert.deepEqual(at(twice, 48.5), { round: 1, phase: 'rest', remainingMs: s(7) });
+  // From round 1's work to the prep; the prep only restarts.
+  assert.equal(view(apply(tabata, 'back', T0 + s(11)), T0 + s(11)).elapsedMs, 0);
+  for (const now of [1, 6]) assert.equal(view(apply(tabata, 'back', T0 + s(now)), T0 + s(now)).elapsedMs, 0);
+});
+
+test('back keeps a paused timer paused, works after skips, and never stores a time below zero', () => {
+  let tabata = apply(apply(started({ preset: 'tabata' }), 'skip', T0 + s(3)), 'skip', T0 + s(4));
+  assert.deepEqual(timerOf(tabata).runtime.skippedMs, s(26));
+  tabata = apply(tabata, 'pause', T0 + s(9));
+  tabata = apply(tabata, 'back', T0 + s(60));
+  assert.deepEqual([timerOf(tabata).runtime.status, timerOf(tabata).runtime.pausedAt], ['paused', T0 + s(9)]);
+  assert.deepEqual(stepOf(view(tabata, T0 + s(90))), { round: 1, phase: 'rest', remainingMs: s(10) });
+  for (const elapsedMs of [s(10), 0, 0]) {
+    tabata = apply(tabata, 'back', T0 + s(100));
+    const { runtime } = timerOf(tabata);
+    assert.equal(view(tabata, T0 + s(100)).elapsedMs, elapsedMs);
+    assert.ok(runtime.accumulatedMs >= 0 && runtime.skippedMs >= 0, JSON.stringify(runtime));
+  }
+  tabata = apply(tabata, 'resume', T0 + s(100));
+  assert.deepEqual(stepOf(view(tabata, T0 + s(115))), { round: 1, phase: 'work', remainingMs: s(15) });
+  // Idle and finished workouts have no step to go back from.
+  const idle = apply(started({ preset: 'tabata' }), 'reset', T0 + s(1));
+  for (const state of [idle, started({ preset: 'tabata' })]) {
+    assert.equal(operations.back(state.store, { id: state.id }, T0 + s(400)).error.code, 'invalid_state');
+  }
+});
+
 test('a clock that goes backward clamps elapsed time instead of going negative', () => {
   const countdown = started({ timer: { kind: 'countdown', durationMs: s(60) } });
   const before = view(countdown, T0 - s(30));

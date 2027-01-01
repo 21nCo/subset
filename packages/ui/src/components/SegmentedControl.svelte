@@ -13,16 +13,18 @@
     hideLabel?: boolean;
     /** `sm` fits a card's header. */
     size?: 'sm' | 'md';
+    /** Lets the segments flow onto more rows when the group is narrow. */
+    wrap?: boolean;
     onchange?: (value: T) => void;
   }
 
-  let { label, options, value = $bindable(), hideLabel = false, size = 'md', onchange }: Props = $props();
+  let { label, options, value = $bindable(), hideLabel = false, size = 'md', wrap = false, onchange }: Props = $props();
   const name = $props.id();
 </script>
 
 <fieldset class="ui-segmented">
   <legend class={{ 'sr-only': hideLabel }}>{label}</legend>
-  <div class={['segments', size]}>
+  <div class={['segments', size, { wrap }]}>
     {#each options as option (option.value)}
       <label class={['segment', { checked: value === option.value }]}>
         <input
@@ -64,6 +66,8 @@
     cursor: pointer;
     white-space: nowrap;
   }
+  .wrap { flex-wrap: wrap; }
+  .wrap .segment { box-sizing: border-box; min-width: 5rem; }
   .sm { padding: 2px; border-radius: calc(var(--ui-radius-control) + 2px); }
   .sm .segment { min-height: 1.5rem; padding: 0 var(--ui-space-2); font-size: var(--ui-font-size-xs); }
   .segment input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }

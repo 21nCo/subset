@@ -15,3 +15,4 @@ packages/link-capture/dist-extension/
 .codex/hooks.json
 
 /.depot/agent-check.command
+apps/timer/test-results/

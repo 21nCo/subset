@@ -5,6 +5,7 @@ import {
   textLength, type Preset, type PresetTimerSpec, type Timer, type TimerSpec, type TimerStore
 } from './model.js';
 import { BUILT_IN_PRESET_IDS } from './presets.js';
+import { TIMER_STYLES } from './view/focus.js';
 
 // The zod schemas validate untrusted input at runtime; `schemas` is their JSON Schema (draft 2020-12)
 // for hosts, MCP tool definitions and the Swift client. A rule JSON Schema cannot state is added
@@ -181,7 +182,16 @@ const timerError = z.strictObject({
 const viewProps = z.strictObject({
   result: boardResult,
   capabilities: z.strictObject({ create: z.boolean(), destructive: z.boolean() }),
-  density: z.enum(['compact', 'full'])
+  density: z.enum(['compact', 'full']),
+  // The board's appearance (SET-219). The board replaces an unknown family with its default, so any short
+  // family name is valid here; a host passes only the fields it sets.
+  appearance: z.strictObject({
+    family: z.string().min(1).max(40).optional(),
+    mode: z.enum(['system', 'light', 'dark']).optional(),
+    timerStyle: z.enum(TIMER_STYLES).optional()
+  }).optional(),
+  // The board owns the whole page (the standalone page, an MCP App): page-wide keys.
+  pageKeys: z.boolean().optional()
 });
 
 const exactlyOne = (keys: string[]) => (value: Record<string, unknown>) => keys.filter((key) => value[key] !== undefined).length === 1;
@@ -217,6 +227,7 @@ export const validators = {
     resume: idInput,
     lap: idInput,
     skip: idInput,
+    back: idInput,
     reset: idInput,
     remove: idInput,
     list: emptyInput,
@@ -232,6 +243,7 @@ export const validators = {
     resume: timerResult,
     lap: timerResult,
     skip: timerResult,
+    back: timerResult,
     reset: timerResult,
     remove: timerRemovedResult,
     list: boardResult,

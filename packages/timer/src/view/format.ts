@@ -1,6 +1,7 @@
 // Time text for the board view. The agent text and the view share `formatDuration`, so a timer reads
 // the same in a chat reply and on its card.
 import { formatDuration } from '../agent.js';
+import { parseDurationUnits } from '../duration.js';
 import type { IntervalStep } from '../engine.js';
 
 /** Time left, rounded up: a countdown shows 0:01 until it ends. `m:ss`, or `h:mm:ss` from an hour. */
@@ -14,20 +15,20 @@ export function stepTitle(step: Pick<IntervalStep, 'label' | 'phase'>): string {
   return step.label.toLowerCase() === step.phase ? step.label : `${step.label} (${step.phase})`;
 }
 
-/** A clock time such as `14:03:12` in the reader's locale, for `observedAt`. */
+/** A clock time such as `14:03` in the reader's locale, for `observedAt`. */
 export function formatClockTime(epochMs: number, locale?: string): string {
-  return new Date(epochMs).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return new Date(epochMs).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 }
 
 /**
- * Reads a duration typed into the create form: seconds (`20`, `0.5`), `m:ss` or `h:mm:ss`. Returns
+ * Reads a duration typed into the create form: seconds (`20`, `0.5`), `m:ss`, `h:mm:ss` or units such as `25m`. Returns
  * whole milliseconds, `undefined` for a blank field, or null when the text is not a duration.
  */
 export function parseDurationText(text: string): number | null | undefined {
   const value = text.trim();
   if (!value) return undefined;
   const match = /^(?:(\d{1,3}):)??(?:(\d{1,4}):)?(\d{1,6}(?:\.\d{1,3})?)$/.exec(value);
-  if (!match) return null;
+  if (!match) return parseDurationUnits(value);
   const [, hours, minutes, seconds] = match;
   // Below the leading unit, minutes and seconds stay under 60, as a clock shows them.
   if (minutes !== undefined && Number(seconds) >= 60) return null;

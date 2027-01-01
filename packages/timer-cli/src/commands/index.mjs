@@ -39,6 +39,7 @@ Timers
   resume <ref>            Resume a paused timer
   lap <ref>               Record a lap on a stopwatch or a countdown with laps (amrap)
   skip <ref>              Jump to the next interval step
+  back <ref>              Return to the start of the interval step, or to the step before in its first 2 seconds
   reset <ref>             Return a timer to idle, clearing its progress
   rm <ref>                Remove a timer
 
@@ -58,9 +59,10 @@ Agents
   mcp                     Run the MCP server on stdin and stdout for an MCP host, until stdin closes
 
 Web
-  serve                   Open the Timer board in the browser, served on 127.0.0.1 until Ctrl-C
+  serve                   Open the local Timer board in the browser until Ctrl-C
     --port <n>            Use this port, failing when it is taken (default: 4175, or the next free one)
-    --no-open             Print the URL without opening the browser
+    --no-open             Print a one-time link without opening the browser
+    --app-channel         For the Timer Mac app: talk with it on stdin and stdout, and stop when it quits
 
 Options
   --json                  Print the result, or {"error":{"code","message"}}, as JSON on stdout
@@ -144,6 +146,7 @@ function errorText(error, cli) {
  * @param {Function} [io.startDaemon] Starts the daemon for `daemon run` (tests replace it).
  * @param {Function} [io.foreground] Runs the started daemon until it exits (tests replace it).
  * @param {(url: string) => unknown} [io.openUrl] Opens the `serve` URL in a browser, resolving true once it did (tests replace it).
+ * @param {Function} [io.loadName] Loads the Devroll name provider (tests replace it).
  * @param {() => Promise<void>} [io.untilStopped] Resolves when `serve` should stop; Ctrl-C by default.
  * @param {Function} [io.serveMcp] Serves `mcp` (tests replace it).
  * @returns {Promise<number>} The exit status.
@@ -191,7 +194,10 @@ export async function main(io) {
       startDaemon: io.startDaemon,
       foreground: io.foreground,
       openUrl: io.openUrl,
+      loadName: io.loadName,
+      version: VERSION,
       untilStopped: io.untilStopped,
+      appPipes: io.appPipes,
       serveMcp: io.serveMcp,
       cli,
       print

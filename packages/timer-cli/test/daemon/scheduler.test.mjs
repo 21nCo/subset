@@ -112,6 +112,35 @@ test('skip re-arms for the next step instead of the one skipped', async (t) => {
   assert.equal(skippedAt, startedAt + 12_000);
 });
 
+test('back plays the step returned to again, each alert once at its new time', async (t) => {
+  const context = await startTestDaemon(t);
+  const { clock, sink, op } = context;
+  const { id } = await startTabata(context);
+  // 29 s: 19 s into round 1's work, after two of its final ticks.
+  clock.advance(29_500);
+  const before = sink.received.length;
+  assert.equal((await op('back', { id })).body.timer.projection.step.remainingMs, 20_000);
+  const first = clock.now();
+  clock.advance(21_000);
+  assert.deepEqual(sink.received.slice(before).map(label), [
+    `tick@${first + 17_000}`, `tick@${first + 18_000}`, `tick@${first + 19_000}`, `segment@${first + 20_000}`
+  ]);
+  // 1 s into the rest, back returns to the work step, whose alerts are due once more; the rest's were not yet.
+  const between = sink.received.length;
+  assert.equal((await op('back', { id })).body.timer.projection.step.phase, 'work');
+  const second = clock.now();
+  clock.advance(20_500);
+  assert.deepEqual(sink.received.slice(between).map(label), [
+    `tick@${second + 17_000}`, `tick@${second + 18_000}`, `tick@${second + 19_000}`, `segment@${second + 20_000}`
+  ]);
+  // Paused, back fires nothing until the timer resumes.
+  await op('pause', { id });
+  const paused = sink.received.length;
+  await op('back', { id });
+  clock.advance(60_000);
+  assert.equal(sink.received.length, paused);
+});
+
 test('transitions missed while asleep collapse into one missedWhileAway alert per timer', async (t) => {
   const context = await startTestDaemon(t);
   const { clock, sink, op, call } = context;
@@ -270,14 +299,15 @@ test('skip fires the same alerts however much time passes between reads of the c
   assert.deepEqual(outcomes[1], outcomes[0]);
 });
 
-test('after a skip, resume or start a restart fires nothing, and the next transitions once each', async (t) => {
-  for (const scenario of ['skip', 'resume', 'start']) {
+test('after a skip, back, resume or start a restart fires nothing, and the next transitions once each', async (t) => {
+  for (const scenario of ['skip', 'back', 'resume', 'start']) {
     const dataDir = tempDataDir(t);
     const first = await startTestDaemon(t, { dataDir });
     const { clock } = first;
     const { id } = await startTabata(first);
     clock.advance(3_000);
     if (scenario === 'skip') assert.equal((await first.op('skip', { id })).body.timer.projection.step.phase, 'work');
+    if (scenario === 'back') assert.equal((await first.op('back', { id })).body.timer.projection.elapsedMs, 0);
     if (scenario === 'resume') {
       await first.op('pause', { id });
       clock.advance(2_000);

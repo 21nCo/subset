@@ -51,3 +51,24 @@ export function resolveMode(mode: Mode, prefersDark: boolean): SchemeMode {
 export function appearanceAttributes(appearance: Appearance): { 'data-ui-scheme': string; 'data-ui-mode': Mode } {
   return { 'data-ui-scheme': familyOrDefault(appearance.family), 'data-ui-mode': modeOrDefault(appearance.mode) };
 }
+
+/** Read and save an app's appearance under its existing key, even if storage is unavailable. */
+export function rememberAppearance<T extends Appearance>(
+  key: string,
+  parse: (text: string | null) => T,
+  serialize: (value: T) => string,
+) {
+  function write(value: T) {
+    try { localStorage.setItem(key, serialize(value)); } catch { /* The current visit keeps the choice. */ }
+  }
+  return {
+    read(fallback?: () => string) {
+      let stored: string | null = null;
+      try { stored = localStorage.getItem(key); } catch { /* Storage is optional. */ }
+      const value = parse(stored ?? fallback?.() ?? null);
+      if (stored === null && fallback) write(value);
+      return value;
+    },
+    write,
+  };
+}

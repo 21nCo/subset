@@ -2,7 +2,7 @@
 <script lang="ts">
   import ClockCounterClockwiseIcon from 'phosphor-svelte/lib/ClockCounterClockwiseIcon'; import ProhibitIcon from 'phosphor-svelte/lib/ProhibitIcon'; import WarningIcon from 'phosphor-svelte/lib/WarningIcon';
   import Button from '@subset.dev/ui/components/Button.svelte'; import Icon from '@subset.dev/ui/components/Icon.svelte';
-  import Text from './Text.svelte'; import { stamp, readAt, aged, needsKey, nextTry, nameOf, STATE, stateText, type Account } from './model.js';
+  import Text from '@subset.dev/ui/components/InlineCode.svelte'; import { stamp, readAt, aged, needsKey, nextTry, nameOf, STATE, stateText, type Account } from './model.js';
   let { account, retry, paste, named = false }: { account: Account; retry?: (id: string) => void; /** Opens the field for a new key. */ paste?: () => void; named?: boolean } = $props();
   const tone = $derived(STATE[account.state].tone);
   const icon = $derived(account.state === 'blocked' ? ProhibitIcon : ['older', 'waiting', 'down'].includes(account.state) ? ClockCounterClockwiseIcon : WarningIcon);

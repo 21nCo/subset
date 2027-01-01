@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { confirmBrowser } from '../src/confirm-dialog.mjs';
+import { confirmBrowser, confirmText } from '../src/confirm-dialog.mjs';
 
 // No test shows a real dialog: `run` stands for the system's program.
 const ask = async (result, options = {}) => {
@@ -60,4 +60,11 @@ test('a yes that comes after the request was given up is a no', async () => {
   const controller = new AbortController();
   const { answer } = await ask({}, { signal: controller.signal, run: async () => { controller.abort(); return { code: 0, stdout: 'allow\n', stderr: '' }; } });
   assert.equal(answer, 'no');
+});
+
+test('a program that shows the window itself gets the same words, and none for a number that is none', async () => {
+  const [, , question, message] = (await ask({ code: 0 })).calls[0].args;
+  const asked = { product: 'Test Page', sentence: 'It can then read the test.', name: 'Safari', number: '0412' };
+  assert.deepEqual(confirmText(asked), { question, message });
+  for (const number of ['12"', '', undefined]) assert.equal(confirmText({ ...asked, number }), null);
 });

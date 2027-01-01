@@ -68,6 +68,7 @@ globalThis.fetch = async (input, init) => {
     throw error;
   }
   const env = {
+    HOME: root,
     PATH: process.env.PATH,
     NODE_OPTIONS: `${noDevFn} --import=${pathToFileURL(network).href}`,
     SUBSET_USAGE_PROFILES_FILE: join(config, 'codex-profiles.json'),

@@ -112,6 +112,7 @@
     "svelte": "^5.57.1"
   },
   "dependencies": {
+    "@subset.dev/local-access": "*",
     "@subset.dev/ui": "*",
     "echarts": "6.1.0",
     "phosphor-svelte": "3.1.0"

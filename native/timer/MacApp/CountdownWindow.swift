@@ -46,10 +46,10 @@ private struct CountdownForm: View {
             TextField("Duration", text: $duration, prompt: Text("25m, 1:30 or 1h30m"))
             TextField("Name", text: $name, prompt: Text("Countdown"))
             if !duration.trimmingCharacters(in: .whitespaces).isEmpty, case .failure(let error) = parsed {
-                Text(error.message).foregroundStyle(.red).accessibilityLabel("Invalid duration: \(error.message)")
+                Text(error.message).fixedSize(horizontal: false, vertical: true).foregroundStyle(.red).accessibilityLabel("Invalid duration: \(error.message)")
             }
             if let failure {
-                Text(failure).foregroundStyle(.red)
+                Text(failure).fixedSize(horizontal: false, vertical: true).foregroundStyle(.red)
             }
             HStack {
                 Spacer()

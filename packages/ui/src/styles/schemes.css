@@ -44,24 +44,24 @@
 
 [data-ui-scheme='default'][data-ui-mode='dark'] {
   color-scheme: dark;
-  --ui-color-surface-canvas: hsl(152 4% 8%);
-  --ui-color-surface-raised: hsl(152 4% 11%);
-  --ui-color-surface-sunken: hsl(152 4% 14%);
-  --ui-color-surface-overlay: hsl(152 4% 8%);
-  --ui-color-surface-hover: hsl(152 4% 16%);
-  --ui-color-text-primary: hsl(0 0% 95%);
-  --ui-color-text-secondary: hsl(0 0% 79%);
-  --ui-color-text-muted: hsl(0 0% 65%);
-  --ui-color-text-disabled: hsl(0 0% 55%);
-  --ui-color-border-subtle: hsl(152 4% 15%);
-  --ui-color-border-default: hsl(152 4% 19%);
-  --ui-color-border-strong: hsl(152 4% 24%);
-  --ui-color-accent-solid: hsl(152 62% 57%);
-  --ui-color-accent-subtle: hsl(152 40% 20%);
-  --ui-color-accent-soft: hsl(175 23% 11%);
-  --ui-color-accent-contrast: hsl(0 0% 7%);
-  --ui-color-accent-on-soft: hsl(0 0% 95%);
-  --ui-color-accent-text: hsl(152 62% 57%);
+  --ui-color-surface-canvas: hsl(240 5% 7%);
+  --ui-color-surface-raised: hsl(240 5% 10%);
+  --ui-color-surface-sunken: hsl(240 5% 14%);
+  --ui-color-surface-overlay: hsl(240 5% 10%);
+  --ui-color-surface-hover: hsl(240 5% 17%);
+  --ui-color-text-primary: hsl(0 0% 93%);
+  --ui-color-text-secondary: hsl(0 0% 75%);
+  --ui-color-text-muted: hsl(0 0% 60%);
+  --ui-color-text-disabled: hsl(0 0% 48%);
+  --ui-color-border-subtle: hsl(240 4% 15%);
+  --ui-color-border-default: hsl(240 4% 18%);
+  --ui-color-border-strong: hsl(240 4% 27%);
+  --ui-color-accent-solid: hsl(217 72% 52%);
+  --ui-color-accent-subtle: hsl(217 45% 22%);
+  --ui-color-accent-soft: hsl(217 40% 16%);
+  --ui-color-accent-contrast: hsl(0 0% 100%);
+  --ui-color-accent-on-soft: hsl(0 0% 93%);
+  --ui-color-accent-text: hsl(217 80% 70%);
   --ui-color-secondary-solid: hsl(0 28% 55%);
   --ui-color-secondary-subtle: hsl(0 28% 80%);
   --ui-color-secondary-contrast: hsl(0 0% 7%);
@@ -76,34 +76,34 @@
   --ui-color-danger-contrast: hsl(0 0% 7%);
   --ui-color-danger-on-subtle: hsl(0 0% 7%);
   --ui-color-danger-text: hsl(0 89% 71%);
-  --ui-color-frame-surface: hsl(152 4% 8%);
-  --ui-color-frame-text: hsl(0 0% 95%);
-  --ui-color-frame-border: hsl(152 4% 19%);
-  --ui-color-frame-accent: hsl(152 62% 57%);
+  --ui-color-frame-surface: hsl(240 5% 10%);
+  --ui-color-frame-text: hsl(0 0% 93%);
+  --ui-color-frame-border: hsl(240 4% 18%);
+  --ui-color-frame-accent: hsl(217 72% 52%);
 }
 
 @media (prefers-color-scheme: dark) {
   [data-ui-scheme='default'][data-ui-mode='system'],
   .ui-root:not([data-ui-scheme]) {
     color-scheme: dark;
-    --ui-color-surface-canvas: hsl(152 4% 8%);
-    --ui-color-surface-raised: hsl(152 4% 11%);
-    --ui-color-surface-sunken: hsl(152 4% 14%);
-    --ui-color-surface-overlay: hsl(152 4% 8%);
-    --ui-color-surface-hover: hsl(152 4% 16%);
-    --ui-color-text-primary: hsl(0 0% 95%);
-    --ui-color-text-secondary: hsl(0 0% 79%);
-    --ui-color-text-muted: hsl(0 0% 65%);
-    --ui-color-text-disabled: hsl(0 0% 55%);
-    --ui-color-border-subtle: hsl(152 4% 15%);
-    --ui-color-border-default: hsl(152 4% 19%);
-    --ui-color-border-strong: hsl(152 4% 24%);
-    --ui-color-accent-solid: hsl(152 62% 57%);
-    --ui-color-accent-subtle: hsl(152 40% 20%);
-    --ui-color-accent-soft: hsl(175 23% 11%);
-    --ui-color-accent-contrast: hsl(0 0% 7%);
-    --ui-color-accent-on-soft: hsl(0 0% 95%);
-    --ui-color-accent-text: hsl(152 62% 57%);
+    --ui-color-surface-canvas: hsl(240 5% 7%);
+    --ui-color-surface-raised: hsl(240 5% 10%);
+    --ui-color-surface-sunken: hsl(240 5% 14%);
+    --ui-color-surface-overlay: hsl(240 5% 10%);
+    --ui-color-surface-hover: hsl(240 5% 17%);
+    --ui-color-text-primary: hsl(0 0% 93%);
+    --ui-color-text-secondary: hsl(0 0% 75%);
+    --ui-color-text-muted: hsl(0 0% 60%);
+    --ui-color-text-disabled: hsl(0 0% 48%);
+    --ui-color-border-subtle: hsl(240 4% 15%);
+    --ui-color-border-default: hsl(240 4% 18%);
+    --ui-color-border-strong: hsl(240 4% 27%);
+    --ui-color-accent-solid: hsl(217 72% 52%);
+    --ui-color-accent-subtle: hsl(217 45% 22%);
+    --ui-color-accent-soft: hsl(217 40% 16%);
+    --ui-color-accent-contrast: hsl(0 0% 100%);
+    --ui-color-accent-on-soft: hsl(0 0% 93%);
+    --ui-color-accent-text: hsl(217 80% 70%);
     --ui-color-secondary-solid: hsl(0 28% 55%);
     --ui-color-secondary-subtle: hsl(0 28% 80%);
     --ui-color-secondary-contrast: hsl(0 0% 7%);
@@ -118,10 +118,10 @@
     --ui-color-danger-contrast: hsl(0 0% 7%);
     --ui-color-danger-on-subtle: hsl(0 0% 7%);
     --ui-color-danger-text: hsl(0 89% 71%);
-    --ui-color-frame-surface: hsl(152 4% 8%);
-    --ui-color-frame-text: hsl(0 0% 95%);
-    --ui-color-frame-border: hsl(152 4% 19%);
-    --ui-color-frame-accent: hsl(152 62% 57%);
+    --ui-color-frame-surface: hsl(240 5% 10%);
+    --ui-color-frame-text: hsl(0 0% 93%);
+    --ui-color-frame-border: hsl(240 4% 18%);
+    --ui-color-frame-accent: hsl(217 72% 52%);
   }
 }
 
