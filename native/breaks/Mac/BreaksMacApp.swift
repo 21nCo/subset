@@ -42,14 +42,9 @@ struct MenuBarLabel: View {
     var body: some View {
         let label = model.label
         if let text = label.text {
-            Label {
-                Text(text)
-            } icon: {
-                Image(nsImage: label.icon.imageBesideText)
-            }
-            .labelStyle(.titleAndIcon)
-            .monospacedDigit()
-            .accessibilityLabel(label.accessibilityLabel)
+            Image(nsImage: MenuBarText.labelImage(text, icon: label.icon.imageBesideText,
+                                                  accessibilityLabel: label.accessibilityLabel))
+                .accessibilityLabel(label.accessibilityLabel)
         } else {
             Image(nsImage: label.icon.image)
                 .accessibilityLabel(label.accessibilityLabel)

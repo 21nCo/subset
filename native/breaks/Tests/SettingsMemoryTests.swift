@@ -166,6 +166,51 @@ final class SettingsMemoryTests: XCTestCase {
 
     // MARK: - The menu bar item
 
+    func testCountdownImageLeavesColorToTheMenuBarAtBothScales() throws {
+        let icon = MenuBarIcon.focusing.imageBesideText
+        let image = MenuBarText.labelImage(
+            "09:59",
+            icon: icon,
+            accessibilityLabel: "Breaks: Focusing. Short break in 9 minutes, 59 seconds"
+        )
+        XCTAssertTrue(image.isTemplate)
+        let bounds = NSRect(origin: .zero, size: image.size)
+        for scale in [1, 2] {
+            let width = Int(bounds.width) * scale
+            let height = Int(bounds.height) * scale
+            let iconWidth = Int(ceil(icon.size.width)) * scale
+            let bitmap = try XCTUnwrap(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ))
+            bitmap.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+            bitmap.clear(bounds)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+            image.draw(in: bounds)
+            NSGraphicsContext.restoreGraphicsState()
+
+            let pixels = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
+            var iconPixels = 0
+            var countdownPixels = 0
+            var hasColor = false
+            for offset in stride(from: 0, to: width * height * 4, by: 4) where pixels[offset + 3] != 0 {
+                let column = (offset / 4) % width
+                if column < iconWidth {
+                    iconPixels += 1
+                } else {
+                    countdownPixels += 1
+                }
+                hasColor = hasColor || pixels[offset] != pixels[offset + 1] || pixels[offset + 1] != pixels[offset + 2]
+            }
+            XCTAssertFalse(hasColor, "The image leaves tinting to the menu bar at \(scale)×")
+            XCTAssertGreaterThan(iconPixels, 0, "The icon must draw at \(scale)×")
+            XCTAssertGreaterThan(countdownPixels, 0, "The countdown must draw at \(scale)×")
+            XCTAssertLessThan(iconPixels + countdownPixels, width * height, "The menu bar remains visible at \(scale)×")
+        }
+    }
+
     /// While paused or off hours the item shows the same words and icon, so the clock must not draw it again. Every
     /// change of what it shows still does, once.
     func testTicksRedrawTheMenuBarItemOnlyWhenItChanges() {
