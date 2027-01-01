@@ -112,6 +112,7 @@ final class RecordingFileWriterTests: XCTestCase {
         if scenario.duplicate { frames.insert(fps * 7, at: fps * 7 + 1) }
         var videoIndex = 0
         var audioIndex = 0
+        var videoFrames = RecordingVideoFrames()
         let audioCount = audio == nil ? 0 : Int(audioRate) * seconds / audioFrames
         let stalled = ContinuousClock()
         var lastWrite = stalled.now
@@ -123,7 +124,9 @@ final class RecordingFileWriterTests: XCTestCase {
             let audioReady = audioTime.isNumeric && audio?.isReadyForMoreMediaData == true
             if videoReady && (!audioReady || videoTime <= audioTime) {
                 let sample = try videoSample(videoData, at: start + videoTime)
-                guard video.append(sample) else { throw Failure.writer(writerFailure(writer, at: "video \(videoTime.seconds)s")) }
+                // Keep the raw unfragmented writer as a control for the baseline failure.
+                let accepted = useAppWriter ? videoFrames.append(sample, to: video) : video.append(sample)
+                guard accepted else { throw Failure.writer(writerFailure(writer, at: "video \(videoTime.seconds)s")) }
                 videoIndex += 1
                 if videoIndex == frames.count { video.markAsFinished() }
             } else if audioReady, let audio, let audioData {

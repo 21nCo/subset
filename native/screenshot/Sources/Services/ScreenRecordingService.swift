@@ -43,6 +43,8 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
     private var stream: SCStream?
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
+    private var videoFrames = RecordingVideoFrames()
+    private var stillFrameTimer: DispatchSourceTimer?
     private var systemAudioInput: AVAssetWriterInput?
     private var microphoneInput: AVAssetWriterInput?
     private var sessionStart: CMTime?
@@ -350,13 +352,13 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
             }
             writer.startSession(atSourceTime: timestamp)
             sessionStart = timestamp
+            startStillFrameTimer()
         }
         guard sessionStart != nil else { return }
 
         switch outputType {
         case .screen:
-            if videoInput?.isReadyForMoreMediaData == true,
-               videoInput?.append(sampleBuffer) == false {
+            if let videoInput, !videoFrames.append(sampleBuffer, to: videoInput) {
                 fail("The video frame was rejected.")
             }
         case .audio:
@@ -372,6 +374,22 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         @unknown default:
             break
         }
+    }
+
+    /// Continues the video track even if ScreenCaptureKit sends no screen callbacks at all.
+    /// Use the same host clock and pause adjustment as the incoming frames.
+    private func startStillFrameTimer() {
+        let timer = DispatchSource.makeTimerSource(queue: outputQueue)
+        timer.schedule(deadline: .now() + .seconds(1), repeating: .milliseconds(500))
+        timer.setEventHandler { [weak self] in
+            guard let self, isCapturing, pauseBeganAt == nil, let videoInput else { return }
+            let time = CMClockGetTime(CMClockGetHostTimeClock()) - pausedDuration
+            if !videoFrames.fillGap(before: time, to: videoInput) {
+                fail("The repeated video frame was rejected.")
+            }
+        }
+        stillFrameTimer = timer
+        timer.resume()
     }
 
     private func retimed(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer? {
@@ -400,6 +418,11 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
     }
 
     private func reset() {
+        outputQueue.sync {
+            stillFrameTimer?.cancel()
+            stillFrameTimer = nil
+            videoFrames = RecordingVideoFrames()
+        }
         stream = nil
         writer = nil
         videoInput = nil

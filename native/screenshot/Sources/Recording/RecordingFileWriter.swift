@@ -39,3 +39,37 @@ enum RecordingFileWriter {
         return input
     }
 }
+
+struct RecordingVideoFrames {
+    private static let repeatInterval = CMTime(value: 1, timescale: 1)
+    private var lastFrame: CMSampleBuffer?
+
+    mutating func append(_ frame: CMSampleBuffer, to input: AVAssetWriterInput) -> Bool {
+        let time = frame.presentationTimeStamp
+        // A repeated or late timestamp can fail the writer even without movie fragments.
+        guard time.isNumeric, lastFrame.map({ time > $0.presentationTimeStamp }) ?? true else { return true }
+        guard fillGap(before: time, to: input) else { return false }
+        guard input.isReadyForMoreMediaData else { return true }
+        guard input.append(frame) else { return false }
+        lastFrame = frame
+        return true
+    }
+
+    mutating func fillGap(before time: CMTime, to input: AVAssetWriterInput) -> Bool {
+        // A still display can stop sending complete frames. Keep the video track populated
+        // across fragment boundaries without changing the audio or the recording timeline.
+        while let lastFrame, input.isReadyForMoreMediaData {
+            let next = lastFrame.presentationTimeStamp + Self.repeatInterval
+            guard next < time else { break }
+            var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: next, decodeTimeStamp: .invalid)
+            var repeated: CMSampleBuffer?
+            let status = CMSampleBufferCreateCopyWithNewTiming(
+                allocator: nil, sampleBuffer: lastFrame, sampleTimingEntryCount: 1,
+                sampleTimingArray: &timing, sampleBufferOut: &repeated
+            )
+            guard status == noErr, let repeated, input.append(repeated) else { return false }
+            self.lastFrame = repeated
+        }
+        return true
+    }
+}
