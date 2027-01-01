@@ -41,7 +41,6 @@ enum RecordingFileWriter {
 }
 
 struct RecordingVideoFrames {
-    private static let repeatInterval = CMTime(value: 1, timescale: 1)
     private var lastFrame: CMSampleBuffer?
 
     mutating func append(_ frame: CMSampleBuffer, to input: AVAssetWriterInput) -> Bool {
@@ -55,20 +54,21 @@ struct RecordingVideoFrames {
         return true
     }
 
-    mutating func fillGap(before time: CMTime, to input: AVAssetWriterInput) -> Bool {
+    mutating func fillGap(before time: CMTime, to input: AVAssetWriterInput, finishing: Bool = false) -> Bool {
         // A still display can stop sending complete frames. Keep the video track populated
         // across fragment boundaries without changing the audio or the recording timeline.
-        while let lastFrame, input.isReadyForMoreMediaData {
-            let next = lastFrame.presentationTimeStamp + Self.repeatInterval
-            guard next < time else { break }
-            var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: next, decodeTimeStamp: .invalid)
+        while let frame = lastFrame, input.isReadyForMoreMediaData {
+            let next = frame.presentationTimeStamp + CMTime(value: 1, timescale: 1)
+            let repeatTime = finishing ? min(next, time - CMTime(value: 1, timescale: 60)) : next
+            guard repeatTime > frame.presentationTimeStamp, repeatTime < time else { break }
+            var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: repeatTime, decodeTimeStamp: .invalid)
             var repeated: CMSampleBuffer?
             let status = CMSampleBufferCreateCopyWithNewTiming(
-                allocator: nil, sampleBuffer: lastFrame, sampleTimingEntryCount: 1,
+                allocator: nil, sampleBuffer: frame, sampleTimingEntryCount: 1,
                 sampleTimingArray: &timing, sampleBufferOut: &repeated
             )
             guard status == noErr, let repeated, input.append(repeated) else { return false }
-            self.lastFrame = repeated
+            lastFrame = repeated
         }
         return true
     }

@@ -22,8 +22,11 @@ final class RecordingFileWriterTests: XCTestCase {
     private struct Scenario {
         let name: String
         let audio: Audio
-        var gap = false
-        var duplicate = false
+        var videoGap: Range<Int>?
+        var audioGap: Range<Int>?
+        var pausedFor = 0
+        var extraFrame: Int?
+        var idleUntilStop = false
         var width = 1024
         var height = 768
     }
@@ -53,13 +56,27 @@ final class RecordingFileWriterTests: XCTestCase {
         let cases = Audio.allCases.flatMap { audio in
             [
                 Scenario(name: "continuous-\(audio.rawValue)", audio: audio),
-                Scenario(name: "gap-\(audio.rawValue)", audio: audio, gap: true)
+                Scenario(name: "gap-\(audio.rawValue)", audio: audio, videoGap: 120..<840)
             ]
         } + [
-            Scenario(name: "duplicate-frame-time", audio: .system, duplicate: true),
+            Scenario(name: "duplicate-frame-time", audio: .system, extraFrame: 420),
             Scenario(name: "5k-60fps", audio: .system, width: 5_120, height: 2_880)
         ]
-        let compare = ProcessInfo.processInfo.environment["SCREENSHOT_COMPARE_UNFRAGMENTED"] == "1"
+        try await run(cases, compare: ProcessInfo.processInfo.environment["SCREENSHOT_COMPARE_UNFRAGMENTED"] == "1")
+    }
+
+    func testWritesAcrossRecordingBoundaries() async throws {
+        try await run([
+            Scenario(name: "gap-after-first-picture", audio: .none, videoGap: 1..<720),
+            Scenario(name: "gap-before-stop", audio: .none, videoGap: 2_880..<3_600),
+            Scenario(name: "still-until-stop", audio: .none, idleUntilStop: true),
+            Scenario(name: "gap-across-pause", audio: .system, videoGap: 840..<1_440, pausedFor: 12),
+            Scenario(name: "video-and-audio-gap", audio: .system, videoGap: 120..<840, audioGap: 2..<14),
+            Scenario(name: "earlier-frame-time", audio: .system, extraFrame: 419)
+        ])
+    }
+
+    private func run(_ cases: [Scenario], compare: Bool = false) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotWriterTests-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer {
@@ -108,32 +125,33 @@ final class RecordingFileWriterTests: XCTestCase {
         let videoData = try makeVideoData(width: scenario.width, height: scenario.height)
         let audioData = try scenario.audio.channels.map(makeAudioData)
         var frames = Array(0..<(seconds * fps))
-        if scenario.gap { frames.removeAll { (2 * fps..<(14 * fps)).contains($0) } }
-        if scenario.duplicate { frames.insert(fps * 7, at: fps * 7 + 1) }
+        if let gap = scenario.videoGap { frames.removeAll(where: gap.contains) }
+        if let extra = scenario.extraFrame { frames.insert(extra, at: fps * 7 + 1) }
+        if scenario.idleUntilStop { frames = [0] }
         var videoIndex = 0
         var audioIndex = 0
         var videoFrames = RecordingVideoFrames()
-        let audioCount = audio == nil ? 0 : Int(audioRate) * seconds / audioFrames
+        var audioOffsets = audio == nil ? [] : Array(stride(from: 0, to: Int(audioRate) * seconds - audioFrames + 1, by: audioFrames))
+        if let gap = scenario.audioGap { audioOffsets.removeAll { gap.contains($0 / Int(audioRate)) } }
         let stalled = ContinuousClock()
         var lastWrite = stalled.now
 
-        while videoIndex < frames.count || audioIndex < audioCount {
+        while videoIndex < frames.count || audioIndex < audioOffsets.count {
             let videoTime = videoIndex < frames.count ? CMTime(value: Int64(frames[videoIndex]), timescale: Int32(fps)) : .positiveInfinity
-            let audioTime = audioIndex < audioCount ? CMTime(value: Int64(audioIndex * audioFrames), timescale: audioRate) : .positiveInfinity
+            let audioTime = audioIndex < audioOffsets.count ? CMTime(value: Int64(audioOffsets[audioIndex]), timescale: audioRate) : .positiveInfinity
             let videoReady = videoTime.isNumeric && video.isReadyForMoreMediaData
             let audioReady = audioTime.isNumeric && audio?.isReadyForMoreMediaData == true
             if videoReady && (!audioReady || videoTime <= audioTime) {
-                let sample = try videoSample(videoData, at: start + videoTime)
+                let sample = try videoSample(videoData, at: captureTime(videoTime, in: scenario))
                 // Keep the raw unfragmented writer as a control for the baseline failure.
                 let accepted = useAppWriter ? videoFrames.append(sample, to: video) : video.append(sample)
                 guard accepted else { throw Failure.writer(writerFailure(writer, at: "video \(videoTime.seconds)s")) }
                 videoIndex += 1
-                if videoIndex == frames.count { video.markAsFinished() }
             } else if audioReady, let audio, let audioData {
-                let sample = try audioSample(audioData, at: start + audioTime)
+                let sample = try audioSample(audioData, at: captureTime(audioTime, in: scenario))
                 guard audio.append(sample) else { throw Failure.writer(writerFailure(writer, at: "audio \(audioTime.seconds)s")) }
                 audioIndex += 1
-                if audioIndex == audioCount { audio.markAsFinished() }
+                if audioIndex == audioOffsets.count { audio.markAsFinished() }
             } else {
                 guard writer.status == .writing, stalled.now - lastWrite < .seconds(15) else {
                     throw Failure.writer(writerFailure(writer, at: "waiting for an input at video \(videoTime.seconds)s, audio \(audioTime.seconds)s"))
@@ -144,12 +162,66 @@ final class RecordingFileWriterTests: XCTestCase {
             lastWrite = stalled.now
         }
 
+        if useAppWriter {
+            let end = start + CMTime(value: Int64(seconds), timescale: 1)
+            if scenario.idleUntilStop {
+                for second in 1..<seconds {
+                    try await waitForVideo(video, writer: writer)
+                    let time = start + CMTime(value: Int64(second), timescale: 1)
+                    guard videoFrames.fillGap(before: time, to: video) else {
+                        throw Failure.writer(writerFailure(writer, at: "idle \(second)s"))
+                    }
+                }
+            }
+            try await waitForVideo(video, writer: writer)
+            guard videoFrames.fillGap(before: end, to: video, finishing: true) else {
+                throw Failure.writer(writerFailure(writer, at: "padding before stop"))
+            }
+            writer.endSession(atSourceTime: end)
+        }
+        video.markAsFinished()
         await writer.finishWriting()
         guard writer.status == .completed else { throw Failure.writer(writerFailure(writer, at: "finish")) }
         let asset = AVURLAsset(url: file)
         let duration = try await asset.load(.duration).seconds
         guard abs(duration - Double(seconds)) < 0.1 else { throw Failure.duration(duration) }
+        if scenario.idleUntilStop || scenario.videoGap?.upperBound == seconds * fps {
+            try await assertLastPicture(in: asset)
+        }
         return duration
+    }
+
+    /// Simulates the capture service cutting the pause out of the incoming host clock.
+    private func captureTime(_ time: CMTime, in scenario: Scenario) -> CMTime {
+        let pause = time.seconds >= 20 ? CMTime(value: Int64(scenario.pausedFor), timescale: 1) : .zero
+        let hostTime = start + time + pause
+        return hostTime - pause
+    }
+
+    private func waitForVideo(_ video: AVAssetWriterInput, writer: AVAssetWriter) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(15)
+        while !video.isReadyForMoreMediaData {
+            guard writer.status == .writing, clock.now < deadline else {
+                throw Failure.writer(writerFailure(writer, at: "waiting for video before stop"))
+            }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+    }
+
+    private func assertLastPicture(in asset: AVURLAsset) async throws {
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var last = 0.0
+        while let sample = output.copyNextSampleBuffer() {
+            last = max(last, sample.presentationTimeStamp.seconds)
+        }
+        XCTAssertEqual(reader.status, .completed)
+        XCTAssertGreaterThan(last, Double(seconds) - 0.1)
     }
 
     private func describe(_ error: Error) -> String {
