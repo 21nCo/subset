@@ -216,7 +216,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
                     return
                 }
                 let reason = systemStopReason
-                guard let sessionStart else {
+                guard sessionStart != nil else {
                     writer.cancelWriting()
                     let ended = reason.map { ScreenRecordingError.interrupted($0) } ?? ScreenRecordingError.noFrames
                     continuation.resume(throwing: terminalError ?? ended)
@@ -224,7 +224,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
                 }
                 // Finish a still ending on the unpaused timeline. A system-ended stream only
                 // keeps what it delivered, without filling any time after the last event.
-                if writer.status == .writing, let stopTime, let videoInput, terminalError == nil {
+                if writer.status == .writing, let sessionStart, let stopTime, let videoInput, terminalError == nil {
                     let end = (pauseBeganAt ?? stopTime) - pausedDuration
                     if end > sessionStart {
                         if videoFrames.fillGap(before: end, to: videoInput, finishing: true) {
@@ -239,11 +239,10 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
                     continuation.resume(returning: (reason, writer.error ?? terminalError ?? ScreenRecordingError.writerSetup))
                     return
                 }
-                let frameError = terminalError
                 videoInput?.markAsFinished()
                 systemAudioInput?.markAsFinished()
                 microphoneInput?.markAsFinished()
-                writer.finishWriting {
+                writer.finishWriting { [frameError = terminalError] in
                     continuation.resume(returning: (reason, writer.error ?? frameError))
                 }
             }

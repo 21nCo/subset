@@ -21,7 +21,7 @@ enum RecordingFileWriter {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: max(4_000_000, width * height * 4),
                 AVVideoExpectedSourceFrameRateKey: 60,
-                AVVideoMaxKeyFrameIntervalKey: 120
+                AVVideoMaxKeyFrameIntervalDurationKey: 2
             ]
         ])
         input.expectsMediaDataInRealTime = true
