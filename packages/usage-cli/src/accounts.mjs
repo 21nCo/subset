@@ -15,7 +15,7 @@ import { accountsFile, busy, edited, full, keyAccounts, marksOf, maxAccounts, va
 import { createKeyStore, reasonOf } from './key-store.mjs';
 import { isStateCopy, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
 import { accountKeyLeft, cleanKey, copiedOf, createKeyChanges, credentialsOf, isKey, keyKind, keyLeft, namesIn, oldKeyLeft, oneKeyEach,
-  referencesOf, removedName, storedName, storedNamesIn, storedSince } from './stored-keys.mjs';
+  referencesOf, removedName, storeError, storedName, storedNamesIn, storedSince } from './stored-keys.mjs';
 
 const validId = /^[a-zA-Z0-9_-]{1,64}$/;
 const sourceKey = (profile) => adapterFor(profile.provider).sourceKey(profile);
@@ -485,7 +485,10 @@ export function createAccounts({
     const parsed = adapter.parseAccount({ ...withCredentials(profile, { ...current, ...change.names }), ...(scope === undefined ? {} : { scope }), id: `${profile.provider}_${randomUUID()}` });
     if (!parsed) throw new Error(invalid);
     const candidate = withSecrets({ ...parsed, ...(Object.keys(copiedFrom).length ? { copiedFrom } : {}) }, change.secrets);
-    requireOwnKeys(candidate, (await keysFor(candidate)).env);
+    const { env, missing } = await keysFor(candidate);
+    if (scope !== undefined && missing.some(({ reason }) => reason === 'unavailable')) throw storeError('unavailable');
+    if (scope !== undefined && (missing.length || Object.values(credentialsOf(candidate)).some((name) => env[name]?.trim() === scope))) throw new Error(invalid);
+    requireOwnKeys(candidate, env);
     origins.set(candidate, { id, credentials: JSON.stringify(current), scope: profile.scope });
     return candidate;
   }

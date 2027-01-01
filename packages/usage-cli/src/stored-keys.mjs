@@ -20,7 +20,7 @@ export const keyMessages = [pasteKey, keyTooLong, oneKeyEach, accountKeyLeft, ol
 const notSaved = { unavailable: keyStoreUnavailable, locked: keyStoreLocked, refused: keyStoreRefused, failed: keyStoreFailed };
 /** The change itself is saved; only a key is left behind. */
 export const keyLeft = (message) => Object.assign(new Error(message), { code: 'key_left' });
-const storeError = (reason) => Object.assign(new Error(notSaved[reason]), { code: `key_store_${reason}` });
+export const storeError = (reason) => Object.assign(new Error(notSaved[reason]), { code: `key_store_${reason}` });
 
 const random = () => randomBytes(16).toString('hex').toUpperCase();
 export const storedName = (suggestedEnv, now = new Date()) =>

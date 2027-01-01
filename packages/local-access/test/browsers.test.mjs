@@ -156,6 +156,24 @@ test('undo never lets in more browsers than the limit, and takes an ID that is n
   assert.equal(browsers.list().length, 20);
 });
 
+test('an undo does not expire another removal that has yet to settle', async (t) => {
+  const { clock, make } = await fixture(t);
+  const browsers = make();
+  const first = await browsers.add({ name: null, https: false, lasting: false });
+  const second = await browsers.add({ name: null, https: false, lasting: false });
+  const hold = Promise.withResolvers();
+  const pending = browsers.remove([first.id], () => hold.promise);
+  try {
+    clock.at += 15_001;
+    await browsers.remove([second.id]);
+    assert.deepEqual(await browsers.restore([second.id]), [second.id]);
+  } finally {
+    hold.resolve();
+    await pending;
+  }
+  assert.deepEqual(await browsers.restore([first.id]), [first.id]);
+});
+
 test('what can no longer be undone is forgotten without another undo', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // The clock stands still, so only the timer can have ended the time.

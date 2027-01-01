@@ -162,7 +162,7 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
     },
     /** Undo: puts back what was removed a moment ago. */
     async restore(ids) {
-      for (const [id, { at }] of removed) if (now() - at > restoreMs) forget(id);
+      for (const [id, { at, timer }] of removed) if (timer && now() - at > restoreMs) forget(id);
       const back = [];
       for (const id of ids) {
         if (!removed.has(id) || records.size >= MAX_BROWSERS) continue;
