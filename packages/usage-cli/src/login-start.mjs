@@ -110,6 +110,13 @@ export function createLoginStart({ programs, label = 'dev.subset.usage', folder 
     await replace(starter, await starterText(), 0o700, still);
     await replace(file, itemText(), 0o600);
   }
+  // Turning it on writes two files. Changes take turns, so the last one asked for is the one that counts.
+  let last = Promise.resolve();
+  const inTurn = (change) => (still) => {
+    const turn = last.then(() => change(still));
+    last = turn.catch(() => {});
+    return turn;
+  };
   const temporaryInstall = async () => temporary(await realpath(script).catch(() => script)) || temporary(script);
 
   async function state() {
@@ -121,28 +128,28 @@ export function createLoginStart({ programs, label = 'dev.subset.usage', folder 
   }
   return {
     state,
-    async enable(still) {
+    enable: inTurn(async (still) => {
       if (!supported) throw new Error(needsInstall);
       if (await temporaryInstall()) throw new Error(needsInstall);
       await ours(file);
       await ours(starter);
       await write(still);
       return state();
-    },
-    async disable(still) {
+    }),
+    disable: inTurn(async (still) => {
       for (const path of supported ? [file, starter] : []) if (await ours(path) !== null) {
         still?.();
         await rm(path, { force: true });
         still = undefined;
       }
       return state();
-    },
+    }),
     /** At a start: a file of ours for this same configuration follows a program that moved with an update. */
-    async repair() {
+    repair: inTurn(async () => {
       if (!supported || await temporaryInstall()) return;
       if (await status().catch(() => null) !== 'moved') return;
       const start = startOf(await ours(starter).catch(() => null) ?? '');
       if (await ours(file) === itemText() && start && JSON.stringify(start[2]) === JSON.stringify(wanted)) await write();
-    },
+    }),
   };
 }

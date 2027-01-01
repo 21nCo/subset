@@ -15,7 +15,7 @@ import { accountsFile, busy, edited, full, keyAccounts, marksOf, maxAccounts, va
 import { createKeyStore, reasonOf } from './key-store.mjs';
 import { isStateCopy, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
 import { accountKeyLeft, cleanKey, copiedOf, createKeyChanges, credentialsOf, isKey, keyKind, keyLeft, namesIn, oldKeyLeft, oneKeyEach,
-  referencesOf, removedName, storedName, storedNamesIn, storedSince } from './stored-keys.mjs';
+  referencesOf, removedName, storeError, storedName, storedNamesIn, storedSince } from './stored-keys.mjs';
 
 const validId = /^[a-zA-Z0-9_-]{1,64}$/;
 const sourceKey = (profile) => adapterFor(profile.provider).sourceKey(profile);
@@ -355,13 +355,15 @@ export function createAccounts({
   function requireOwnKeys(profile, env) {
     const values = Object.values(credentialsOf(profile)).map((name) => secretsOf(profile)?.get(name) ?? env[name]?.trim()).filter(Boolean);
     if (new Set(values).size !== values.length) throw new Error(oneKeyEach);
+    if ([profile.scope, profile.cursorUserId].some((id) => values.some((key) => id?.includes(key)))) throw new Error(invalid);
+    return profile;
   }
 
   function candidateFor(input) {
     // A reference from outside could make an account read, or delete, another account's key.
     if (!object(input) || namesIn(input).length) throw new Error(invalid);
     const { keys, ...rest } = input;
-    if (keys === undefined || (object(keys) && !Object.keys(keys).length)) return plainCandidate(rest);
+    if (keys === undefined || (object(keys) && !Object.keys(keys).length)) return requireOwnKeys(plainCandidate(rest), process.env);
     const adapter = adapterFor(rest.provider);
     if (!adapter || adapter.setup === 'home') throw new Error('Unsupported usage provider.');
     const { credentials = {} } = rest;
@@ -453,9 +455,14 @@ export function createAccounts({
   /** The account as it would be with other keys, to ask the provider first. It is not saved. */
   async function keysCandidate(id, input) {
     requireId(id);
-    if (!object(input) || namesIn(input).length || Object.keys(input).length !== 1) throw new Error(invalid);
+    if (!object(input) || namesIn(input).length) throw new Error(invalid);
+    const { scope, ...source } = input;
+    if (Object.keys(source).length !== 1) throw new Error(invalid);
     const profile = accountIn(await profiles(), id);
     const adapter = adapterFor(profile.provider);
+    // An ID comes only with a pasted second key, which cannot be tried without one, for an account that has none yet.
+    if (scope !== undefined && (!object(source.keys) || !profile.credentials || profile.scope !== undefined
+      || !adapter?.info.credentials.some(({ slot, required }) => !required && Object.hasOwn(source.keys, slot)))) throw new Error(invalid);
     const current = credentialsOf(profile);
     // Without a credential the account reads a local sign-in, which may be another account's.
     if (!adapter || !Object.keys(current).length) throw new Error(invalid);
@@ -477,20 +484,24 @@ export function createAccounts({
       for (const slot of Object.keys(change.names)) delete copiedFrom[slot];
     }
     if (!change.secrets.size) throw new Error(invalid);
-    const parsed = adapter.parseAccount({ ...withCredentials(profile, { ...current, ...change.names }), id: `${profile.provider}_${randomUUID()}` });
+    const parsed = adapter.parseAccount({ ...withCredentials(profile, { ...current, ...change.names }), ...(scope === undefined ? {} : { scope }), id: `${profile.provider}_${randomUUID()}` });
     if (!parsed) throw new Error(invalid);
     const candidate = withSecrets({ ...parsed, ...(Object.keys(copiedFrom).length ? { copiedFrom } : {}) }, change.secrets);
-    requireOwnKeys(candidate, (await keysFor(candidate)).env);
-    origins.set(candidate, { id, credentials: JSON.stringify(current) });
+    const { env, missing } = await keysFor(candidate);
+    const unreadable = missing.find((entry) => reasonOf(entry) === entry.reason);
+    if (scope !== undefined && unreadable) throw storeError(unreadable.reason);
+    if (scope !== undefined && missing.length) throw new Error(invalid);
+    requireOwnKeys(candidate, env);
+    origins.set(candidate, { id, credentials: JSON.stringify(current), scope: profile.scope });
     return candidate;
   }
 
   /** What to save when an account gets other credentials, in whichever file it stands. */
-  function rekeyed(existing, keys, profile, credentials, copiedFrom) {
+  function rekeyed(existing, keys, profile, credentials, copiedFrom, scope = profile.scope) {
     const kept = Object.values(credentials);
     const change = { result: { id: profile.id }, account: profile.id, left: oldKeyLeft,
       old: storedNamesIn(credentialsOf(profile)).filter((name) => !kept.includes(name)) };
-    if (profile.credentials) return { ...change, saveKeyAccount: () => keys.change(profile.id, { credentials, copiedFrom }) };
+    if (profile.credentials) return { ...change, saveKeyAccount: () => keys.change(profile.id, { credentials, copiedFrom, ...(scope === undefined ? {} : { scope }) }) };
     return { ...change, next: existing.map((item) => item === profile ? { ...withCredentials(item, credentials), copiedFrom } : item) };
   }
 
@@ -500,8 +511,9 @@ export function createAccounts({
     if (origin?.id !== id) throw new Error(invalid);
     return mutate(async (existing, keys) => {
       const profile = accountIn([...existing, ...keys.profiles], id);
-      if (profile.provider !== candidate.provider || JSON.stringify(credentialsOf(profile)) !== origin.credentials) throw new Error(busy);
-      return { ...rekeyed(existing, keys, profile, credentialsOf(candidate), candidate.copiedFrom), fresh: secretsOf(candidate) };
+      if (profile.provider !== candidate.provider || JSON.stringify(credentialsOf(profile)) !== origin.credentials
+        || profile.scope !== origin.scope) throw new Error(busy);
+      return { ...rekeyed(existing, keys, profile, credentialsOf(candidate), candidate.copiedFrom, candidate.scope), fresh: secretsOf(candidate) };
     }, still);
   }
 
@@ -519,10 +531,13 @@ export function createAccounts({
       if (!fields.length) {
         // Asked again after the store did not delete the key: only its answer says that the key is gone.
         const others = keys.profiles.includes(profile) ? await otherKeyChanges() : [];
+        // One list that cannot be read must not hide the key that waits in another.
+        let waiting = false;
         for (const changes of [keyChanges, ...others]) {
           const left = await changes.sweep({ keepList: changes !== keyChanges, still, account: id });
-          if (!left || left.length) throw keyLeft(oldKeyLeft);
+          if (!left || left.length) waiting = true;
         }
+        if (waiting) throw keyLeft(oldKeyLeft);
         return { result: { id } };
       }
       for (const { slot, suggestedEnv, required } of fields) {

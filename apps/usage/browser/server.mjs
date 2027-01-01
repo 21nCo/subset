@@ -445,16 +445,19 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
       return send(profile);
     }
     if (action === 'keys' && method === 'PUT') {
-      const { keys, fromVariables, unchecked } = await bodyOf(request);
+      const { keys, scope, fromVariables, unchecked } = await bodyOf(request);
       const names = profile.credentials ?? {};
       if (fromVariables === true ? !Object.keys(names).length : !validKeys(profile.provider, keys)) return error('Invalid usage account configuration.');
-      const next = { ...profile };
+      if (scope !== undefined && (!keys || profile.scope !== undefined || typeof scope !== 'string' || !new RegExp(catalog[profile.provider].scopeField?.pattern ?? '^$').test(scope))) return error('Invalid usage account configuration.');
+      const next = { ...profile, ...(scope !== undefined && { scope }) };
       if (keys) pastedKeys.set(next, keys);
-      const result = unchecked === true ? null : check(next);
+      // The service can't try a team token without its ID.
+      const result = unchecked === true ? null : keys?.team && !next.scope ? fail('wrong_scope', 'unavailable') : check(next);
       if (result && !['ok', 'partial'].includes(result.state)) return send({ saved: false, check: result });
       const fault = storeFault(keys);
       if (fault) return send({ code: fault[0], error: fault[1] }, 400);
       profile.storedKeys = { ...profile.storedKeys, ...stored(keys ?? names) };
+      if (scope !== undefined) profile.scope = scope;
       if (!keys) for (const [slot, name] of Object.entries(names)) profile.storedKeys[slot].variable = { name, same: true };
       const rest = Object.fromEntries(Object.entries(names).filter(([slot]) => keys && !Object.hasOwn(keys, slot)));
       if (Object.keys(rest).length) profile.credentials = rest; else delete profile.credentials;

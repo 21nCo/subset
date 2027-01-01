@@ -579,6 +579,200 @@ test('a hanging store ends at the deadline of the read', { timeout: 20_000 }, as
   assert.deepEqual(sent, []);
 });
 
+test('a profiles file named like a list of key changes does not hide a key that waits for its deletion', { timeout: 20_000 }, async (t) => {
+  let refuse = false;
+  const { root, memory, accounts } = await fixture(t, { fail: (operation) => refuse && operation === 'remove' ? 'locked' : undefined });
+  const { id } = await accounts.addProvider(kinds.openrouter.input('test-key-old'));
+  refuse = true;
+  await assert.rejects(accounts.removeKeys(id), { code: 'key_left' });
+  // It comes before the list with the waiting key.
+  const named = join(root, 'usage-key-changes-a.json');
+  const text = JSON.stringify([{ id: 'codex_one', label: 'Work', codexHome: join(root, 'codex') }]);
+  await writeFile(named, text);
+  const other = createAccounts({ profilesFile: join(root, 'work.json'), snapshotRoot: join(root, 'snapshots'), readClaudeAuth: async () => null, keyStore: memory });
+  await assert.rejects(other.removeKeys(id), { code: 'key_left' });
+  refuse = false;
+  assert.deepEqual(await other.removeKeys(id), { id });
+  assert.equal(memory.entries.size, 0);
+  assert.equal(await readFile(named, 'utf8'), text);
+});
+
+test('a list of key changes that cannot be read is reported only after the others were looked at', { timeout: 20_000 }, async (t) => {
+  let refuse = false;
+  const { root, memory, accounts } = await fixture(t, { fail: (operation) => refuse && operation === 'remove' ? 'locked' : undefined });
+  const { id } = await accounts.addProvider(kinds.openrouter.input('test-key-old'));
+  refuse = true;
+  await assert.rejects(accounts.removeKeys(id), { code: 'key_left' });
+  refuse = false;
+  await writeFile(join(root, 'usage-key-changes-a.json'), '{');
+  const other = createAccounts({ profilesFile: join(root, 'work.json'), snapshotRoot: join(root, 'snapshots'), readClaudeAuth: async () => null, keyStore: memory });
+  await assert.rejects(other.removeKeys(id), { code: 'key_left' });
+  assert.equal(memory.entries.size, 0);
+});
+
+test('a team ID comes with the token of an account that has none, and only then', { timeout: 20_000 }, async (t) => {
+  const { accounts, settled } = await fixture(t);
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });
+  const team = { team: 'test-key-two' };
+  for (const input of [{ keys: team, scope: 'other' }, { keys: team, scope: 1 }, { keys: team, more: true }, { fromVariables: true, scope: 'team_example' }, { scope: 'team_example' }, { keys: { gateway: 'test-key-four' }, scope: 'team_example' }]) {
+    await assert.rejects(accounts.keysCandidate(id, input), { message: 'Invalid usage account configuration.' });
+  }
+  await accounts.saveKeys(id, await accounts.keysCandidate(id, { keys: team, scope: 'team_example' }));
+  const [listed] = await accounts.list({ setup: true });
+  assert.deepEqual([listed.scope, listed.storedKeys], ['team_example', { gateway: { since: today() }, team: { since: today() } }]);
+  await settled();
+  await assert.rejects(accounts.keysCandidate(id, { keys: team, scope: 'team_other' }), { message: 'Invalid usage account configuration.' });
+  await accounts.saveKeys(id, await accounts.keysCandidate(id, { keys: { team: 'test-key-three' } }));
+  assert.equal((await accounts.list())[0].scope, 'team_example');
+});
+
+test('a team ID cannot match any pasted key, even a short one in an unchecked replacement', { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });
+  const match = 'team_a';
+  const unchanged = await json('usage-accounts.json');
+  for (const input of [
+    { scope: match, keys: { team: match } },
+    { scope: match, keys: { team: 'test-key-two', gateway: ` ${match}\n` } },
+    { scope: 'team_example', keys: { team: 'team_example' } },
+  ]) {
+    await assert.rejects(async () => accounts.saveKeys(id, await accounts.keysCandidate(id, input)),
+      { message: 'Invalid usage account configuration.' });
+  }
+  assert.deepEqual(await json('usage-accounts.json'), unchanged);
+  assert.deepEqual([...memory.entries.values()], ['test-key-one']);
+});
+
+test('a new account cannot save a short pasted key as its team ID', { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  const match = 'team_a';
+  await assert.rejects(accounts.addProvider({ provider: 'vercel-ai-gateway', scope: match, keys: { gateway: 'test-key-one', team: match } }),
+    { message: 'Invalid usage account configuration.' });
+  assert.equal(await json('usage-accounts.json'), null);
+  assert.equal(memory.entries.size, 0);
+});
+
+test('a new team ID cannot match a retained key or be saved while it cannot be checked', { timeout: 20_000 }, async (t) => {
+  let unavailable = false;
+  const { accounts, json, memory } = await fixture(t, { fail: (operation) => unavailable && operation === 'get' ? 'unavailable' : undefined });
+  const match = 'team_test';
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: match } });
+  const before = await json('usage-accounts.json');
+  const keys = { team: 'test-key-team' };
+  await assert.rejects(accounts.keysCandidate(id, { scope: match, keys }), { message: 'Invalid usage account configuration.' });
+  unavailable = true;
+  await assert.rejects(accounts.keysCandidate(id, { scope: 'team_example', keys }), { code: 'key_store_unavailable' });
+  assert.deepEqual(await json('usage-accounts.json'), before);
+  assert.deepEqual([...memory.entries.values()], [match]);
+});
+
+test('an ID that contains a retained key is refused, and a variable without a value is not contained', { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  const held = 'team_ab';
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: held } });
+  const before = await json('usage-accounts.json');
+  await assert.rejects(accounts.keysCandidate(id, { scope: `${held}cd`, keys: { team: 'test-key-team' } }), (error) => {
+    assert.equal(error.message, 'Invalid usage account configuration.');
+    return !error.message.includes(held);
+  });
+  assert.deepEqual(await json('usage-accounts.json'), before);
+  assert.deepEqual([...memory.entries.values()], [held]);
+  const variable = 'AI_GATEWAY_API_KEY_MADE_UP';
+  t.after(() => { delete process.env[variable]; });
+  const { id: other } = await accounts.addProvider({ provider: 'vercel-ai-gateway', credentials: { gateway: variable } });
+  for (const value of [undefined, '', ' ']) {
+    if (value === undefined) delete process.env[variable]; else process.env[variable] = value;
+    assert.equal((await accounts.keysCandidate(other, { scope: 'team_example', keys: { team: 'test-key-team' } })).scope, 'team_example');
+  }
+});
+
+test('an ID that contains a short pasted key is refused, for a new account and for a new key', { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  const short = 'team_a';
+  const scope = `${short}bcd`;
+  await assert.rejects(accounts.addProvider({ provider: 'vercel-ai-gateway', scope, keys: { gateway: 'test-key-one', team: short } }),
+    { message: 'Invalid usage account configuration.' });
+  assert.equal(await json('usage-accounts.json'), null);
+  assert.equal(memory.entries.size, 0);
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });
+  await assert.rejects(accounts.keysCandidate(id, { scope, keys: { team: short } }), { message: 'Invalid usage account configuration.' });
+});
+
+const gatewayVariable = 'AI_GATEWAY_API_KEY_MADE_UP';
+const teamVariable = 'VERCEL_TOKEN_MADE_UP';
+for (const [name, held, other, input] of [
+  ['a typed gateway key', undefined, undefined, { keys: { gateway: 'team_ab', team: 'test-key-team' } }],
+  ['a gateway key from a variable, beside a typed token', 'team_ab', undefined, { credentials: { gateway: gatewayVariable }, keys: { team: 'test-key-team' } }],
+  ['a token from a variable, beside a typed gateway key', undefined, ' team_ab\n', { credentials: { team: teamVariable }, keys: { gateway: 'test-key-one' } }],
+  ['a gateway key from a variable, beside another variable', 'team_ab', 'test-key-team', { credentials: { gateway: gatewayVariable, team: teamVariable } }],
+  ['a token from a variable, beside another variable', 'test-key-one', 'team_ab', { credentials: { gateway: gatewayVariable, team: teamVariable } }],
+]) test(`a new account is refused when its ID contains ${name}`, { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  if (held) setVariable(t, gatewayVariable, held);
+  if (other) setVariable(t, teamVariable, other);
+  const added = { provider: 'vercel-ai-gateway', scope: 'team_abcd', ...input };
+  const refused = (error) => {
+    assert.equal(error.message, 'Invalid usage account configuration.');
+    return !error.message.includes('team_ab');
+  };
+  // The dashboard asks the provider only with what this returns.
+  assert.throws(() => accounts.candidateFor(added), refused);
+  await assert.rejects(accounts.addProvider(added), refused);
+  assert.equal(await json('usage-accounts.json'), null);
+  assert.equal(memory.entries.size, 0);
+});
+
+test('a new Cursor account is refused when its user ID contains the key from its variable', { timeout: 20_000 }, async (t) => {
+  const { accounts, json } = await fixture(t);
+  const variable = 'CURSOR_KEY_MADE_UP';
+  setVariable(t, variable, 'user_te');
+  for (const input of [{ credentialEnv: variable, cursorUserId: 'user_test' }, { credentials: { key: variable }, scope: 'user_test' }]) {
+    await assert.rejects(accounts.addProvider({ provider: 'cursor', ...input }), { message: 'Invalid usage account configuration.' });
+  }
+  assert.equal(await json('profiles.json'), null);
+});
+
+test('a variable without a value is not contained in the ID of a new account', { timeout: 20_000 }, async (t) => {
+  for (const value of [undefined, '', ' ']) {
+    const { accounts } = await fixture(t);
+    if (value !== undefined) setVariable(t, gatewayVariable, value);
+    for (const input of [{ credentials: { gateway: gatewayVariable }, keys: { team: 'test-key-team' } }, { credentials: { gateway: gatewayVariable, team: teamVariable } }]) {
+      assert.equal(accounts.candidateFor({ provider: 'vercel-ai-gateway', scope: 'team_abcd', ...input }).scope, 'team_abcd');
+    }
+  }
+});
+
+test('a new account with the same key in two variables is refused at once', { timeout: 20_000 }, async (t) => {
+  const { accounts, json } = await fixture(t);
+  setVariable(t, gatewayVariable, 'test-key-one');
+  setVariable(t, teamVariable, ' test-key-one ');
+  await assert.rejects(accounts.addProvider({ provider: 'vercel-ai-gateway', scope: 'team_abcd', credentials: { gateway: gatewayVariable, team: teamVariable } }),
+    { message: 'Each field needs a key of its own.' });
+  assert.equal(await json('usage-accounts.json'), null);
+});
+
+test('a key change is refused when the ID the account already has contains a key it keeps', { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', scope: 'team_abcd', credentials: { gateway: gatewayVariable, team: teamVariable } });
+  const before = await json('usage-accounts.json');
+  setVariable(t, gatewayVariable, 'team_ab');
+  await assert.rejects(accounts.keysCandidate(id, { keys: { team: 'test-key-team' } }), { message: 'Invalid usage account configuration.' });
+  assert.deepEqual(await json('usage-accounts.json'), before);
+  assert.equal(memory.entries.size, 0);
+});
+
+for (const scope of ['team_example', undefined]) test(`an ID that an account got after the check is not replaced (sent: ${scope})`, { timeout: 20_000 }, async (t) => {
+  const { root, accounts, json, memory } = await fixture(t);
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });
+  const candidate = await accounts.keysCandidate(id, scope ? { keys: { team: 'test-key-two' }, scope } : { keys: { gateway: 'test-key-two' } });
+  const file = await json('usage-accounts.json');
+  file.accounts[0].scope = 'team_other';
+  await writeFile(join(root, 'usage-accounts.json'), JSON.stringify(file));
+  await assert.rejects(accounts.saveKeys(id, candidate), /Another process is updating/);
+  assert.equal((await json('usage-accounts.json')).accounts[0].scope, 'team_other');
+  assert.equal(memory.entries.size, 1);
+});
+
 test('a file that only has the name of the list of key changes is left alone', async (t) => {
   const { root, open, memory } = await fixture(t);
   // The profiles file of another dashboard of this folder.

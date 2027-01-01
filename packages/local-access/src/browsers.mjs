@@ -2,7 +2,8 @@
 // window of the system, and that browser has a cookie and a page key of its own. The link that the program itself opens
 // (links.mjs) lets a browser in without the question.
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, rm } from 'node:fs/promises';
 import { isRecord, readStateFile, writeStateFile } from './state-files.mjs';
 
 const MAX_BROWSERS = 20;
@@ -53,18 +54,44 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
   const removed = new Map();
   let writing = Promise.resolve();
   let savedAt = 0;
-  function save() {
+  /** The file may still name a browser that is out. */
+  let stale = false;
+  /** The whole list goes. In a folder where nothing can be deleted it is emptied in its place, and an empty one lets nobody in. */
+  const drop = () => rm(file, { force: true }).catch(async (error) => {
+    if (!constants.O_NOFOLLOW) throw error;
+    const handle = await open(file, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      if (!(await handle.stat()).isFile()) throw error;
+      await handle.truncate(0);
+    } finally { await handle.close(); }
+  });
+  /**
+   * Writes the list. With `out` a browser was put out, which must not come back with the next start: without its new list
+   * the whole file goes. False when it went, and an error when it could not even go. It is then tried again later.
+   */
+  function save(out = false) {
     writing = writing.catch(() => {}).then(async () => {
       savedAt = now();
-      const lasting = [...records.values()].filter((record) => record.lasting);
-      if (!lasting.length) { await rm(file, { force: true }); return; }
-      await writeStateFile(file, JSON.stringify({ schemaVersion: 2, browsers: lasting.map(({ id, name, addedAt, lastUsedAt, cookieDigest, keyDigest }) =>
-        ({ id, name, addedAt, lastUsedAt, cookieDigest: cookieDigest.toString('base64url'), keyDigest: keyDigest.toString('base64url') })) }) + '\n');
+      stale ||= out;
+      let saved = true;
+      try { await write(); }
+      catch (error) {
+        if (!stale) throw error;
+        await drop();
+        saved = false;
+      }
+      stale = false;
+      return saved;
     });
     return writing;
   }
-  /** A removed browser must not come back with the next start. Without its new list the whole file goes. */
-  const saveRemoval = () => save().catch(() => rm(file, { force: true }));
+  async function write() {
+    const lasting = [...records.values()].filter((record) => record.lasting);
+    if (!lasting.length) { await rm(file, { force: true }); return; }
+    await writeStateFile(file, JSON.stringify({ schemaVersion: 2, browsers: lasting.map(({ id, name, addedAt, lastUsedAt, cookieDigest, keyDigest }) =>
+      ({ id, name, addedAt, lastUsedAt, cookieDigest: cookieDigest.toString('base64url'), keyDigest: keyDigest.toString('base64url') })) }) + '\n');
+  }
+  function forget(id) { clearTimeout(removed.get(id)?.timer); removed.delete(id); }
   return {
     /**
      * Once at the start: true when browsers stay allowed, false when they may not any more, and what an earlier start kept
@@ -74,11 +101,13 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       if (lasting === undefined) return;
       if (!lasting) { await rm(file, { force: true }); return; }
       const read = await readStateFile(file, validFile);
-      if (read.state === 'unreadable') await rm(file, { force: true });
+      if (read.state === 'unreadable') await drop();
       if (read.state !== 'ok') return;
       for (const row of read.value.browsers) {
         records.set(row.id, { ...row, name: read.value.schemaVersion === 1 ? null : row.name, lasting: true, https: true, cookieDigest: Buffer.from(row.cookieDigest, 'base64url'), keyDigest: Buffer.from(row.keyDigest, 'base64url') });
       }
+      // A list that nothing can change may name one that was put out before, and could never lose one.
+      await save(true).catch(() => { records.clear(); });
     },
     /** Lets a browser in. The cookie's value and the page's key are given out here only. */
     async add({ name, https, lasting }) {
@@ -94,10 +123,7 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       const record = { id, name, https, lasting, addedAt: now(), lastUsedAt: now(), cookieDigest: digest(cookie), keyDigest: digest(key) };
       records.set(id, record);
       // One that cannot be written is let in all the same, until the program stops.
-      if (lasting || evictedLasting) await save().catch(async () => {
-        record.lasting = false;
-        if (evictedLasting) await rm(file, { force: true }).catch(() => {});
-      });
+      if ((lasting || evictedLasting) && !await save(evictedLasting).catch(() => false)) record.lasting = false;
       return { id, cookie, key, lasting: record.lasting };
     },
     /** The id of the browser whose cookie AND page key a request carries, or null. `name` is what it calls itself now. */
@@ -109,7 +135,7 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
         if (record.https !== https || !matches(sentKey, record.keyDigest) || !cookies.some((cookie) => matches(cookie, record.cookieDigest))) continue;
         record.lastUsedAt = now();
         record.name = name ?? record.name;
-        if (record.lasting && now() - savedAt >= MINUTE) save().catch(() => {});
+        if ((record.lasting || stale) && now() - savedAt >= MINUTE) save().catch(() => {});
         return record.id;
       }
       return null;
@@ -119,21 +145,37 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
     /** They are out before this returns; the promise is for the file, and for `settled`, what they had begun. Undo counts from then. */
     async remove(ids, settled) {
       const out = ids.filter((id) => records.has(id));
-      for (const id of out) { removed.set(id, { record: records.get(id), at: now() }); records.delete(id); }
-      if (out.some((id) => removed.get(id).record.lasting)) await saveRemoval();
-      await settled?.();
-      for (const id of out) if (removed.has(id)) removed.get(id).at = now();
+      const entries = out.map((id) => [id, { record: records.get(id), at: now() }]);
+      for (const [id, entry] of entries) { removed.set(id, entry); records.delete(id); }
+      try {
+        if (entries.some(([, { record }]) => record.lasting)) await save(true);
+        await settled?.();
+      } finally {
+        for (const [id, entry] of entries) {
+          if (removed.get(id) !== entry) continue;
+          entry.at = now();
+          entry.timer = setTimeout(() => forget(id), restoreMs);
+          entry.timer.unref?.();
+        }
+      }
       return out;
     },
     /** Undo: puts back what was removed a moment ago. */
     async restore(ids) {
-      for (const [id, { at }] of removed) if (now() - at > restoreMs) removed.delete(id);
-      const back = ids.filter((id) => removed.has(id) && records.size < MAX_BROWSERS);
-      for (const id of back) { records.set(id, removed.get(id).record); removed.delete(id); }
-      if (back.some((id) => records.get(id).lasting)) await save().catch(() => { for (const id of back) records.get(id).lasting = false; });
-      return back;
+      for (const [id, { at, timer }] of removed) if (timer && now() - at > restoreMs) forget(id);
+      const back = [];
+      for (const id of ids) {
+      const entry = removed.get(id);
+      if (!entry?.timer || records.size >= MAX_BROWSERS) continue;
+      const { record } = entry;
+        records.set(id, record);
+        forget(id);
+        back.push(record);
+      }
+      if (back.some((record) => record.lasting) && !await save().catch(() => false)) for (const record of back) record.lasting = false;
+      return back.map(({ id }) => id);
     },
-    close: () => writing.catch(() => {}),
+    close: () => writing.catch(() => {}).then(() => stale ? save().catch(() => {}) : undefined),
   };
 }
 

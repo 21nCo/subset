@@ -1,8 +1,9 @@
 <!-- In an account's window: paste a new key, or take the key away. The key in use stays until the new one is accepted and saved. -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon';
   import Button from '@subset.dev/ui/components/Button.svelte';
+  import TextField from '@subset.dev/ui/components/TextField.svelte';
   import TextLink from '@subset.dev/ui/components/TextLink.svelte';
   import { validKey } from './client.js';
   import KeyField from './KeyField.svelte';
@@ -22,6 +23,7 @@
   const works = untrack(() => !needsKey(account));
   const hasSecond = $derived(!!second && (!!account.credentials?.[second.slot] || !!account.keys?.[second.slot] && !account.keys[second.slot].removed));
   let keys = $state<Record<string, string>>(untrack(() => Object.fromEntries(provider(account.provider).credentials.map(({ slot }) => [slot, '']))));
+  let scope = $state('');
   let busy = $state(false);
   let stop = $state.raw<KeyStop | null>(null);
   let failed = $state('');
@@ -29,19 +31,32 @@
   $effect(() => { if (mode === 'remove') ask?.querySelector('button')?.focus(); });
 
   const filled = $derived(Object.entries(keys).filter(([, key]) => key.trim()));
+  /** The second key can be tried only with an ID, and this account has none yet. */
+  const scopeField = $derived(second && !account.scope && keys[second.slot].trim() ? item.scopeField : undefined);
+  const validScope = $derived(!scopeField || new RegExp(scopeField.pattern).test(scope));
   // With a first key that works, the second one can be saved alone.
-  const ready = $derived(filled.length > 0 && filled.every(([, key]) => validKey(key)) && (works || !!keys[first].trim()));
-  const text = $derived(stop ? `${stopText(item, stop, words)}${works ? ' The old key is still in use.' : ''}` : '');
+  const ready = $derived(filled.length > 0 && filled.every(([, key]) => validKey(key)) && (works || !!keys[first].trim()) && validScope);
+  const text = $derived(stop ? `${stopText(item, stop.fail === 'id' ? { ...stop, slot: second?.slot } : stop, words)}${works ? ' The old key is still in use.' : ''}` : '');
+  /** The error is about what is in a field, and stands there. */
+  const atField = $derived(aboutKey(stop) || !!scopeField && stop?.fail === 'id');
   const errorAt = (slot: string) => aboutKey(stop) && (stop?.slot ?? (keys[first].trim() ? first : second?.slot)) === slot ? text : undefined;
 
   async function check(event: SubmitEvent) {
     event.preventDefault();
     if (busy || !ready) return;
+    const form = event.currentTarget as HTMLFormElement;
     busy = true;
     stop = null;
-    const result = await store.keys.setKeys(account, Object.fromEntries(filled.map(([slot, key]) => [slot, key.trim()])));
+    const result = await store.keys.setKeys(account, Object.fromEntries(filled.map(([slot, key]) => [slot, key.trim()])), scopeField && scope);
     busy = false;
-    if (result) { stop = result; return; }
+    if (result) {
+      stop = result;
+      if (result.fail === 'id') {
+        await tick();
+        form.querySelector<HTMLInputElement>('input[name="scope"]')?.focus();
+      }
+      return;
+    }
     for (const slot of Object.keys(keys)) keys[slot] = '';
     done();
   }
@@ -73,10 +88,11 @@
         <TextLink variant="accent" href={second.url} icon={ArrowSquareOutIcon}>Make the {second.word} at {second.from}</TextLink>
       </div>
     {/if}
-    {#if busy}<KeyNote text={`Asking ${item.name}…`} />{:else if stop && !aboutKey(stop)}<KeyNote fail={stop.fail} {text} />{/if}
+    {#if scopeField}<TextField name="scope" label={scopeField.label} required mono readonly={busy} bind:value={scope} oninput={() => { stop = null; }} hint={keyNeed(item.id).idHint} error={stop?.fail === 'id' ? text : scope && !validScope ? 'Check the ID.' : ''} />{/if}
+    {#if busy}<KeyNote text={`Asking ${item.name}…`} />{:else if stop && !atField}<KeyNote fail={stop.fail} {text} />{/if}
     <span class="act">
       <Button size="sm" aria-disabled={busy} onclick={() => { if (!busy) done(); }}>Cancel</Button>
-      <Button size="sm" variant="primary" type="submit" disabled={!ready} aria-disabled={busy}>{busy ? 'Checking…' : stop && !aboutKey(stop) ? 'Try again' : 'Check and save'}</Button>
+      <Button size="sm" variant="primary" type="submit" disabled={!ready} aria-disabled={busy}>{busy ? 'Checking…' : stop && !atField ? 'Try again' : 'Check and save'}</Button>
     </span>
   </form>
 {/if}
