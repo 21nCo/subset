@@ -56,8 +56,8 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
     /// stream has ended on its own (both only touched on `outputQueue`).
     private var systemStopReason: String?
     private var streamHasEnded = false
-    /// Host time of a stop pressed in macOS. Other system stops have no requested endpoint.
-    private var systemUserStopTime: CMTime?
+    /// Unpaused endpoint of a stop pressed in macOS. Other system stops have no requested endpoint.
+    private var systemUserStopEnd: CMTime?
     private var timeline = RecordingTimeline()
     private(set) var isPaused = false
     private(set) var isCapturing = false
@@ -153,7 +153,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         terminalError = nil
         systemStopReason = nil
         streamHasEnded = false
-        systemUserStopTime = nil
+        systemUserStopEnd = nil
         timeline = RecordingTimeline()
         isPaused = false
         isCapturing = true
@@ -195,20 +195,25 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         defer { isStopping = false }
         // ScreenCaptureKit may emit a terminal, non-display sample while stopping.
         // Close the append gate first so that sample cannot poison the writer.
-        isCapturing = false
         let requestedTime = CMClockGetTime(CMClockGetHostTimeClock())
+        let requestedByApp = isCapturing
+        isCapturing = false
         // A stream that ended in the meantime makes this throw; the file must still be finished.
-        let (needsStop, stopTime) = outputQueue.sync { (!streamHasEnded, streamHasEnded ? systemUserStopTime : requestedTime) }
+        let (needsStop, end) = outputQueue.sync {
+            let requestedEnd = requestedByApp ? timeline.recordingTime(at: requestedTime) : nil
+            let end = systemUserStopEnd.map { min($0, requestedEnd ?? $0) } ?? requestedEnd
+            return (!streamHasEnded, end)
+        }
         if needsStop { try? await stream.stopCapture() }
         do {
-            return try await finish(destination: destination, convertsToGIF: convertsToGIF, stopTime: stopTime)
+            return try await finish(destination: destination, convertsToGIF: convertsToGIF, end: end)
         } catch {
             reset()
             throw error
         }
     }
 
-    private func finish(destination: URL, convertsToGIF: Bool, stopTime: CMTime?) async throws -> ScreenRecordingResult {
+    private func finish(destination: URL, convertsToGIF: Bool, end: CMTime?) async throws -> ScreenRecordingResult {
         let ending = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(reason: String?, writerError: Error?), Error>) in
             outputQueue.async { [weak self] in
                 guard let self, let writer else {
@@ -229,8 +234,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
                 }
                 systemAudioInput?.markAsFinished()
                 microphoneInput?.markAsFinished()
-                let end = terminalError == nil ? stopTime.map(timeline.recordingTime) : nil
-                finishVideo(writer, at: end, deadline: .now() + .seconds(1)) { error in
+                finishVideo(writer, at: terminalError == nil ? end : nil, deadline: .now() + .seconds(1)) { error in
                     continuation.resume(returning: (reason, error))
                 }
             }
@@ -327,10 +331,11 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
             // A late message about an earlier stream must not end the current recording.
             guard let self, let current = self.stream, ObjectIdentifier(current) == endedStream else { return }
             streamHasEnded = true
+            let reason = Self.stopReason(for: error)
+            if reason == nil { systemUserStopEnd = timeline.recordingTime(at: time) }
             // Stopping already, on request or after a write failure.
             guard isCapturing else { return }
-            systemStopReason = Self.stopReason(for: error)
-            if systemStopReason == nil { systemUserStopTime = time }
+            systemStopReason = reason
             endCapture()
         }
     }
@@ -433,7 +438,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         terminalError = nil
         systemStopReason = nil
         streamHasEnded = false
-        systemUserStopTime = nil
+        systemUserStopEnd = nil
         timeline = RecordingTimeline()
         isPaused = false
         isCapturing = false

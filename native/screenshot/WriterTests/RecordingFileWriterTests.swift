@@ -85,6 +85,8 @@ final class RecordingFileWriterTests: XCTestCase {
         XCTAssertEqual(timeline.recordingTime(at: pause + CMTime(value: 5, timescale: 1)), pause)
         timeline.setPaused(false, at: resume)
         XCTAssertFalse(timeline.isPaused)
+        XCTAssertEqual(timeline.recordingTime(at: pause + CMTime(value: 5, timescale: 1)), pause)
+        XCTAssertEqual(timeline.recordingTime(at: pause - CMTime(value: 1, timescale: 1)), pause - CMTime(value: 1, timescale: 1))
         XCTAssertEqual(timeline.recordingTime(at: start + CMTime(value: 72, timescale: 1)), start + CMTime(value: 60, timescale: 1))
     }
 

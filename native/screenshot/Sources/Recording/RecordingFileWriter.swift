@@ -71,6 +71,7 @@ struct RecordingVideoFrames {
 
 struct RecordingTimeline {
     private var pauseBeganAt: CMTime?
+    private var completedPauses: [(began: CMTime, ended: CMTime)] = []
     private(set) var pausedDuration = CMTime.zero
     var isPaused: Bool { pauseBeganAt != nil }
 
@@ -78,12 +79,22 @@ struct RecordingTimeline {
         if paused {
             if pauseBeganAt == nil { pauseBeganAt = time }
         } else if let pauseBeganAt {
+            completedPauses.append((pauseBeganAt, time))
             pausedDuration = pausedDuration + (time - pauseBeganAt)
             self.pauseBeganAt = nil
         }
     }
 
     func recordingTime(at time: CMTime) -> CMTime {
-        (pauseBeganAt ?? time) - pausedDuration
+        // A stop timestamp may precede a pause transition already queued by the UI.
+        var elapsedPause = pausedDuration
+        for pause in completedPauses.reversed() {
+            guard time < pause.ended else { break }
+            elapsedPause = elapsedPause - (pause.ended - max(time, pause.began))
+        }
+        if let pauseBeganAt, time > pauseBeganAt {
+            elapsedPause = elapsedPause + (time - pauseBeganAt)
+        }
+        return time - elapsedPause
     }
 }
