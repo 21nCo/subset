@@ -2,7 +2,8 @@
 // window of the system, and that browser has a cookie and a page key of its own. The link that the program itself opens
 // (links.mjs) lets a browser in without the question.
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
-import { rm, truncate } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, rm } from 'node:fs/promises';
 import { isRecord, readStateFile, writeStateFile } from './state-files.mjs';
 
 const MAX_BROWSERS = 20;
@@ -56,7 +57,14 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
   /** The file may still name a browser that is out. */
   let stale = false;
   /** The whole list goes. In a folder where nothing can be deleted it is emptied in its place, and an empty one lets nobody in. */
-  const drop = () => rm(file, { force: true }).catch(() => truncate(file));
+  const drop = () => rm(file, { force: true }).catch(async (error) => {
+    if (!constants.O_NOFOLLOW) throw error;
+    const handle = await open(file, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      if (!(await handle.stat()).isFile()) throw error;
+      await handle.truncate(0);
+    } finally { await handle.close(); }
+  });
   /**
    * Writes the list. With `out` a browser was put out, which must not come back with the next start: without its new list
    * the whole file goes. False when it went, and an error when it could not even go. It is then tried again later.

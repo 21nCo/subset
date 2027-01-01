@@ -1,6 +1,6 @@
 <!-- In an account's window: paste a new key, or take the key away. The key in use stays until the new one is accepted and saved. -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOutIcon';
   import Button from '@subset.dev/ui/components/Button.svelte';
   import TextField from '@subset.dev/ui/components/TextField.svelte';
@@ -44,11 +44,19 @@
   async function check(event: SubmitEvent) {
     event.preventDefault();
     if (busy || !ready) return;
+    const form = event.currentTarget as HTMLFormElement;
     busy = true;
     stop = null;
     const result = await store.keys.setKeys(account, Object.fromEntries(filled.map(([slot, key]) => [slot, key.trim()])), scopeField && scope);
     busy = false;
-    if (result) { stop = result; return; }
+    if (result) {
+      stop = result;
+      if (result.fail === 'id') {
+        await tick();
+        form.querySelector<HTMLInputElement>('input[name="scope"]')?.focus();
+      }
+      return;
+    }
     for (const slot of Object.keys(keys)) keys[slot] = '';
     done();
   }
@@ -80,7 +88,7 @@
         <TextLink variant="accent" href={second.url} icon={ArrowSquareOutIcon}>Make the {second.word} at {second.from}</TextLink>
       </div>
     {/if}
-    {#if scopeField}<TextField label={scopeField.label} required mono readonly={busy} bind:value={scope} oninput={() => { stop = null; }} hint={keyNeed(item.id).idHint} error={stop?.fail === 'id' ? text : scope && !validScope ? 'Check the ID.' : ''} />{/if}
+    {#if scopeField}<TextField name="scope" label={scopeField.label} required mono readonly={busy} bind:value={scope} oninput={() => { stop = null; }} hint={keyNeed(item.id).idHint} error={stop?.fail === 'id' ? text : scope && !validScope ? 'Check the ID.' : ''} />{/if}
     {#if busy}<KeyNote text={`Asking ${item.name}…`} />{:else if stop && !atField}<KeyNote fail={stop.fail} {text} />{/if}
     <span class="act">
       <Button size="sm" aria-disabled={busy} onclick={() => { if (!busy) done(); }}>Cancel</Button>

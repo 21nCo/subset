@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -87,6 +87,28 @@ test('a removed browser stays out when the list can be neither replaced nor dele
   const restarted = make();
   await restarted.settle(true);
   out(restarted);
+});
+
+test('an undeletable invalid list is emptied only when it is a regular file', locksFolders, async (t) => {
+  const { file, make } = await fixture(t);
+  const folder = dirname(file);
+  const target = join(folder, 'other.txt');
+  await writeFile(target, 'Other content');
+  await writeFile(file, 'Invalid browser list');
+  await chmod(folder, 0o500);
+  await make().settle(true);
+  assert.equal(await readFile(file, 'utf8'), '');
+
+  await chmod(folder, 0o700);
+  await rm(file);
+  await symlink(target, file);
+  await chmod(folder, 0o500);
+  const browsers = make();
+  const cleared = await browsers.settle(true).then(() => true, () => false);
+  assert.equal(await readFile(target, 'utf8'), 'Other content');
+  assert.equal(await readlink(file), target);
+  assert.equal(cleared, false);
+  assert.deepEqual(browsers.list(), []);
 });
 
 test('a list that nothing can change lets nobody in, and is changed as soon as that is possible', locksFolders, async (t) => {

@@ -25,6 +25,7 @@ const OFFLINE = new Set(['provider_down', 'timeout', 'rate_limited']);
 /** What the provider's answer to a key means, or null when the key was taken. The service decides by the same rules what it saves. */
 export function checkStop(check: CheckResult | null | undefined): KeyStop | null {
   if (!check || !Array.isArray(check.gives) || !Array.isArray(check.errors)) return { fail: 'other' };
+  if (check.errors.some(({ code }) => code === 'key_store_unavailable')) return { fail: 'nowhere', unchecked: true };
   const kinds = new Set(check.errors.map((error) => error.kind as string | undefined));
   const refused = check.errors.find(({ kind }) => kind === 'key_rejected' || kind === 'missing_key');
   // Vercel AI Gateway asks with two keys. Its errors about the second one begin in this way.

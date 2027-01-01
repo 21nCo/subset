@@ -626,6 +626,32 @@ test('a team ID comes with the token of an account that has none, and only then'
   assert.equal((await accounts.list())[0].scope, 'team_example');
 });
 
+test('a team ID cannot match any pasted key, even a short one in an unchecked replacement', { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });
+  const match = 'team_a';
+  const unchanged = await json('usage-accounts.json');
+  for (const input of [
+    { scope: match, keys: { team: match } },
+    { scope: match, keys: { team: 'test-key-two', gateway: ` ${match}\n` } },
+    { scope: 'team_example', keys: { team: 'team_example' } },
+  ]) {
+    await assert.rejects(async () => accounts.saveKeys(id, await accounts.keysCandidate(id, input)),
+      { message: 'Invalid usage account configuration.' });
+  }
+  assert.deepEqual(await json('usage-accounts.json'), unchanged);
+  assert.deepEqual([...memory.entries.values()], ['test-key-one']);
+});
+
+test('a new account cannot save a short pasted key as its team ID', { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  const match = 'team_a';
+  await assert.rejects(accounts.addProvider({ provider: 'vercel-ai-gateway', scope: match, keys: { gateway: 'test-key-one', team: match } }),
+    { message: 'Invalid usage account configuration.' });
+  assert.equal(await json('usage-accounts.json'), null);
+  assert.equal(memory.entries.size, 0);
+});
+
 for (const scope of ['team_example', undefined]) test(`an ID that an account got after the check is not replaced (sent: ${scope})`, { timeout: 20_000 }, async (t) => {
   const { root, accounts, json, memory } = await fixture(t);
   const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });

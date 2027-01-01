@@ -49,8 +49,19 @@ for (const viewport of sizes) test(`an account with only a gateway key gets the 
     await panel.getByText('Check the ID.', { exact: true }).waitFor();
     assert.equal(await save.isDisabled(), true);
     await id.fill('team_wrong');
+    await page.setViewportSize({ ...viewport, height: 120 });
+    await save.evaluate((button) => button.scrollIntoView({ block: 'center' }));
+    const idInView = () => id.evaluate((field) => {
+      const { top, bottom } = field.getBoundingClientRect();
+      const dialog = field.closest('dialog').getBoundingClientRect();
+      return top >= dialog.top && bottom <= dialog.bottom;
+    });
+    assert.equal(await idInView(), false, 'The Team ID is out of view before submission');
     await save.click();
     await panel.getByText(/doesn’t know this ID/).waitFor();
+    await id.and(page.locator(':focus')).waitFor();
+    assert.equal(await idInView(), true, 'Focus brings the Team ID back into view');
+    await page.setViewportSize(viewport);
     assert.equal(await id.getAttribute('aria-invalid'), 'true');
     assert.equal(server.snapshot().profiles.profiles.find((item) => item.id === 'gateway-lab').scope, undefined);
     await id.fill('team_example');

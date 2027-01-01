@@ -80,7 +80,11 @@ export class AccountKeys {
     store.actionBusy = true;
     try {
       const { saved, check } = await local.setKeys(account.id, keys, false, scope);
-      if (saved !== true) return checkStop(check) ?? { fail: 'other' };
+      if (saved !== true) {
+        const stop = checkStop(check) ?? { fail: 'other' };
+        if (stop.fail === 'nowhere') this.lost();
+        return stop;
+      }
       here.refused.delete(account.id);
       await store.refresh();
       store.say(done);

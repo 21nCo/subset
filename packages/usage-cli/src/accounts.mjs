@@ -347,7 +347,7 @@ export function createAccounts({
   function withSecrets(profile, secrets) {
     const texts = [profile.label, profile.scope, profile.cursorUserId, profile.factoryHome];
     // A key pasted into another field too would be saved with the account.
-    for (const key of secrets.values()) if (key.length >= 8 && texts.some((text) => text?.includes(key))) throw new Error(invalid);
+    for (const key of secrets.values()) if (key === profile.scope || (key.length >= 8 && texts.some((text) => text?.includes(key)))) throw new Error(invalid);
     pastedKeys.set(profile, secrets);
     return profile;
   }

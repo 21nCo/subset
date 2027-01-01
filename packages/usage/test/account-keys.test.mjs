@@ -310,6 +310,14 @@ test('a team ID goes along with a new token only when there is one', limit, asyn
   assert.deepEqual(calls.map(([, , keys, , scope]) => [keys, scope]), [[{ team: 'test-key-one' }, 'team_example'], [{ gateway: 'test-key-two' }, undefined]]);
 });
 
+test('an unavailable store prevents a team token check without blaming the token', limit, async () => {
+  const { store } = await make({ accounts: [account('a', 'vercel-ai-gateway')],
+    profiles: [profile('a', 'vercel-ai-gateway', { storedKeys: { gateway: { since: '2026-12-09' } } })],
+    local: { setKeys: async () => ({ saved: false, check: { state: 'unauthorized', gives: [], errors: lost('key_store_unavailable') } }) } });
+  const stop = await store.keys.setKeys(store.find('a'), { team: 'test-key-one' }, 'team_example');
+  assert.deepEqual([stop.fail, store.keys.available], ['nowhere', false]);
+});
+
 test('a refused variable is not copied, and the account counts as refused until a later read works', limit, async () => {
   const profiles = [profile('a', 'instabox', { credentials: { key: 'INSTABOX_STUDIO_KEY' } })];
   let answer = { saved: false, check: failed('key_rejected', 'unauthorized') };
