@@ -49,6 +49,7 @@ native/screenshot/
   MacApp/                    App entry, AppDelegate, Info.plist, asset catalog
   Sources/                   Editor, Models, Services, Views
   Tests/                     Unit tests
+  WriterTests/               Tests that run the recording writer without a display
   share-worker/              Optional Cloudflare Worker for hosted links (not a workspace, not deployed)
 ```
 
@@ -71,9 +72,27 @@ No `DEVELOPMENT_TEAM` is set. To run with stable TCC grants, open the project in
 
 Debug builds accept launch arguments that capture, record, and take window snapshots for automation (`handleLaunchActions` in `AppDelegate.swift`). Release builds do not contain them, because any local process could use them to capture with the permission given to Screenshot.
 
+Run the headless recording writer tests from the repository root with `swift test --package-path native/screenshot`.
+
 ### Release (macOS)
 
 `macos-release.json` opts the `Screenshot` scheme into the signed Developer ID release flow described in [docs/macos-release.md](../../docs/macos-release.md). The hardened-runtime build carries `MacApp/Screenshot.entitlements` (camera and microphone input, both unrestricted). Beta builds were tagged `macos/screenshot/v1.0.0-beta.<n>` and published as GitHub pre-releases for testing ([Beta builds](../../docs/macos-release.md#beta-builds)); they are not releases and are not listed as available.
+
+#### Screenshot 1.0.1 draft
+
+- Use the most recent picture to keep a still recording's video track continuous, including the interval just before Stop.
+- Skip duplicate and out-of-order picture timestamps. Keep movie fragments available for recovery after an interruption.
+
+#### Recording release check
+
+Use a clean Mac for the recording checks. Run the headless writer tests first, then make these recordings with the release candidate:
+
+1. Record a still display for ten minutes with system audio enabled. Repeat with both audio sources off.
+2. Record a moving display for ten minutes with system audio enabled.
+3. Record an MP4, pause, wait, then resume and stop. Check that audio and video stay in sync and the pause is absent from the file.
+4. Record and save a GIF. Check that the GIF opens and its frame delays cover the recording.
+
+For each recording, record the elapsed time, file duration, and how it ended. Check that the entire file decodes and record the timestamp of its last frame. If capture stops early, keep the app and capture-service logs and the picture timestamps around the stop.
 
 #### Screenshot 1.0.0 for macOS
 
