@@ -174,6 +174,27 @@ test('an undo does not expire another removal that has yet to settle', async (t)
   assert.deepEqual(await browsers.restore([first.id]), [first.id]);
 });
 
+test('a late undo cannot restore the same browser while its next removal settles', async (t) => {
+  const { make } = await fixture(t);
+  const browsers = make();
+  const { id } = await browsers.add({ name: null, https: false, lasting: false });
+  assert.deepEqual(await browsers.remove([id]), [id]);
+  assert.deepEqual(await browsers.restore([id]), [id]);
+
+  const hold = Promise.withResolvers();
+  const pending = browsers.remove([id], () => hold.promise);
+  let late;
+  try {
+    late = await browsers.restore([id]);
+  } finally {
+    hold.resolve();
+    assert.deepEqual(await pending, [id]);
+  }
+  assert.deepEqual(late, []);
+  assert.deepEqual(browsers.list(), []);
+  assert.deepEqual(await browsers.restore([id]), [id]);
+});
+
 test('what can no longer be undone is forgotten without another undo', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // The clock stands still, so only the timer can have ended the time.

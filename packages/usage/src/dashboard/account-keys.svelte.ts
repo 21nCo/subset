@@ -97,7 +97,7 @@ export class AccountKeys {
         store.say(cause.message, true);
         return null;
       }
-      const stop = causeStop(cause);
+      const stop = causeStop(cause, scope !== undefined);
       if (stop.fail === 'nowhere') this.lost();
       return stop;
     } finally { store.actionBusy = false; }

@@ -165,8 +165,9 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       for (const [id, { at, timer }] of removed) if (timer && now() - at > restoreMs) forget(id);
       const back = [];
       for (const id of ids) {
-        if (!removed.has(id) || records.size >= MAX_BROWSERS) continue;
-        const { record } = removed.get(id);
+      const entry = removed.get(id);
+      if (!entry?.timer || records.size >= MAX_BROWSERS) continue;
+      const { record } = entry;
         records.set(id, record);
         forget(id);
         back.push(record);

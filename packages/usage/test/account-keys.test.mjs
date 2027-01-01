@@ -318,6 +318,19 @@ test('an unavailable store prevents a team token check without blaming the token
   assert.deepEqual([stop.fail, store.keys.available], ['nowhere', false]);
 });
 
+test('the key-store message claims a key works only when saving without a new Team ID', limit, async () => {
+  const { store } = await make({ accounts: [account('a', 'vercel-ai-gateway')],
+    profiles: [profile('a', 'vercel-ai-gateway', { storedKeys: { gateway: { since: '2026-12-09' } } })],
+    local: { setKeys: async () => refused('key_store_locked') } });
+  const item = store.find('a');
+  const message = (stop) => stopText(provider(item.provider), stop, store.keys.words);
+  const help = 'your Mac’s Keychain is locked, or a window of your Mac is still waiting for you. Answer or close that window, try again, and enter your Mac password when it asks.';
+  const replaced = await store.keys.setKeys(item, { gateway: 'test-key-one' });
+  assert.equal(message(replaced), `Your key works, but it isn’t saved yet: ${help}`);
+  const scoped = await store.keys.setKeys(item, { team: 'test-key-two' }, 'team_example');
+  assert.equal(message(scoped), `Your key isn’t saved yet: ${help}`);
+});
+
 test('a refused variable is not copied, and the account counts as refused until a later read works', limit, async () => {
   const profiles = [profile('a', 'instabox', { credentials: { key: 'INSTABOX_STUDIO_KEY' } })];
   let answer = { saved: false, check: failed('key_rejected', 'unauthorized') };
