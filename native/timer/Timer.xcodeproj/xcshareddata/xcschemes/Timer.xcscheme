@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "CAEC13FA3623E9047F8F2069106029C7"
+               BlueprintIdentifier = "E95B4195AA4AB3D858F3265F5C078F76"
                BuildableName = "Timer.app"
                BlueprintName = "Timer"
                ReferencedContainer = "container:Timer.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "CAEC13FA3623E9047F8F2069106029C7"
+            BlueprintIdentifier = "E95B4195AA4AB3D858F3265F5C078F76"
             BuildableName = "Timer.app"
             BlueprintName = "Timer"
             ReferencedContainer = "container:Timer.xcodeproj">
@@ -53,7 +53,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "CAEC13FA3623E9047F8F2069106029C7"
+            BlueprintIdentifier = "E95B4195AA4AB3D858F3265F5C078F76"
             BuildableName = "Timer.app"
             BlueprintName = "Timer"
             ReferencedContainer = "container:Timer.xcodeproj">
@@ -70,7 +70,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "CAEC13FA3623E9047F8F2069106029C7"
+            BlueprintIdentifier = "E95B4195AA4AB3D858F3265F5C078F76"
             BuildableName = "Timer.app"
             BlueprintName = "Timer"
             ReferencedContainer = "container:Timer.xcodeproj">

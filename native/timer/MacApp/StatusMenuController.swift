@@ -6,7 +6,6 @@ import TimerCore
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
     private static let glyph = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
-    private static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
     private let item: NSStatusItem
     private let menu = NSMenu()
     private let controller: TimerController
@@ -82,7 +81,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
                 if title.isEmpty {
                     button.title = ""
                 } else {
-                    button.attributedTitle = NSAttributedString(string: title, attributes: [.font: Self.timeFont])
+                    // Reserve the second minute digit when the countdown is below ten minutes.
+                    button.attributedTitle = MenuBarText.attributedTitle(title, minimumCharacters: 5)
                 }
             } setGlyphVisible: { visible in
                 button.image = visible ? Self.glyph : nil

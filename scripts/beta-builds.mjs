@@ -35,6 +35,7 @@ const sharedMacosInputs = new Map([
   ['breaks', ['native/shared/macos/MenuBarText.swift']],
   ['screenshot', ['native/shared/macos/MenuBarText.swift']],
   ['system', ['native/shared/macos/MenuBarText.swift']],
+  ['timer', ['native/shared/macos/MenuBarText.swift']],
 ]);
 // git from a fixed location, never from PATH.
 const gitPath = '/usr/bin/git';
