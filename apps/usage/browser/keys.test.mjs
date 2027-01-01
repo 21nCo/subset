@@ -36,6 +36,21 @@ for (const viewport of sizes) test(`the words stay when there is no place for th
   });
 });
 
+for (const viewport of sizes) test(`the reason stays when a key cannot be copied because there is no place for it (${viewport.width})`, { timeout: 20000 }, async () => {
+  await scenario(browser, { viewport, allowFailure: failsToSave }, async ({ page, server }) => {
+    server.change({ keyStore: { ok: true } });
+    await open(page, server);
+    const panel = await detail(page, 'OpenRouter Personal');
+    const copy = button(panel, 'Copy to the Keychain');
+    await copy.waitFor();
+    server.change({ keyStore: { ok: false, reason: 'unavailable' } });
+    await copy.click();
+    await copy.waitFor({ state: 'detached' });
+    await panel.getByRole('alert').getByText('This computer has no safe place where Subset can keep a key.').waitFor();
+    await fits(page, 'the account with the reason');
+  });
+});
+
 for (const viewport of sizes) test(`an account with only a gateway key gets the field for the team ID with its token (${viewport.width})`, { timeout: 25000 }, async () => {
   await scenario(browser, { viewport }, async ({ page, server }) => {
     const panel = await replacing(page, server, 'Vercel AI Gateway Lab');

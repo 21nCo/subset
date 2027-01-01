@@ -66,7 +66,9 @@
         {#if keyable}
           {#if was}<p class="more"><Text text={was.same ? `Subset no longer needs \`${was.name}\`. You can remove that variable.` : `\`${was.name}\` now holds a different key. Subset uses the one in ${words.short}.`} /></p>
           {:else if byVariable}<p class="more">This works only while the variable is set. A key in {words.short} stays.</p>{/if}
-          {#if uncopied}<div class="more"><KeyNote fail={uncopied.fail} text={stopText(provider(account.provider), uncopied, words)} /></div>{/if}
+        {/if}
+        {#if uncopied && keyed}<div class="more"><KeyNote fail={uncopied.fail} text={stopText(provider(account.provider), uncopied, words)} /></div>{/if}
+        {#if keyable}
           {#if !panel && (byVariable || was && !was.same || replaceable)}<span class="do keys">
             {#if byVariable}<Button size="sm" aria-disabled={copying || store.actionBusy} onclick={() => void copy()}>{copying ? 'Copying…' : `Copy to ${words.short}`}</Button>
             {:else if was && !was.same}<Button size="sm" aria-disabled={copying || store.actionBusy} onclick={() => void copy()}>{copying ? 'Copying…' : 'Use the variable’s key'}</Button>{/if}

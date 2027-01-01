@@ -318,6 +318,26 @@ test('an unavailable store prevents a team token check without blaming the token
   assert.deepEqual([stop.fail, store.keys.available], ['nowhere', false]);
 });
 
+test('a gateway key that the store does not give is not told as a token that Vercel refused', limit, async () => {
+  let errors;
+  const { store } = await make({ accounts: [account('a', 'vercel-ai-gateway')],
+    profiles: [profile('a', 'vercel-ai-gateway', { storedKeys: { gateway: { since: '2026-12-09' } } })],
+    local: { setKeys: async () => ({ saved: false, check: { state: 'unauthorized', gives: [], errors } }) } });
+  const item = store.find('a');
+  for (const [code, fail, says] of [['locked', 'locked', /^Your key isn’t saved yet: your Mac’s Keychain is locked/],
+    ['refused', 'denied', /^Your key isn’t saved yet: your Mac didn’t let Subset use the Keychain/],
+    ['failed', 'unsaved', /^Your key isn’t saved yet\. Your Mac’s Keychain may be locked/]]) {
+    errors = lost(`key_store_${code}`);
+    const stop = await store.keys.setKeys(item, { team: 'test-key-one' }, 'team_example');
+    assert.equal(stop.fail, fail, code);
+    assert.match(stopText(provider(item.provider), stop, store.keys.words), says);
+    assert.equal(store.keys.available, true);
+  }
+  // When the provider did refuse a key, that is still what the person hears.
+  errors = [...failed('key_rejected').errors, ...lost('key_store_locked')];
+  assert.equal((await store.keys.setKeys(item, { gateway: 'test-key-one' })).fail, 'refused');
+});
+
 test('the key-store message claims a key works only when saving without a new Team ID', limit, async () => {
   const { store } = await make({ accounts: [account('a', 'vercel-ai-gateway')],
     profiles: [profile('a', 'vercel-ai-gateway', { storedKeys: { gateway: { since: '2026-12-09' } } })],

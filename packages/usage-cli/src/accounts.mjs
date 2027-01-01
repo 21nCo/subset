@@ -347,7 +347,7 @@ export function createAccounts({
   function withSecrets(profile, secrets) {
     const texts = [profile.label, profile.scope, profile.cursorUserId, profile.factoryHome];
     // A key pasted into another field too would be saved with the account.
-    for (const key of secrets.values()) if (key === profile.scope || (key.length >= 8 && texts.some((text) => text?.includes(key)))) throw new Error(invalid);
+    for (const key of secrets.values()) if ([profile.scope, profile.cursorUserId].some((id) => id?.includes(key)) || (key.length >= 8 && texts.some((text) => text?.includes(key)))) throw new Error(invalid);
     pastedKeys.set(profile, secrets);
     return profile;
   }
@@ -488,7 +488,7 @@ export function createAccounts({
     const { env, missing } = await keysFor(candidate);
     const unreadable = missing.find((entry) => reasonOf(entry) === entry.reason);
     if (scope !== undefined && unreadable) throw storeError(unreadable.reason);
-    if (scope !== undefined && (missing.length || Object.values(credentialsOf(candidate)).some((name) => env[name]?.trim() === scope))) throw new Error(invalid);
+    if (scope !== undefined && (missing.length || Object.values(credentialsOf(candidate)).some((name) => env[name]?.trim() && scope.includes(env[name].trim())))) throw new Error(invalid);
     requireOwnKeys(candidate, env);
     origins.set(candidate, { id, credentials: JSON.stringify(current), scope: profile.scope });
     return candidate;

@@ -28,6 +28,7 @@ export function checkStop(check: CheckResult | null | undefined): KeyStop | null
   if (check.errors.some(({ code }) => code === 'key_store_unavailable')) return { fail: 'nowhere', unchecked: true };
   const kinds = new Set(check.errors.map((error) => error.kind as string | undefined));
   const refused = check.errors.find(({ kind }) => kind === 'key_rejected' || kind === 'missing_key');
+  if (refused && Object.hasOwn(CODES, refused.code)) return { fail: CODES[refused.code], unchecked: true };
   // Vercel AI Gateway asks with two keys. Its errors about the second one begin in this way.
   if (refused) return { fail: 'refused', ...(refused.message?.startsWith('Vercel refused this token') ? { slot: 'team' } : {}) };
   if (!check.gives.length && (kinds.has('no_permission') || kinds.has('plan_required'))) return { fail: 'narrow' };
