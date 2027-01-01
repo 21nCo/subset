@@ -34,6 +34,12 @@ enum RecordingFileWriter {
 }
 
 struct RecordingVideoFrames {
+    enum FinalFrame: Equatable {
+        case done
+        case waiting
+        case rejected
+    }
+
     private var lastFrame: CMSampleBuffer?
 
     mutating func append(_ frame: CMSampleBuffer, to input: AVAssetWriterInput) -> Bool {
@@ -46,18 +52,38 @@ struct RecordingVideoFrames {
         return true
     }
 
-    func appendFinalFrame(endingAt end: CMTime, to input: AVAssetWriterInput) -> Bool {
+    func appendFinalFrame(endingAt end: CMTime, isReady: Bool, append: (CMSampleBuffer) -> Bool) -> FinalFrame {
         // If the display stopped changing, give the last picture a sample near the end.
         let duration = CMTime(value: 1, timescale: 60)
         let time = end - duration
-        guard let lastFrame, time > lastFrame.presentationTimeStamp, input.isReadyForMoreMediaData else { return true }
+        guard let lastFrame, time > lastFrame.presentationTimeStamp else { return .done }
+        guard isReady else { return .waiting }
         var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
         var repeated: CMSampleBuffer?
         let status = CMSampleBufferCreateCopyWithNewTiming(
             allocator: nil, sampleBuffer: lastFrame, sampleTimingEntryCount: 1,
             sampleTimingArray: &timing, sampleBufferOut: &repeated
         )
-        guard status == noErr, let repeated else { return false }
-        return input.append(repeated)
+        guard status == noErr, let repeated, append(repeated) else { return .rejected }
+        return .done
+    }
+}
+
+struct RecordingTimeline {
+    private var pauseBeganAt: CMTime?
+    private(set) var pausedDuration = CMTime.zero
+    var isPaused: Bool { pauseBeganAt != nil }
+
+    mutating func setPaused(_ paused: Bool, at time: CMTime) {
+        if paused {
+            if pauseBeganAt == nil { pauseBeganAt = time }
+        } else if let pauseBeganAt {
+            pausedDuration = pausedDuration + (time - pauseBeganAt)
+            self.pauseBeganAt = nil
+        }
+    }
+
+    func recordingTime(at time: CMTime) -> CMTime {
+        (pauseBeganAt ?? time) - pausedDuration
     }
 }

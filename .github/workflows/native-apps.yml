@@ -150,6 +150,10 @@ jobs:
         working-directory: .
         run: npm ci --ignore-scripts && npm run build:minutes
 
+      - name: Test the Screenshot writer without screen capture
+        if: matrix.app == 'screenshot'
+        run: swift test --jobs 2
+
       - name: Generated project is current
         env:
           PROJECT: ${{ matrix.project }}

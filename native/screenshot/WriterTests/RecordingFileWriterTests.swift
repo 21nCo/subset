@@ -76,6 +76,18 @@ final class RecordingFileWriterTests: XCTestCase {
         ])
     }
 
+    func testStopTimeRemovesAnActiveOrCompletedPause() {
+        var timeline = RecordingTimeline()
+        let pause = start + CMTime(value: 20, timescale: 1)
+        let resume = start + CMTime(value: 32, timescale: 1)
+        timeline.setPaused(true, at: pause)
+        XCTAssertTrue(timeline.isPaused)
+        XCTAssertEqual(timeline.recordingTime(at: pause + CMTime(value: 5, timescale: 1)), pause)
+        timeline.setPaused(false, at: resume)
+        XCTAssertFalse(timeline.isPaused)
+        XCTAssertEqual(timeline.recordingTime(at: start + CMTime(value: 72, timescale: 1)), start + CMTime(value: 60, timescale: 1))
+    }
+
     private func run(_ cases: [Scenario]) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotWriterTests-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -123,6 +135,11 @@ final class RecordingFileWriterTests: XCTestCase {
         var videoIndex = 0
         var audioIndex = 0
         var videoFrames = RecordingVideoFrames()
+        let pauseDuration = CMTime(value: Int64(scenario.pausedFor), timescale: 1)
+        let pause = start + CMTime(value: 20, timescale: 1)
+        var timeline = RecordingTimeline()
+        timeline.setPaused(true, at: pause)
+        timeline.setPaused(false, at: pause + pauseDuration)
         var audioOffsets = audio == nil ? [] : Array(stride(from: 0, to: Int(audioRate) * seconds - audioFrames + 1, by: audioFrames))
         if let gap = scenario.audioGap { audioOffsets.removeAll { gap.contains($0 / Int(audioRate)) } }
         let stalled = ContinuousClock()
@@ -134,13 +151,13 @@ final class RecordingFileWriterTests: XCTestCase {
             let videoReady = videoTime.isNumeric && video.isReadyForMoreMediaData
             let audioReady = audioTime.isNumeric && audio?.isReadyForMoreMediaData == true
             if videoReady && (!audioReady || videoTime <= audioTime) {
-                let sample = try videoSample(videoData, at: captureTime(videoTime, in: scenario))
+                let sample = try videoSample(videoData, at: recordedTime(videoTime, pause: pause, timeline: timeline))
                 guard videoFrames.append(sample, to: video) else {
                     throw Failure.writer(writerFailure(writer, at: "video \(videoTime.seconds)s"))
                 }
                 videoIndex += 1
             } else if audioReady, let audio, let audioData {
-                let sample = try audioSample(audioData, at: captureTime(audioTime, in: scenario))
+                let sample = try audioSample(audioData, at: recordedTime(audioTime, pause: pause, timeline: timeline))
                 guard audio.append(sample) else { throw Failure.writer(writerFailure(writer, at: "audio \(audioTime.seconds)s")) }
                 audioIndex += 1
                 if audioIndex == audioOffsets.count { audio.markAsFinished() }
@@ -154,9 +171,16 @@ final class RecordingFileWriterTests: XCTestCase {
             lastWrite = stalled.now
         }
 
-        let end = start + CMTime(value: Int64(seconds), timescale: 1)
+        let end = timeline.recordingTime(at: start + CMTime(value: Int64(seconds), timescale: 1) + pauseDuration)
+        if scenario.idleUntilStop {
+            let busy = videoFrames.appendFinalFrame(endingAt: end, isReady: false) { _ in
+                XCTFail("An input that is not ready must receive no frame")
+                return false
+            }
+            XCTAssertEqual(busy, .waiting)
+        }
         try await waitForVideo(video, writer: writer)
-        guard videoFrames.appendFinalFrame(endingAt: end, to: video) else {
+        guard videoFrames.appendFinalFrame(endingAt: end, isReady: video.isReadyForMoreMediaData, append: video.append) == .done else {
             throw Failure.writer(writerFailure(writer, at: "writing the final frame"))
         }
         writer.endSession(atSourceTime: end)
@@ -172,11 +196,10 @@ final class RecordingFileWriterTests: XCTestCase {
         return duration
     }
 
-    /// Simulates the capture service cutting the pause out of the incoming host clock.
-    private func captureTime(_ time: CMTime, in scenario: Scenario) -> CMTime {
-        let pause = time.seconds >= 20 ? CMTime(value: Int64(scenario.pausedFor), timescale: 1) : .zero
-        let hostTime = start + time + pause
-        return hostTime - pause
+    private func recordedTime(_ offset: CMTime, pause: CMTime, timeline: RecordingTimeline) -> CMTime {
+        let time = start + offset
+        if time < pause { return time }
+        return timeline.recordingTime(at: time + timeline.pausedDuration)
     }
 
     private func waitForVideo(_ video: AVAssetWriterInput, writer: AVAssetWriter) async throws {

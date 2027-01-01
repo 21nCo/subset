@@ -56,10 +56,9 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
     /// stream has ended on its own (both only touched on `outputQueue`).
     private var systemStopReason: String?
     private var streamHasEnded = false
-    /// Total paused time removed from the output timeline, and the host time at which the
-    /// current pause began (both only touched on `outputQueue`).
-    private var pausedDuration: CMTime = .zero
-    private var pauseBeganAt: CMTime?
+    /// Host time of a stop pressed in macOS. Other system stops have no requested endpoint.
+    private var systemUserStopTime: CMTime?
+    private var timeline = RecordingTimeline()
     private(set) var isPaused = false
     private(set) var isCapturing = false
     /// Reserve start and stop across their awaits, so a repeated request cannot set up a second
@@ -154,8 +153,8 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         terminalError = nil
         systemStopReason = nil
         streamHasEnded = false
-        pausedDuration = .zero
-        pauseBeganAt = nil
+        systemUserStopTime = nil
+        timeline = RecordingTimeline()
         isPaused = false
         isCapturing = true
 
@@ -197,9 +196,10 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         // ScreenCaptureKit may emit a terminal, non-display sample while stopping.
         // Close the append gate first so that sample cannot poison the writer.
         isCapturing = false
+        let requestedTime = CMClockGetTime(CMClockGetHostTimeClock())
         // A stream that ended in the meantime makes this throw; the file must still be finished.
-        let stopTime = outputQueue.sync { streamHasEnded ? nil : CMClockGetTime(CMClockGetHostTimeClock()) }
-        if stopTime != nil { try? await stream.stopCapture() }
+        let (needsStop, stopTime) = outputQueue.sync { (!streamHasEnded, streamHasEnded ? systemUserStopTime : requestedTime) }
+        if needsStop { try? await stream.stopCapture() }
         do {
             return try await finish(destination: destination, convertsToGIF: convertsToGIF, stopTime: stopTime)
         } catch {
@@ -222,28 +222,16 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
                     continuation.resume(throwing: terminalError ?? ended)
                     return
                 }
-                // Finish a still ending on the unpaused timeline. A system-ended stream only
-                // keeps what it delivered, without filling any time after the last event.
-                if writer.status == .writing, let sessionStart, let stopTime, let videoInput, terminalError == nil {
-                    let end = (pauseBeganAt ?? stopTime) - pausedDuration
-                    if end > sessionStart {
-                        if videoFrames.appendFinalFrame(endingAt: end, to: videoInput) {
-                            writer.endSession(atSourceTime: end)
-                        } else {
-                            terminalError = writer.error ?? ScreenRecordingError.writerFailure("The final video frame was rejected.")
-                        }
-                    }
-                }
                 // A failed writer cannot finish its file, but what it wrote before may still play.
                 guard writer.status == .writing else {
                     continuation.resume(returning: (reason, writer.error ?? terminalError ?? ScreenRecordingError.writerSetup))
                     return
                 }
-                videoInput?.markAsFinished()
                 systemAudioInput?.markAsFinished()
                 microphoneInput?.markAsFinished()
-                writer.finishWriting { [frameError = terminalError] in
-                    continuation.resume(returning: (reason, writer.error ?? frameError))
+                let end = terminalError == nil ? stopTime.map(timeline.recordingTime) : nil
+                finishVideo(writer, at: end, deadline: .now() + .seconds(1)) { error in
+                    continuation.resume(returning: (reason, error))
                 }
             }
         }
@@ -282,6 +270,29 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         return result
     }
 
+    private func finishVideo(_ writer: AVAssetWriter, at end: CMTime?, deadline: DispatchTime, completion: @escaping (Error?) -> Void) {
+        var frameError = terminalError
+        if writer.status == .writing, let end, let sessionStart, end > sessionStart, let videoInput {
+            switch videoFrames.appendFinalFrame(endingAt: end, isReady: videoInput.isReadyForMoreMediaData, append: videoInput.append) {
+            case .waiting where DispatchTime.now() < deadline:
+                outputQueue.asyncAfter(deadline: .now() + .milliseconds(20)) {
+                    self.finishVideo(writer, at: end, deadline: deadline, completion: completion)
+                }
+                return
+            case .waiting, .rejected:
+                frameError = writer.error ?? ScreenRecordingError.writerFailure("The final video frame could not be written.")
+            case .done:
+                writer.endSession(atSourceTime: end)
+            }
+        }
+        guard writer.status == .writing else {
+            completion(writer.error ?? frameError ?? ScreenRecordingError.writerSetup)
+            return
+        }
+        videoInput?.markAsFinished()
+        writer.finishWriting { [frameError] in completion(writer.error ?? frameError) }
+    }
+
     /// The picture size of a video that opens and has something to play; nil otherwise.
     static func playableSize(of url: URL) async -> CGSize? {
         let asset = AVURLAsset(url: url)
@@ -305,18 +316,13 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         // ScreenCaptureKit stamps samples with the host clock, so measure the pause on it.
         let now = CMClockGetTime(CMClockGetHostTimeClock())
         outputQueue.async { [weak self] in
-            guard let self else { return }
-            if pausing {
-                if pauseBeganAt == nil { pauseBeganAt = now }
-            } else if let began = pauseBeganAt {
-                pausedDuration = CMTimeAdd(pausedDuration, CMTimeSubtract(now, began))
-                pauseBeganAt = nil
-            }
+            self?.timeline.setPaused(pausing, at: now)
         }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         let endedStream = ObjectIdentifier(stream)
+        let time = CMClockGetTime(CMClockGetHostTimeClock())
         outputQueue.async { [weak self] in
             // A late message about an earlier stream must not end the current recording.
             guard let self, let current = self.stream, ObjectIdentifier(current) == endedStream else { return }
@@ -324,6 +330,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
             // Stopping already, on request or after a write failure.
             guard isCapturing else { return }
             systemStopReason = Self.stopReason(for: error)
+            if systemStopReason == nil { systemUserStopTime = time }
             endCapture()
         }
     }
@@ -355,7 +362,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         }
         // Drop paused samples and shift later ones back by the paused time, so a pause
         // leaves no frozen gap in the output.
-        guard pauseBeganAt == nil, let sampleBuffer = retimed(sampleBuffer) else { return }
+        guard !timeline.isPaused, let sampleBuffer = retimed(sampleBuffer) else { return }
         let timestamp = sampleBuffer.presentationTimeStamp
         guard timestamp.isNumeric else { return }
         if sessionStart == nil, outputType == .screen {
@@ -389,6 +396,7 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
     }
 
     private func retimed(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer? {
+        let pausedDuration = timeline.pausedDuration
         guard pausedDuration > .zero else { return sampleBuffer }
         var count: CMItemCount = 0
         CMSampleBufferGetSampleTimingInfoArray(sampleBuffer, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
@@ -425,8 +433,8 @@ final class ScreenRecordingService: NSObject, @unchecked Sendable, SCStreamOutpu
         terminalError = nil
         systemStopReason = nil
         streamHasEnded = false
-        pausedDuration = .zero
-        pauseBeganAt = nil
+        systemUserStopTime = nil
+        timeline = RecordingTimeline()
         isPaused = false
         isCapturing = false
     }
