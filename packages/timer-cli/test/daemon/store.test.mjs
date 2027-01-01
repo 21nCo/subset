@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import * as nodeFs from 'node:fs';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { emptyStore, runOperation } from '@subset.dev/timer-core';
-import { createStateStore, daemonPaths, startDaemon } from '../../src/daemon/index.mjs';
+import { createFakeClock, createStateStore, daemonPaths, startDaemon } from '../../src/daemon/index.mjs';
 import { startTestDaemon, tempDataDir } from './helpers.mjs';
 
 const NOW = Date.UTC(2026, 0, 1);
@@ -227,4 +227,25 @@ test('a write the full disk cuts short throws and leaves the previous file and n
   assert.deepEqual(readdirSync(paths.dataDir), ['state.json']);
   assert.deepEqual(stateStore.load(), before);
   assert.deepEqual(logs, []);
+});
+
+test('a store Timer 0.1.0-beta.4 wrote with running timers opens with every timer as it was', async (t) => {
+  // Written by that release's daemon (tag macos/timer/v0.1.0-beta.4) for made-up timers.
+  const saved = new URL('./fixtures/beta4-store/', import.meta.url);
+  const dataDir = tempDataDir(t);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  for (const name of ['state.json', 'scheduler.json', 'plays.json']) copyFileSync(new URL(name, saved), join(dataDir, name));
+  const before = JSON.parse(readFileSync(new URL('state.json', saved), 'utf8'));
+  const savedAt = before.timers.find((timer) => timer.runtime.status === 'paused').runtime.pausedAt;
+  const { call, logs, sink } = await startTestDaemon(t, { dataDir, clock: createFakeClock(savedAt + 60_000) });
+
+  const { timers } = (await call('GET', '/v1/timers')).body.structuredContent;
+  assert.deepEqual(timers.map(({ definition, runtime }) => ({ definition, runtime })), before.timers);
+  assert.deepEqual(timers.map(({ definition, projection }) => [definition.name, definition.kind, projection.status]), [
+    ['Long run', 'countdown', 'running'], ['Desk time', 'stopwatch', 'running'], ['Rowing', 'interval', 'running'],
+    ['Paused workout', 'interval', 'paused'], ['Tea', 'countdown', 'finished']
+  ]);
+  assert.deepEqual(sink.received, []);
+  assert.deepEqual(readdirSync(dataDir).filter((name) => name.startsWith('state.corrupt-')), []);
+  assert.ok(logs.every((line) => !/corrupt|could not/.test(line)), logs.join('\n'));
 });

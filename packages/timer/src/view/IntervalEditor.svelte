@@ -125,7 +125,7 @@
     gap: 8px;
   }
   fieldset {
-    border: 1px solid var(--timer-border);
+    border: 1px solid var(--ui-color-border-default);
     border-radius: 8px;
     padding: 8px;
     margin: 0;
@@ -151,16 +151,16 @@
   label:not(.check) {
     display: grid;
     gap: 2px;
-    color: var(--timer-muted);
+    color: var(--ui-color-text-secondary);
   }
   input[type='text'],
   select,
   button {
     font: inherit;
-    color: var(--timer-text);
-    background: var(--timer-bg);
-    border: 1px solid var(--timer-border);
-    border-radius: 6px;
+    color: var(--ui-color-text-primary);
+    background: var(--ui-color-surface-raised);
+    border: 1px solid var(--ui-color-border-default);
+    border-radius: var(--ui-radius-control);
     padding: 4px 8px;
   }
   input[type='text'] {
@@ -168,12 +168,12 @@
   }
   input[aria-invalid='true'],
   select[aria-invalid='true'] {
-    border-color: var(--timer-danger);
+    border-color: var(--ui-color-danger-text);
   }
   input:focus-visible,
   select:focus-visible,
   button:focus-visible {
-    outline: 2px solid var(--timer-accent);
+    outline: 2px solid var(--ui-color-accent-solid);
     outline-offset: 1px;
   }
   button:disabled {
@@ -184,6 +184,6 @@
     gap: 4px;
   }
   .error {
-    color: var(--timer-danger);
+    color: var(--ui-color-danger-text);
   }
 </style>

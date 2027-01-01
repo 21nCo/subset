@@ -24,10 +24,9 @@ export const cookieName = (cookie, https, port) => (https ? `__Host-${cookie}` :
 
 /** What a browser calls itself in its brand list, `Sec-CH-UA`. "Chromium" alone is the engine of many. */
 const BRANDS = { 'Microsoft Edge': 'Edge', Brave: 'Brave', 'Google Chrome': 'Chrome' };
-// Marks in the user agent. Edge and Opera add one of their own. Safari and Firefox have the whole form of theirs and nothing
-// else: a browser built on them that adds its own name has another. A Chrome user agent says nothing, as all of Chromium has it.
-const MARKS = [[/ Edg\/[\d.]+$/, 'Edge'], [/ OPR\/[\d.]+/, 'Opera'], [/^Mozilla\/5\.0 \([^()]*; rv:[\d.]+\) Gecko\/[\d.]+ Firefox\/[\d.]+$/, 'Firefox'],
-  [/^Mozilla\/5\.0 \(Macintosh; [^()]*\) AppleWebKit\/[\d.]+ \(KHTML, like Gecko\) Version\/[\d.]+ Safari\/[\d.]+$/, 'Safari']];
+// Safari's full user agent is also sent by other WebKit browsers. A Chrome user agent likewise identifies
+// an engine rather than a browser. Edge and Opera add a distinct token, and Firefox has its own form.
+const MARKS = [[/ Edg\/[\d.]+$/, 'Edge'], [/ OPR\/[\d.]+/, 'Opera'], [/^Mozilla\/5\.0 \([^()]*; rv:[\d.]+\) Gecko\/[\d.]+ Firefox\/[\d.]+$/, 'Firefox']];
 /**
  * The name of the browser a request comes from, when it says its own name, or null: a guess would name another browser.
  * Nothing of the request's own text is ever shown.
@@ -38,7 +37,7 @@ export function browserName({ 'sec-ch-ua': list, 'user-agent': userAgent } = {})
   return brand ? BRANDS[brand] : MARKS.find(([mark]) => typeof userAgent === 'string' && mark.test(userAgent))?.[1] ?? null;
 }
 
-const known = [...Object.values(BRANDS), ...MARKS.map(([, name]) => name), null];
+const known = [...Object.values(BRANDS), ...MARKS.map(([, name]) => name), 'Safari', null];
 const time = (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value < 8.64e15;
 const validRow = (row) => isRecord(row) && typeof row.id === 'string' && /^[\da-f-]{36}$/.test(row.id) && known.includes(row.name)
   && time(row.addedAt) && time(row.lastUsedAt) && [row.cookieDigest, row.keyDigest].every((item) => typeof item === 'string' && /^[\w-]{43}$/.test(item));
@@ -104,7 +103,7 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       if (read.state === 'unreadable') await drop();
       if (read.state !== 'ok') return;
       for (const row of read.value.browsers) {
-        records.set(row.id, { ...row, name: read.value.schemaVersion === 1 ? null : row.name, lasting: true, https: true, cookieDigest: Buffer.from(row.cookieDigest, 'base64url'), keyDigest: Buffer.from(row.keyDigest, 'base64url') });
+        records.set(row.id, { ...row, name: read.value.schemaVersion === 1 || row.name === 'Safari' ? null : row.name, lasting: true, https: true, cookieDigest: Buffer.from(row.cookieDigest, 'base64url'), keyDigest: Buffer.from(row.keyDigest, 'base64url') });
       }
       // A list that nothing can change may name one that was put out before, and could never lose one.
       await save(true).catch(() => { records.clear(); });
@@ -165,9 +164,9 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
       for (const [id, { at, timer }] of removed) if (timer && now() - at > restoreMs) forget(id);
       const back = [];
       for (const id of ids) {
-      const entry = removed.get(id);
-      if (!entry?.timer || records.size >= MAX_BROWSERS) continue;
-      const { record } = entry;
+        const entry = removed.get(id);
+        if (!entry?.timer || records.size >= MAX_BROWSERS) continue;
+        const { record } = entry;
         records.set(id, record);
         forget(id);
         back.push(record);
@@ -185,8 +184,11 @@ export function createBrowsers({ file, cookie: base, now = Date.now, restoreMs =
  * `name` is null for a browser that does not say its own. `confirm({ name, number, signal })` shows the window and gives 'yes', 'no', 'late' or 'unavailable'.
  * One window is open at a time, others wait in line; its time starts when it opens.
  */
-export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE, pauseMs = 10 * MINUTE, maxWaiting = 3, maxWindows = 8 }) {
+export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE, pauseMs = 10 * MINUTE, maxWaiting = 3, maxWindows = 8, drawNumber = randomInt }) {
   const requests = new Map();
+  // A suspended page can still display a number after its request is gone.
+  const usedNumbers = new Set();
+  const numberCount = 10_000;
   let line = [];
   let current = null;
   let windows = [];
@@ -228,7 +230,8 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
     request.controller = controller;
     const { name, number } = request;
     // An answer counts only for the window that is open now: not after its time, and not from one that was replaced.
-    const answered = (state) => { if (request.controller === controller && !controller.signal.aborted) finish(request, state); };
+    // The end of its time can be reported late, so a yes is held against the deadline itself.
+    const answered = (state) => { if (request.controller === controller && !controller.signal.aborted) finish(request, state === 'yes' && now() >= request.deadline ? 'late' : state); };
     Promise.resolve().then(() => confirm({ name, number, signal: controller.signal }))
       .then((answer) => answered(['yes', 'late', 'unavailable'].includes(answer) ? answer : 'no'), () => answered('no'));
   }
@@ -239,7 +242,9 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
       const request = line.shift();
       if (now() - request.seenAt > SEEN_MS) { forget(request); continue; }
       current = request;
+      usedNumbers.add(Number(request.number));
       request.state = 'waiting';
+      request.deadline = now() + windowMs;
       request.timer = setTimeout(() => finish(request, 'late'), windowMs);
       show(request);
     }
@@ -249,12 +254,16 @@ export function createRequests({ confirm, now = Date.now, windowMs = 2 * MINUTE,
 
   return {
     open({ name }) {
-      if (closed) return { state: 'unavailable' };
+      if (closed || usedNumbers.size + line.length === numberCount) return { state: 'unavailable' };
       if (now() < pausedUntil) return paused();
       if (!current && tooMany()) { pause(windows.find((at) => now() - at < pauseMs) + pauseMs); return paused(); }
       if (line.length >= maxWaiting) return { state: 'full' };
+      let number = drawNumber(numberCount);
+      while (usedNumbers.has(number) || line.some((request) => Number(request.number) === number)) {
+        number = (number + 1) % numberCount;
+      }
       const given = secret();
-      const request = { id: randomUUID(), name, number: String(randomInt(10_000)).padStart(4, '0'), secretDigest: digest(given), state: 'queued', seenAt: now(), shown: 0 };
+      const request = { id: randomUUID(), name, number: String(number).padStart(4, '0'), secretDigest: digest(given), state: 'queued', seenAt: now(), shown: 0 };
       requests.set(request.id, request);
       line.push(request);
       next();

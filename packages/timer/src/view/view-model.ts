@@ -6,10 +6,13 @@ import { project } from '../engine.js';
 import { TIMER_LIMITS, type Phase, type Preset, type PresetTimerSpec, type TimerDefinition, type TimerSpec, type TimerStatus } from '../model.js';
 import type { OperationName, TimerError } from '../operations.js';
 import { validators } from '../schemas.js';
+import { familyOrDefault, modeOrDefault, type Appearance } from '@subset.dev/ui';
 import { parseDurationText, durationText } from './format.js';
+import { timerStyleOrDefault, type TimerStyle } from './focus.js';
 
 export * from './format.js';
 export * from './announce.js';
+export * from './focus.js';
 
 /** What `actions.invoke` resolves to: the operation's result, or `{ error }` when it failed. */
 export type TimerActionOutcome = Record<string, unknown> | { error: TimerError };
@@ -39,10 +42,43 @@ export interface TimerBoardProps {
   /** The agent result's `structuredContent`, or the `list` result. A new value replaces the board's timers. */
   result: TimerBoardResult;
   actions: TimerBoardActions;
+  /** The host could not refresh the result it last supplied. */
+  stale?: boolean;
   /** Epoch milliseconds. Defaults to `Date.now`. */
   now?: () => number;
   capabilities: TimerBoardCapabilities;
   density: TimerBoardDensity;
+  /** The timer style, colour scheme family and mode; anything missing or unknown takes its default. */
+  appearance?: Partial<TimerBoardAppearance>;
+  /** Called when the person changes the appearance on the board, for the host to keep (per browser). */
+  onappearancechange?: (appearance: TimerBoardAppearance) => void;
+  /** Called when a timer is expanded across the board or the board returns to the grid (the MCP App asks its host for fullscreen). */
+  onexpandedchange?: (expanded: boolean) => void;
+  /**
+   * The board owns the whole page (the standalone page, the MCP App): arrow keys pressed with focus on the page
+   * itself move between cards. Off by default, so a page embedding the board keeps its arrow-key scrolling.
+   */
+  pageKeys?: boolean;
+}
+
+/** What the board's Appearance dialog chooses: Subset's scheme family and mode, plus the timer style. */
+export interface TimerBoardAppearance extends Appearance {
+  timerStyle: TimerStyle;
+}
+
+/** `value` (a host's prop, or a stored value parsed as JSON) with every unknown or missing field defaulted. */
+export function boardAppearance(value: unknown): TimerBoardAppearance {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  return { family: familyOrDefault(record.family), mode: modeOrDefault(record.mode), timerStyle: timerStyleOrDefault(record.timerStyle) };
+}
+
+/** A board appearance stored as JSON text, as the standalone host keeps it; malformed text gives the defaults. */
+export function parseBoardAppearance(text: string | null | undefined): TimerBoardAppearance {
+  try {
+    return boardAppearance(text ? JSON.parse(text) : null);
+  } catch {
+    return boardAppearance(null);
+  }
 }
 
 /** How often the board re-projects every timer from its timestamps. */
@@ -72,7 +108,7 @@ export function readBoardResult(value: unknown): { ok: true; result: TimerBoardR
   return { ok: true, result };
 }
 
-export const CONTROLS = ['start', 'pause', 'resume', 'lap', 'skip', 'reset', 'remove'] as const;
+export const CONTROLS = ['start', 'pause', 'resume', 'lap', 'skip', 'back', 'reset', 'remove'] as const;
 export type ControlName = (typeof CONTROLS)[number];
 /** `hidden` when the kind or the host's capabilities rule a control out; `disabled` when only the state does. */
 export type ControlState = 'enabled' | 'disabled' | 'hidden';
@@ -95,6 +131,7 @@ export function controlStates(definition: TimerDefinition, status: TimerStatus, 
     resume: when(status === 'paused'),
     lap: lapCapable ? when(status === 'running') : 'hidden',
     skip: definition.kind === 'interval' ? when(underWay) : 'hidden',
+    back: definition.kind === 'interval' ? when(underWay) : 'hidden',
     reset: capabilities.destructive ? when(status !== 'idle') : 'hidden',
     remove: capabilities.destructive ? 'enabled' : 'hidden'
   };
@@ -105,10 +142,10 @@ export function primaryControl(table: ControlTable): 'start' | 'pause' | 'resume
   return (['pause', 'resume', 'start'] as const).find((control) => table[control] === 'enabled') ?? null;
 }
 
-const SHORTCUTS = new Map<string, ControlName>([['l', 'lap'], ['s', 'skip']]);
+const SHORTCUTS = new Map<string, ControlName>([['l', 'lap'], ['s', 'skip'], ['b', 'back']]);
 
 /**
- * A control keyed on a card: Space for the primary control, L for lap and S for skip. A key held
+ * A control keyed on a card: Space for the primary control, L for lap, S for skip and B for back. A key held
  * down repeats its keydown; only the first press acts, so holding L takes one lap.
  */
 export function keyControl({ key, repeat = false }: { key: string; repeat?: boolean }, table: ControlTable): ControlName | null {
@@ -165,7 +202,7 @@ export interface ActionFailure {
 }
 
 const OPERATION_LABELS: Record<OperationName, string> = {
-  create: 'Create', start: 'Start', pause: 'Pause', resume: 'Resume', lap: 'Lap', skip: 'Skip', reset: 'Reset', remove: 'Remove',
+  create: 'Create', start: 'Start', pause: 'Pause', resume: 'Resume', lap: 'Lap', skip: 'Skip', back: 'Back', reset: 'Reset', remove: 'Remove',
   list: 'List', get: 'Get', 'presets.list': 'Loading presets', 'presets.save': 'Saving the preset', 'presets.remove': 'Removing the preset'
 };
 
@@ -201,7 +238,7 @@ export function readOutcome(operation: OperationName, timerId: string | null, ou
 }
 
 /** The operations that change timers. */
-export const MUTATIONS: ReadonlySet<OperationName> = new Set(['create', 'start', 'pause', 'resume', 'lap', 'skip', 'reset', 'remove']);
+export const MUTATIONS: ReadonlySet<OperationName> = new Set(['create', 'start', 'pause', 'resume', 'lap', 'skip', 'back', 'reset', 'remove']);
 
 /**
  * Whether the board reads the host's board after `operation` gave back `outcome`: after every change
@@ -497,7 +534,8 @@ function checkSpec<Spec extends TimerSpec>(spec: Record<string, unknown>, errors
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const path = draftPath(issue.path);
-      errors[path] ??= issue.message;
+      const duration = String(issue.path.at(-1)) in DRAFT_FIELD;
+      errors[path] ??= duration && issue.code === 'too_small' ? 'Enter at least 1 second.' : issue.message;
     }
   }
   return Object.keys(errors).length || !parsed.success ? { ok: false, errors } : { ok: true, spec: parsed.data as Spec };
@@ -505,7 +543,7 @@ function checkSpec<Spec extends TimerSpec>(spec: Record<string, unknown>, errors
 
 function readDuration(text: string, field: string, errors: DraftErrors, required: boolean): number | undefined {
   const ms = parseDurationText(text);
-  if (ms === null) errors[field] = 'must be seconds, m:ss or h:mm:ss';
+  if (ms === null) errors[field] = 'Enter seconds, a time like 1:30, or units like 25m.';
   else if (ms === undefined && required) errors[field] = 'is required';
   return ms ?? undefined;
 }

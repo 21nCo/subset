@@ -17,16 +17,15 @@ import { emptyMeasureHistory, isMeasureHistory, recordMeasureHistory, removeMeas
 import { measuresOf } from '@subset.dev/usage-core/measures';
 import { busy, full, marksOf, maxAccounts } from './key-accounts.mjs';
 import { collectorOffAfterFailedRemoval, createAccounts, independentUsage, localSignInsOff } from './accounts.mjs';
-import { browserName, cookieName, createBrowsers, createRequests, outlivesProgram } from '@subset.dev/local-access/browsers';
 import { confirmBrowser } from '@subset.dev/local-access/confirm';
+import { createSession, localRequest, readJson } from '@subset.dev/local-access/session';
 import { claimServe } from './instance.mjs';
 import { askOnce, createKeyStore } from './key-store.mjs';
 import { createLoginStart, needsInstall, notOurs } from './login-start.mjs';
 import { createReader, publicAccounts, withFallback } from './reads.mjs';
-import { removeOpeningPages, writeOpeningPage } from './opening-page.mjs';
+import { removeOpeningPages, writeOpeningPage } from '@subset.dev/local-access/opening-page';
 import { ownFolder, ownSignIns, removeForeignCollectors, safeAbove } from './own-folder.mjs';
-import { createLinks } from '@subset.dev/local-access/links';
-import { attachFirstName, createHosts, isOwnLink, removesWorker } from '@subset.dev/local-access/plain-name';
+import { attachFirstName, createHosts, isOwnLink } from '@subset.dev/local-access/plain-name';
 import { readStateFile, setAsidePrefix, valueToReplace, writeStateFile } from '@subset.dev/local-access/state-files';
 import { accountKeyLeft, credentialsOf, keyMessages } from './stored-keys.mjs';
 import { vercelTeams } from './vercel-teams.mjs';
@@ -434,19 +433,6 @@ async function writeCollectorShim() {
   await accounts.migrateCollectors(collectCommand);
 }
 
-async function readJson(request) {
-  if (!request.headers['content-type']?.startsWith('application/json')) throw new Error('Expected a JSON request.');
-  const chunks = [];
-  let bytes = 0;
-  for await (const chunk of request) {
-    bytes += chunk.length;
-    if (bytes > 8192) throw new Error('Request is too large.');
-    chunks.push(chunk);
-  }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw new Error('Invalid JSON request.'); }
-}
-
 /** Up to version 0.4 the page could be on this name over http. The name stays refused; a bookmark on it gets this one page, the same for every request. */
 function movedPage(response, port) {
   const now = `http://127.0.0.1:${port}`;
@@ -465,12 +451,12 @@ function json(response, code, value) {
 
 // The dashboard's names without a port, the best first; the next one is used only while another program holds those before.
 const plainNames = ['usage', 'subset-usage'];
+const pagePrefix = 'usage-open-';
 /** What the way into the dashboard says and calls itself. */
 const access = { product: 'Subset Usage', cookie: 'subset_usage', sentence: 'It can then see your accounts and change them.' };
 
-const notItself = 'This browser cannot remove itself.';
 const publicErrors = new Set([
-  needsInstall, notOurs, notItself, ...keyMessages,
+  needsInstall, notOurs, 'This browser cannot remove itself.', ...keyMessages,
   full, busy, collectorOffAfterFailedRemoval, localSignInsOff, 'The account was removed, but its history could not be cleared.',
   'Expected a JSON request.', 'Request is too large.', 'Invalid JSON request.',
   'Codex on this computer is not signed in with a ChatGPT account.', 'The dashboard already has 20 accounts.',
@@ -588,21 +574,19 @@ if (flag('--help') || flag('-h')) {
     if (noOpen || !mac) await printLink(link);
     if (noOpen) return;
     try {
-      const page = await writeOpeningPage(dataRoot, link, web);
+      const page = await writeOpeningPage(dataRoot, pagePrefix, link, web);
       const child = spawn(mac ? 'open' : 'xdg-open', [page], { stdio: 'ignore', detached: true });
       child.unref();
       await once(child, 'spawn');
     } catch {
-      removeOpeningPages(dataRoot, link.split('#session=')[1]);
+      removeOpeningPages(dataRoot, pagePrefix, link.split('#session=')[1]);
       process.stderr.write(`Could not open a browser. Run ${commandName} serve --no-open in another terminal for a link.\n`);
       if (mac) await printLink(link);
     }
   };
-  const links = createLinks();
-  const browsers = createBrowsers({ file: resolve(dataRoot, 'usage-browsers.json'), cookie: access.cookie });
-  const requests = createRequests({ confirm: (asked) => confirmBrowser({ ...access, ...asked }) });
-  const systems = { darwin: 'mac', win32: 'windows' };
-  const system = systems[process.platform] ?? 'linux';
+  const session = createSession({ directory: dataRoot, file: resolve(dataRoot, 'usage-browsers.json'), pagePrefix, confirm: confirmBrowser, ...access });
+  const { browsers, requests, mayLast } = session;
+  const system = { darwin: 'mac', win32: 'windows' }[process.platform] ?? 'linux';
   const loginStart = createLoginStart({ programs: dirname(collectorShim), script: fileURLToPath(import.meta.url), settings: {
     ...(dataDirectory ? { SUBSET_USAGE_DATA_DIR: dataDirectory } : {}), ...(customProfiles ? { SUBSET_USAGE_PROFILES_FILE: profilesFile } : {}),
     ...(requested === undefined ? {} : { SUBSET_USAGE_PORT: String(requested) }),
@@ -612,21 +596,10 @@ if (flag('--help') || flag('-h')) {
     const state = await loginStart.state();
     return { ...state, offer: state.supported && !state.on && !state.reason && !await accounts.loginStartOffered() };
   };
-  // Devroll's `settingsAccess` holds only for the moment of its answer, so it is not kept: whatever comes to rely on it
-  // has to ask Devroll again right before. Until then no browser outlives the program.
-  const mayLast = (https) => outlivesProgram({ https });
-  /** Lets a browser in: its cookie goes to the browser, and its page key is returned for the page. */
-  async function letIn(request, response, https) {
-    const name = browserName(request.headers);
-    const { cookie, key, lasting } = await browsers.add({ name, https, lasting: mayLast(https) });
-    // 400 days is the longest that browsers keep a cookie.
-    response.setHeader('Set-Cookie', `${cookieName(access.cookie, https, port)}=${cookie}; HttpOnly; ${https ? 'Secure; ' : ''}SameSite=Strict; Path=/${lasting ? '; Max-Age=34560000' : ''}`);
-    return key;
-  }
   // The link never has the plain name over http: browsers may look for a `.localhost` name on [::1] first, where
   // another user could listen on this port and read the code. With https, only Devroll's proxy has the certificate.
   let address;
-  const openingUrl = () => `${address}/#session=${links.nonce()}`;
+  const openingUrl = () => session.openingUrl(address);
   // Two servers must not write the same files: the data directory, and the profiles and preferences.
   const details = { profilesFile, dataRoot, web };
   // Read once: an update replaces the files while this program goes on running.
@@ -659,8 +632,8 @@ if (flag('--help') || flag('-h')) {
     process.exit(1);
   }
   // The pages of a server that was killed, and at the end those of this one.
-  removeOpeningPages(dataRoot);
-  process.once('exit', () => removeOpeningPages(dataRoot));
+  removeOpeningPages(dataRoot, pagePrefix);
+  process.once('exit', () => removeOpeningPages(dataRoot, pagePrefix));
   await accounts.sweepSignIns().catch((error) => logFailure('removing abandoned sign-ins', error));
   // Not awaited: a key store that does not answer would hold the start.
   void accounts.sweepKeys().catch((error) => logFailure('removing unused keys', error));
@@ -670,64 +643,27 @@ if (flag('--help') || flag('-h')) {
   // Which hosts are the dashboard's; there from the moment that the port is known.
   let hosts;
   const server = createServer(async (request, response) => {
-    const host = request.headers.host;
-    const ownOrigin = hosts?.originOf(host);
-    if (!ownOrigin) {
+    const caller = localRequest(request, response, hosts, (host) => {
       if (request.method === 'GET' && host === `subset-usage.localhost:${port}` && !request.url?.startsWith('/api/')) movedPage(response, port);
       else response.writeHead(403).end();
-      return;
-    }
-    if (removesWorker(request, response)) return;
-    const origin = request.headers.origin;
-    if (origin && origin !== ownOrigin) { response.writeHead(403).end(); return; }
-    const { pathname: path, searchParams } = new URL(request.url ?? '/', `http://${host}`);
-    // API calls need the dashboard's own header, which a cross-site page cannot send without a
-    // CORS preflight this server never approves; browsers that report the request site are checked too.
-    if (path.startsWith('/api/') && (request.headers['x-subset-request'] !== '1' || ['cross-site', 'same-site'].includes(request.headers['sec-fetch-site']))) {
-      response.writeHead(403).end(); return;
-    }
-    const https = ownOrigin.startsWith('https:');
-    const signedIn = () => browsers.accepts(request.headers.cookie, request.headers['x-subset-session'], { https, port, name: browserName(request.headers) });
+    });
+    if (!caller) return;
+    const { path, origin, ownOrigin, https, searchParams, api } = caller;
+    const signedIn = () => session.signedIn(request, https, port);
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     // Another local page may frame only the embedded view, which has no controls and calls no API.
     const embedded = (path === '/' || path === '/index.html') && searchParams.get('embedded') === '1';
     response.setHeader('Content-Security-Policy', `default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'${embedded ? ' http://127.0.0.1:* http://localhost:*' : ''}`);
     try {
-      if (path === '/api/session' && request.method === 'POST') {
-        if (origin !== ownOrigin) { response.writeHead(403).end(); return; }
-        const nonce = (await readJson(request))?.nonce;
-        if (!links.use(nonce)) { json(response, 401, { error: 'This link was already used.' }); return; }
-        removeOpeningPages(dataRoot, nonce);
-        // A browser that is allowed already stays the one it is.
-        json(response, 200, { session: signedIn() ? request.headers['x-subset-session'] : await letIn(request, response, https) }); return;
-      }
-      if (path === '/api/access' && request.method === 'GET') {
-        json(response, 200, { browser: browserName(request.headers), command: commandName, platform: system, version }); return;
-      }
-      const askMatch = path.match(/^\/api\/browser-request(?:\/([\da-f-]{36})(\/show)?)?$/);
-      if (askMatch) {
-        if (request.method !== 'GET' && origin !== ownOrigin) { response.writeHead(403).end(); return; }
-        const [, id, again] = askMatch;
-        const sent = request.headers['x-subset-browser-request'];
-        if (!id) {
-          if (request.method !== 'POST') { response.writeHead(405).end(); return; }
-          await readJson(request);
-          const asked = requests.open({ name: browserName(request.headers) });
-          json(response, asked.id ? 201 : asked.state === 'full' ? 409 : 429, asked); return;
-        }
-        if (request.method === 'DELETE' && !again) { json(response, requests.cancel(id, sent) ? 200 : 404, {}); return; }
-        if (request.method !== (again ? 'POST' : 'GET')) { response.writeHead(405).end(); return; }
-        const answer = again ? requests.show(id, sent) : requests.answer(id, sent);
-        if (!answer) { json(response, 404, { error: 'The request was not found.' }); return; }
-        json(response, 200, !again && answer.state === 'yes' ? { state: 'yes', session: await letIn(request, response, https) } : answer); return;
-      }
-      const browser = path.startsWith('/api/') ? signedIn() : null;
-      if (path.startsWith('/api/') && !browser) { json(response, 401, { error: 'The dashboard has no session.', command: commandName }); return; }
+      if (await session.handle(request, response, caller, { port, command: commandName, version, json })) return;
+      const browser = api ? signedIn() : null;
+      if (api && !browser) { json(response, 401, { error: 'The dashboard has no session.', command: commandName }); return; }
       if (browser) onlyWhile.set(response, () => !!signedIn());
       // A browser can be removed while its request is still arriving or waits for a provider: then nothing is changed any more.
       const stillIn = () => { if (!signedIn()) throw new Error('The browser was removed.'); };
       const readBody = async () => { const value = await readJson(request); stillIn(); return value; };
+      if (await session.manageBrowsers(request, response, caller, { browser, json, readBody, settled: accounts.settled })) return;
       if (path === '/api/status' && request.method === 'GET') {
         if (!searchParams.has('quiet')) keyStore.forget();
         json(response, 200, await recordedStatus()); return;
@@ -743,9 +679,6 @@ if (flag('--help') || flag('-h')) {
       if (path === '/api/history' && request.method === 'GET') { json(response, 200, await quotaHistory.load()); return; }
       if (path === '/api/measure-history' && request.method === 'GET') { json(response, 200, await measureHistory.load()); return; }
       if (path === '/api/key-store' && request.method === 'GET') { json(response, 200, { ...await accounts.keyStoreState(), platform: system }); return; }
-      if (path === '/api/browsers' && request.method === 'GET') {
-        json(response, 200, { browsers: browsers.list().map((item) => ({ ...item, current: item.id === browser })), lasting: mayLast(https), update: false }); return;
-      }
       if (path === '/api/login-start' && request.method === 'GET') { json(response, 200, await loginStartState()); return; }
       if (path === '/api/variables' && request.method === 'GET') { json(response, 200, variables()); return; }
       if (path === '/api/profiles' && request.method === 'GET') {
@@ -788,19 +721,6 @@ if (flag('--help') || flag('-h')) {
           try { await accounts.removeKeys(keysMatch[1], stillIn); } finally { reader.forget(keysMatch[1]); }
           json(response, 200, { removed: true }); return;
         }
-        const browserMatch = path.match(/^\/api\/browsers(?:\/([\da-f-]{36}))?$/);
-        if (browserMatch && request.method === 'DELETE') {
-          const [, id] = browserMatch;
-          if (!id && (await readBody())?.confirmation !== 'others') throw new Error('Invalid settings.');
-          if (id === browser) throw new Error(notItself);
-          // They are out at once. A key that is being stored right now comes before the removal, so the answer waits for it.
-          json(response, 200, { removed: await browsers.remove(id ? [id] : browsers.list().map((item) => item.id).filter((item) => item !== browser), accounts.settled) }); return;
-        }
-        if (path === '/api/browsers/restore' && request.method === 'POST') {
-          const ids = (await readBody())?.ids;
-          if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw new Error('Invalid settings.');
-          json(response, 200, { restored: await browsers.restore(ids) }); return;
-        }
         if (path === '/api/login-start' && request.method === 'PUT') {
           const { on, offerAnswered } = await readBody() ?? {};
           if (on !== undefined ? typeof on !== 'boolean' : offerAnswered !== true) throw new Error('Invalid settings.');
@@ -823,9 +743,10 @@ if (flag('--help') || flag('-h')) {
           if (typeof body?.idempotencyKey !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.idempotencyKey)) throw new Error('Invalid reset request.');
           const profile = (await accounts.profiles()).find((item) => item.id === resetMatch[1] && adapterFor(item.provider)?.reset);
           if (!profile) throw new Error('Account was not found.');
-          await requireLocal(profile);
-          try { json(response, 200, { outcome: await withConsent(async () => { await requireLocal(profile); stillIn(); }, () => adapterFor(profile.provider).reset(profile, { idempotencyKey: body.idempotencyKey })) }); }
-          catch { await requireLocal(profile); throw new Error('Codex could not use a reset.'); }
+          const authorizeReset = async () => { await requireLocal(profile); stillIn(); };
+          await authorizeReset();
+          try { json(response, 200, { outcome: await withConsent(authorizeReset, () => adapterFor(profile.provider).reset(profile, { idempotencyKey: body.idempotencyKey })) }); }
+          catch { await authorizeReset(); throw new Error('Codex could not use a reset.'); }
           // The windows changed, also when the answer to the reset was lost.
           finally { reader.forget(profile.id); }
           return;

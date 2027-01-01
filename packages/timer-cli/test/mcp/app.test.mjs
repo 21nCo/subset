@@ -30,12 +30,15 @@ async function bundleFile(entry) {
     input: 'mcp-app-view',
     platform: 'node',
     logLevel: 'silent',
-    resolve: { extensionAlias: { '.js': ['.ts', '.js'] } },
+    // The `svelte` condition, as Vite's Svelte plugin sets it: phosphor-svelte exports its icons only under it.
+    resolve: { extensionAlias: { '.js': ['.ts', '.js'] }, conditionNames: ['svelte', 'node', 'import', 'default'] },
     plugins: [
       { name: 'entry', resolveId: (id) => (id === 'mcp-app-view' ? '\0mcp-app-view' : null), load: (id) => (id === '\0mcp-app-view' ? entry : null) },
       {
         name: 'svelte',
         transform(code, id) {
+          // Stylesheets (the shared UI tokens, the bundled fonts) are irrelevant to this behaviour test.
+          if (id.endsWith('.css')) return { code: '', moduleType: 'js' };
           if (!id.endsWith('.svelte')) return null;
           return { code: compile(code, { filename: id, generate: 'server' }).js.code, moduleType: 'js' };
         }
@@ -79,7 +82,7 @@ async function mcpSession(t) {
  * Timer server, as an MCP Apps host does, unless `refuse` returns a reason (a declined approval).
  * A call `withhold` picks still runs, but its reply waits for `release()`.
  */
-function fakeHost(mcp, { theme = 'dark' } = {}) {
+function fakeHost(mcp, { theme = 'dark', displayModes } = {}) {
   const listeners = new Set();
   const sent = [];
   const calls = [];
@@ -126,7 +129,10 @@ function fakeHost(mcp, { theme = 'dark' } = {}) {
     await null;
     if (!message.method || !('id' in message)) return;
     if (message.method === 'ui/initialize') {
-      return reply(message.id, { result: { protocolVersion: '2026-01-26', hostInfo: { name: 'fake-host', version: '1.0.0' }, hostCapabilities: { serverTools: {} }, hostContext: { theme } } });
+      return reply(message.id, { result: { protocolVersion: '2026-01-26', hostInfo: { name: 'fake-host', version: '1.0.0' }, hostCapabilities: { serverTools: {} }, hostContext: { theme, ...(displayModes ? { availableDisplayModes: displayModes } : {}) } } });
+    }
+    if (message.method === 'ui/request-display-mode') {
+      return reply(message.id, { result: { mode: message.params.mode } });
     }
     if (message.method === 'tools/call') {
       calls.push(message.params);
@@ -237,7 +243,8 @@ test('the built board.html inlines its script and styles and loads nothing (stat
   assert.equal(scripts[0][1].trim(), 'type="module"');
   assert.ok(scripts[0][2].length > 10_000, 'the board and the bridge are inlined');
   const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]);
-  assert.ok(styles.some((css) => css.includes('--timer-bg')), 'the board styles are inlined');
+  assert.ok(styles.some((css) => css.includes('--ui-color-surface-canvas')), 'the board styles and the shared UI tokens are inlined');
+  assert.ok(styles.some((css) => /@font-face\{[^}]*Twenty One Native[^}]*url\(data:font\/woff2/.test(css)), 'the typeface is inlined');
   // The markup outside the inlined code: no script src, stylesheet link, or any src or href.
   const markup = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
   assert.doesNotMatch(markup, /<script\b[^>]*\bsrc\s*=/i);
@@ -251,7 +258,7 @@ test('the built board.html inlines its script and styles and loads nothing (stat
 test('the bridge initializes with the host, renders the tool result it passes and follows the host theme', async (t) => {
   const { host, bridge, mcp } = await connectedBridge(t);
   const [init, initialized] = host.sent;
-  assert.deepEqual(init, { jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: '2026-01-26', appInfo: { name: 'subset-timer-board', version: '1.0.0' }, appCapabilities: {} } });
+  assert.deepEqual(init, { jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: '2026-01-26', appInfo: { name: 'subset-timer-board', version: '1.0.0' }, appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] } } });
   assert.deepEqual(initialized, { jsonrpc: '2.0', method: 'ui/notifications/initialized' });
   assert.equal(bridge.state().theme, 'dark');
   assert.match(rendered(bridge), /Waiting for the timers/);
@@ -306,6 +313,7 @@ test('each board action calls the matching tool with its arguments, and its repl
   assert.equal((await timer('t_adygqpxx')).runtime.status, 'paused');
   await act('resume', { id: 't_adygqpxx' }, { name: 'timer_resume', arguments: { id: 't_adygqpxx' } });
   await act('skip', { id: 't_adygqpxx' }, { name: 'timer_skip', arguments: { id: 't_adygqpxx' } });
+  await act('back', { id: 't_adygqpxx' }, { name: 'timer_back', arguments: { id: 't_adygqpxx' } });
   await act('lap', { id: 't_rcrt44q9' }, { name: 'timer_lap', arguments: { id: 't_rcrt44q9' } });
   await act('reset', { id: 't_dk1facen' }, { name: 'timer_reset', arguments: { id: 't_dk1facen' } });
   assert.equal((await timer('t_dk1facen')).runtime.status, 'idle');
@@ -620,6 +628,30 @@ test('the bridge tells the host the view size once connected, and only when it c
   bridge.sizeChanged(320, 200);
   bridge.sizeChanged(320, 260);
   assert.deepEqual(sizes(), [{ width: 320, height: 200 }, { width: 320, height: 260 }]);
+});
+
+test('expanding asks the host for fullscreen only when it offers it, and returning asks for inline', async (t) => {
+  const requests = (host) => host.sent.filter((message) => message.method === 'ui/request-display-mode').map((message) => message.params.mode);
+  const offered = await connectedBridge(t, { displayModes: ['inline', 'fullscreen'] });
+  assert.deepEqual(offered.bridge.state().displayModes, ['inline', 'fullscreen']);
+  const fullscreen = offered.bridge.requestDisplayMode('fullscreen');
+  await offered.host.idle();
+  assert.equal(await fullscreen, true);
+  const inline = offered.bridge.requestDisplayMode('inline');
+  await offered.host.idle();
+  assert.equal(await inline, true);
+  assert.deepEqual(requests(offered.host), ['fullscreen', 'inline']);
+  // A host context change can withdraw the mode; then nothing is sent.
+  offered.host.notify('ui/notifications/host-context-changed', { availableDisplayModes: ['inline'] });
+  assert.equal(await offered.bridge.requestDisplayMode('fullscreen'), false);
+  assert.deepEqual(requests(offered.host), ['fullscreen', 'inline']);
+  // The theme survives a context change that does not mention it.
+  assert.equal(offered.bridge.state().theme, 'dark');
+
+  const plain = await connectedBridge(t);
+  assert.deepEqual(plain.bridge.state().displayModes, []);
+  assert.equal(await plain.bridge.requestDisplayMode('fullscreen'), false);
+  assert.deepEqual(requests(plain.host), []);
 });
 
 test('zod is jitless before any schema is built, so the view never probes eval under a strict CSP', async (t) => {

@@ -36,6 +36,10 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
         Thread.detachNewThread { [listener, closed] in Self.serve(listener, closed: closed, info: info, board: board) }
     }
 
+    private static func reply(_ status: String, _ body: String) -> String {
+        "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+    }
+
     /// Answers one request per connection until the listener is closed.
     private static func serve(_ listener: Int32, closed: OSAllocatedUnfairLock<Int>, info: String, board: String) {
         while true {
@@ -51,7 +55,8 @@ private final class FakeVersionedDaemon: @unchecked Sendable {
                 request.append(contentsOf: buffer[..<count])
             }
             let body = request.starts(with: Data("GET /v1/daemon ".utf8)) ? info : board
-            let reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+            let unknown = request.starts(with: Data("POST /v1/ops/back ".utf8))
+            let reply = unknown ? Self.reply("404 Not Found", #"{"error":{"code":"not_found","message":"Unknown operation back."}}"#) : Self.reply("200 OK", body)
             _ = Array(reply.utf8).withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
             close(fd)
             closed.withLock { $0 += 1 }
@@ -166,4 +171,18 @@ func anOlderDaemonWithAnUnfinishedAlertOrAnUnreadableFileIsLeftAlone(scheduler: 
         }
     }
     #expect(try String(contentsOfFile: paths.state, encoding: .utf8) == content)
+}
+
+@Test func anOlderDaemonThatCannotGoBackIsSaidInTheCLIsWords() async throws {
+    let daemon = try FakeVersionedDaemon(version: "0.1.0", timerStatus: "running")
+    defer { daemon.stop() }
+    let error = await #expect(throws: DaemonError.self) {
+        try await DaemonClient(paths: daemon.paths).perform("back", OperationInput(id: "t_test"))
+    }
+    #expect(error == .olderDaemon("back"))
+    let client = try String(contentsOfFile: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../../../packages/timer-cli/src/daemon/client.mjs").standardizedFileURL.path, encoding: .utf8)
+    #expect(client.contains(try #require(error?.localizedDescription).replacingOccurrences(of: "\"back\"", with: "\"${name}\"")))
+    // It runs a timer, so it stays.
+    #expect(daemon.process.isRunning)
 }

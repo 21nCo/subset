@@ -150,7 +150,7 @@ export const timerCommands = {
   }
 };
 
-for (const operation of ['pause', 'resume', 'lap', 'skip', 'reset']) {
+for (const operation of ['pause', 'resume', 'lap', 'skip', 'back', 'reset']) {
   timerCommands[operation] = {
     options: {},
     positionals: [1, 1],

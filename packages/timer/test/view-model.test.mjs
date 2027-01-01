@@ -43,11 +43,25 @@ test('time formatting at its edges: 0, 59.9 s and 1 h', () => {
 });
 
 test('duration fields read seconds, m:ss and h:mm:ss, and write back what they read', () => {
-  const cases = { '20': 20_000, '0.5': 500, '1:30': 90_000, '0:59.9': 59_900, '90': 90_000, '1:00:00': 3_600_000, '24:00:00': 86_400_000, ' 2:05 ': 125_000 };
+  const cases = { '20': 20_000, '0.5': 500, '1:30': 90_000, '0:59.9': 59_900, '90': 90_000, '1:00:00': 3_600_000, '24:00:00': 86_400_000, ' 2:05 ': 125_000, '5m': 300_000, '1H30m30s': 5_430_000 };
   for (const [text, ms] of Object.entries(cases)) assert.equal(parseDurationText(text), ms, text);
   for (const text of ['', '   ']) assert.equal(parseDurationText(text), undefined, `blank ${JSON.stringify(text)}`);
-  for (const text of ['abc', '-5', '1:60', '1:60:00', '1::30', '5m', '1:2:3:4', '1e3']) assert.equal(parseDurationText(text), null, text);
+  for (const text of ['abc', '-5', '1:60', '1:60:00', '1::30', '5m1h', '1:2:3:4', '1e3']) assert.equal(parseDurationText(text), null, text);
   for (const ms of [500, 1_000, 20_000, 59_900, 3_600_000, 86_400_000]) assert.equal(parseDurationText(durationText(ms)), ms, String(ms));
+});
+
+test('zero durations say how much time is needed in every duration field', () => {
+  const message = 'Enter at least 1 second.';
+  const interval = emptyIntervalDraft();
+  interval.prep = '0:00';
+  interval.cooldown = '0s';
+  interval.segments[0].duration = '0';
+  assert.deepEqual(countdownSpecFrom({ ...emptyCountdownDraft(), duration: '0:00' }), {
+    ok: false, errors: { duration: message }
+  });
+  assert.deepEqual(intervalSpecFrom(interval), {
+    ok: false, errors: { prep: message, cooldown: message, 'segments.0.duration': message }
+  });
 });
 
 // The control table for every kind and state. "hidden" means the kind or the host's capabilities rule
@@ -60,7 +74,7 @@ const KINDS = {
 };
 const STATES = { idle: [], running: [['start', 0]], paused: [['start', 0], ['pause', 5_000]], finished: [['start', 0]] };
 const FINISHED_AT = { countdown: 60_000, 'countdown with laps': 60_000, interval: 250_000 };
-const row = (start, pause, resume, lap, skip, reset, remove) => ({ start, pause, resume, lap, skip, reset, remove });
+const row = (start, pause, resume, lap, skip, reset, remove) => ({ start, pause, resume, lap, skip, back: skip, reset, remove });
 const E = 'enabled';
 const D = 'disabled';
 const H = 'hidden';
@@ -123,7 +137,7 @@ test('an until countdown can start only while its time is 1 s to 24 h away', () 
   assert.equal(controlStates(timer.definition, 'idle', ALL, T0 + 120_000).start, D);
 });
 
-test('Space runs the enabled primary control, L laps and S skips, and nothing else', () => {
+test('Space runs the enabled primary control, L laps, S skips and B goes back, and nothing else', () => {
   const running = row(D, E, D, E, H, E, E);
   const key = (value) => ({ key: value });
   assert.equal(primaryControl(running), 'pause');
@@ -134,6 +148,8 @@ test('Space runs the enabled primary control, L laps and S skips, and nothing el
   assert.equal(keyControl(key('r'), running), null);
   assert.equal(keyControl(key(' '), row(D, D, D, H, H, E, E)), null);
   assert.equal(keyControl(key('S'), row(D, D, E, H, E, E, E)), 'skip');
+  assert.equal(keyControl(key('b'), row(D, E, D, H, E, E, E)), 'back');
+  assert.equal(keyControl(key('b'), running), null, 'back is hidden');
   assert.equal(keyControl(key(' '), row(E, D, D, H, D, D, E)), 'start');
 });
 
@@ -339,6 +355,7 @@ const SCENARIOS = {
   resume: () => timerAfter(STOPWATCH, [['start', 0], ['pause', 5_000]]),
   lap: () => timerAfter(STOPWATCH, [['start', 0]]),
   skip: () => timerAfter({ preset: 'tabata' }, [['start', 0]]),
+  back: () => timerAfter({ preset: 'tabata' }, [['start', 0], ['skip', 1_000]]),
   reset: () => timerAfter(STOPWATCH, [['start', 0]]),
   remove: () => timerAfter(STOPWATCH)
 };
@@ -453,7 +470,7 @@ test('a change stays shown until a board observed after it committed, from the h
 // Changes to two timers, `a` and `b`, covering every timer operation.
 const STEPS = [
   ['create', () => ({ preset: 'tabata' })], ['create', () => STOPWATCH], ['start', ([a]) => ({ id: a })], ['start', ([, b]) => ({ id: b })],
-  ['lap', ([, b]) => ({ id: b })], ['skip', ([a]) => ({ id: a })], ['pause', ([a]) => ({ id: a })], ['pause', ([, b]) => ({ id: b })],
+  ['lap', ([, b]) => ({ id: b })], ['skip', ([a]) => ({ id: a })], ['back', ([a]) => ({ id: a })], ['pause', ([a]) => ({ id: a })], ['pause', ([, b]) => ({ id: b })],
   ['resume', ([a]) => ({ id: a })], ['reset', ([, b]) => ({ id: b })], ['remove', ([, b]) => ({ id: b })]
 ];
 

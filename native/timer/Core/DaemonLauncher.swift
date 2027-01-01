@@ -20,7 +20,7 @@ public enum DaemonLauncher {
         public var errorDescription: String? {
             switch self {
             case .dataDirectory(let reason): "Could not prepare the Timer data folder: \(reason)"
-            case .spawn(let code): "Could not start the Timer daemon: \(String(cString: strerror(code)))"
+            case .spawn(let code): "Could not start Timer: \(String(cString: strerror(code)))"
             }
         }
     }

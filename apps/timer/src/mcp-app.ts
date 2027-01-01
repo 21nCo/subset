@@ -3,6 +3,9 @@
 // `ui://subset-timer/board@1`. The bridge in mcp-bridge.ts talks to the host; this file wires it to
 // the page: the host's theme, whether the view can be seen, and its size.
 import './zod-jitless.js';
+import '@21n/fonts/styles.css';
+import '@subset.dev/ui/base.css';
+import '@subset.dev/ui/schemes.css';
 import { mount } from 'svelte';
 import McpApp from './McpApp.svelte';
 import { createBridge } from './mcp-bridge.js';

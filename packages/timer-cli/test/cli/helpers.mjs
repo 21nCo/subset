@@ -42,6 +42,10 @@ export async function runCli(argv, io = {}) {
     },
     cliPath: join(PACKAGE_ROOT, 'src/cli.mjs'),
     packageRoot: PACKAGE_ROOT,
+    loadName: async () => ({
+      ensurePlainNames: async () => false,
+      attach: async ({ port }) => ({ url: `http://127.0.0.1:${port}`, urls: [], release: async () => {} })
+    }),
     ...io
   });
   return { code, stdout, stderr, json: () => JSON.parse(stdout) };

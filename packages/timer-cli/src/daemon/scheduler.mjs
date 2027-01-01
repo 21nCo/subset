@@ -32,7 +32,7 @@ const sameStretch = (mark, stretch) => mark.startedAt === stretch.startedAt && m
  * Turns running timers' transitions into alerts. For each running stretch it keeps a mark: the
  * time, on that stretch's own timeline, through which its transitions have been handled. A mark
  * only moves forward, so a wall clock set back never repeats an alert, and a stretch that begins
- * (a start, resume or skip) is marked from the moment of the operation, so a skip never fires what
+ * (a start, resume, skip or back) is marked from the moment of the operation, so a skip never fires what
  * it jumped over. It arms one timeout for the earliest upcoming transition across running timers
  * (at most `REARM_MS` ahead).
  *

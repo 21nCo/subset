@@ -205,9 +205,36 @@ export function schemeFrom(source: string): Scheme {
   return { source, label: entry.label, mode: entry.isDark ? 'dark' : 'light', colors };
 }
 
-/** The scheme families Subset offers, Default first (Nucleum's default family: blue light, Oxide dark). */
+// The Default dark scheme uses Usage's blue accent on neutral surfaces.
+const defaultDark = schemeFrom('clean_tidyoxide_dark');
+Object.assign(defaultDark.colors, {
+  'surface-canvas': 'hsl(240 5% 7%)',
+  'surface-raised': 'hsl(240 5% 10%)',
+  'surface-sunken': 'hsl(240 5% 14%)',
+  'surface-overlay': 'hsl(240 5% 10%)',
+  'surface-hover': 'hsl(240 5% 17%)',
+  'text-primary': 'hsl(0 0% 93%)',
+  'text-secondary': 'hsl(0 0% 75%)',
+  'text-muted': 'hsl(0 0% 60%)',
+  'text-disabled': 'hsl(0 0% 48%)',
+  'border-subtle': 'hsl(240 4% 15%)',
+  'border-default': 'hsl(240 4% 18%)',
+  'border-strong': 'hsl(240 4% 27%)',
+  'accent-solid': 'hsl(217 72% 52%)',
+  'accent-subtle': 'hsl(217 45% 22%)',
+  'accent-soft': 'hsl(217 40% 16%)',
+  'accent-contrast': 'hsl(0 0% 100%)',
+  'accent-on-soft': 'hsl(0 0% 93%)',
+  'accent-text': 'hsl(217 80% 70%)',
+  'frame-surface': 'hsl(240 5% 10%)',
+  'frame-text': 'hsl(0 0% 93%)',
+  'frame-border': 'hsl(240 4% 18%)',
+  'frame-accent': 'hsl(217 72% 52%)',
+});
+
+/** The scheme families Subset offers, Default first. */
 export const SCHEME_FAMILIES: readonly SchemeFamily[] = [
-  { id: 'default', label: 'Default', light: schemeFrom('clean_tidyblue_light'), dark: schemeFrom('clean_tidyoxide_dark') },
+  { id: 'default', label: 'Default', light: schemeFrom('clean_tidyblue_light'), dark: defaultDark },
   { id: 'mono', label: 'Mono', light: schemeFrom('clean_tidymono_light'), dark: schemeFrom('clean_tidyoxide_dark') },
   { id: 'graphite', label: 'Graphite', light: schemeFrom('clean_graphite_light'), dark: schemeFrom('clean_graphite_dark') },
   { id: 'solarized', label: 'Solarized', light: schemeFrom('clean_solarized_light'), dark: schemeFrom('clean_solarized_dark') }

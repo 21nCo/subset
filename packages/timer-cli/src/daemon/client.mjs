@@ -5,6 +5,7 @@ import { createConnection } from 'node:net';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { OPERATION_NAMES } from '@subset.dev/timer-core';
 import { holderAlive, readLock } from './lock.mjs';
 import { daemonPaths, ensureDataDir, resolveDataDir } from './paths.mjs';
 import { StoreTooNewError, refuseNewerStore } from './store.mjs';
@@ -125,6 +126,16 @@ function parseEvents(onEvent) {
       onEvent({ event, data: parsed });
     }
   };
+}
+
+/**
+ * `reply` to operation `name`, unless the daemon does not know an operation this version has. That daemon is an
+ * older one an update left running because a timer runs (see `retireOlder`), so the reply says what to do.
+ */
+function explainOlderDaemon(name, reply) {
+  if (reply.status !== 404 || !OPERATION_NAMES.includes(name) || reply.body?.error?.message !== `Unknown operation ${name}.`) return reply;
+  const message = `An older version of Timer is still running and cannot do "${name}". The update takes effect when no timer runs: pause the running timers or let them finish, then try again.`;
+  return { status: 409, body: { error: { code: 'invalid_state', message } } };
 }
 
 function checked(reply) {
@@ -358,19 +369,21 @@ export function createClient({
 
   /**
    * Runs `attempt`, starting a daemon first when none is listening, the one there is shutting down,
-   * or it was an older one that is idle.
+   * or it was an older one that is idle. Check permission at each dispatch after those waits.
    */
-  async function withDaemon(attempt) {
+  async function withDaemon(attempt, authorize) {
     retiring ??= retireOlder().finally(() => {
       retiring = null;
     });
     await retiring;
+    authorize?.();
     try {
       return checked(await attempt());
     } catch (error) {
       if (!isNotListening(error) && !(error instanceof ShuttingDownError)) throw unavailable(error);
     }
     await ensureDaemon();
+    authorize?.();
     try {
       return checked(await attempt());
     } catch (error) {
@@ -379,14 +392,14 @@ export function createClient({
   }
 
   /** `{ status, body }` for one request, starting the daemon if needed. */
-  const request = (method, path, body) => withDaemon(() => socketRequest(paths.socket, method, path, body));
+  const request = (method, path, body, authorize) => withDaemon(() => socketRequest(paths.socket, method, path, body), authorize);
 
   /**
    * Subscribes to `/v1/events`. Resolves once connected with `{ close, done }`; `done` settles
    * when the stream ends.
    */
-  function events(onEvent) {
-    return withDaemon(() => openEventStream(paths.socket, onEvent));
+  function events(onEvent, authorize) {
+    return withDaemon(() => openEventStream(paths.socket, onEvent), authorize);
   }
 
   return {
@@ -394,9 +407,9 @@ export function createClient({
     request,
     events,
     ensureDaemon: () => withDaemon(() => socketRequest(paths.socket, 'GET', '/v1/daemon')),
-    timers: () => request('GET', '/v1/timers'),
-    presets: () => request('GET', '/v1/presets'),
-    op: (name, input) => request('POST', `/v1/ops/${encodeURIComponent(name)}`, input ?? {}),
+    timers: (authorize) => request('GET', '/v1/timers', undefined, authorize),
+    presets: (authorize) => request('GET', '/v1/presets', undefined, authorize),
+    op: async (name, input, authorize) => explainOlderDaemon(name, await request('POST', `/v1/ops/${encodeURIComponent(name)}`, input ?? {}, authorize)),
     status: () => socketRequest(paths.socket, 'GET', '/v1/daemon'),
     shutdown: () => socketRequest(paths.socket, 'POST', '/v1/shutdown')
   };

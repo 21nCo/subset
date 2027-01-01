@@ -21,7 +21,16 @@
   {#if view.toolError}
     <p class="error" role="alert">{view.toolError}</p>
   {:else if view.result}
-    <TimerBoard result={view.result} actions={bridge.actions} capabilities={{ create: true, destructive: true }} density="compact" />
+    <!-- The host's theme sets the mode; other appearance choices last for this view only. Expanding asks the host for fullscreen. -->
+    <TimerBoard
+      result={view.result}
+      actions={bridge.actions}
+      capabilities={{ create: true, destructive: true }}
+      density="compact"
+      appearance={{ mode: view.theme ?? 'system' }}
+      onexpandedchange={(expanded) => void bridge.requestDisplayMode(expanded ? 'fullscreen' : 'inline')}
+      pageKeys
+    />
   {:else}
     <p class="status" role="status">Waiting for the timers…</p>
   {/if}

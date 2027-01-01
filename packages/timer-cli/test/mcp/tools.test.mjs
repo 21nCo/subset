@@ -6,8 +6,8 @@ import { McpFnTestClient, assertManifestContract, validateMcpFnSchemaPortability
 import { BUILT_IN_PRESET_IDS, schemas } from '@subset.dev/timer-core';
 import { defineTimerMcpServer } from '../../src/mcp/server.mjs';
 import { DaemonUnavailableError, createClient } from '../../src/daemon/index.mjs';
-import { FIXTURES, cliDaemon } from '../cli/helpers.mjs';
-import { tempDataDir } from '../daemon/helpers.mjs';
+import { FIXTURES, cliDaemon, refuseSpawn } from '../cli/helpers.mjs';
+import { OLDER_DAEMON_MESSAGE, daemonBeforeBack, tempDataDir } from '../daemon/helpers.mjs';
 
 const fixture = (name) => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8'));
 const agentResult = fixture('agent-result.json');
@@ -15,7 +15,7 @@ const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.me
 
 const READS = ['timer_get', 'timer_list', 'timer_presets'];
 const DESTRUCTIVE = ['timer_preset_remove', 'timer_remove', 'timer_reset'];
-const TOOLS = [...READS, 'timer_lap', 'timer_pause', 'timer_preset_save', 'timer_resume', 'timer_skip', 'timer_start', ...DESTRUCTIVE].sort();
+const TOOLS = [...READS, 'timer_back', 'timer_lap', 'timer_pause', 'timer_preset_save', 'timer_resume', 'timer_skip', 'timer_start', ...DESTRUCTIVE].sort();
 
 /** An MCP client connected in memory to the Timer server, over an in-process daemon on a fake clock. */
 async function mcpSession(t, { client: wrap = (client) => client, ...options } = {}) {
@@ -48,7 +48,7 @@ function assertWrite(result, id) {
   return board;
 }
 
-test('tools/list returns the 12 tools with their schemas, annotations and descriptions', async (t) => {
+test('tools/list returns the 13 tools with their schemas, annotations and descriptions', async (t) => {
   const { mcp, declaration } = await mcpSession(t);
   const tools = await assertManifestContract(mcp, declaration.manifest(), { expectedToolNames: TOOLS });
   assert.deepEqual(tools.map((tool) => tool.name).sort(), TOOLS);
@@ -207,6 +207,13 @@ test('each write tool changes the daemon state and returns the board with the af
   assertWrite(await call('timer_skip', { id: 't_adygqpxx' }), 't_adygqpxx');
   assert.ok((await timer('t_adygqpxx')).runtime.skippedMs > before);
 
+  // Right after the skip, back returns to the step before it; the tool's reply names the timer.
+  const skippedTo = (await timer('t_adygqpxx')).projection.step.index;
+  const wentBack = await call('timer_back', { id: 't_adygqpxx' });
+  assertWrite(wentBack, 't_adygqpxx');
+  assert.match(wentBack.content[0].text, /^Went back in Tabata \(t_adygqpxx\)\. Ends at /);
+  assert.equal((await timer('t_adygqpxx')).projection.step.index, skippedTo - 1);
+
   assertWrite(await call('timer_lap', { id: 't_rcrt44q9' }), 't_rcrt44q9');
   assert.equal((await timer('t_rcrt44q9')).runtime.laps.length, 3);
 
@@ -311,6 +318,7 @@ test('invalid inputs return isError with the SET-74 or daemon code and change no
   assertError(await call('timer_resume', { id: 't_adygqpxx' }), 'invalid_state');
   assertError(await call('timer_lap', { id: 't_adygqpxx' }), 'invalid_state');
   assertError(await call('timer_skip', { id: 't_rcrt44q9' }), 'invalid_state');
+  assertError(await call('timer_back', { id: 't_rcrt44q9' }), 'invalid_state');
   assertError(await call('timer_start', { until: new Date(Date.UTC(2026, 9, 21, 9)).toISOString() }), 'invalid_input');
   assertError(await call('timer_preset_remove', { name: 'tabata' }), 'invalid_state');
   assertError(await call('timer_preset_remove', { id: 'p_00000000' }), 'not_found');
@@ -355,7 +363,7 @@ test('a write whose later read fails says the change was made, so it is not repe
   const error = assertError(result, 'daemon_unavailable');
   const [timer] = (await op('list', {})).body.timers;
   assert.equal(error.affectedTimerId, timer.definition.id);
-  assert.match(error.message, new RegExp(`^Started Tea \\(${timer.definition.id}\\)\\. Ends at .+ Reading the timers afterwards failed: The Timer daemon could not be reached or started\\.`));
+  assert.match(error.message, new RegExp(`^Started Tea \\(${timer.definition.id}\\)\\. Ends at .+ Reading the timers afterwards failed: Timer is not answering\\.`));
   assert.doesNotMatch(JSON.stringify(result), /somewhere/);
   assert.ok(logs.some((line) => line.includes('/somewhere/daemon.sock')));
 });
@@ -367,4 +375,12 @@ test('results never carry the data directory or socket path', async (t) => {
     await call('timer_start', { durationSeconds: 60 }), await call('timer_pause', { id: 't_00000000' })
   ];
   for (const result of results) assert.ok(!JSON.stringify(result).includes(dataDir), JSON.stringify(result));
+});
+
+test('timer_back with a running daemon from before it says when the update takes effect', async (t) => {
+  const { daemon } = await cliDaemon(t, { fixture: true });
+  const client = createClient({ dataDir: await daemonBeforeBack(t, daemon), spawn: refuseSpawn });
+  const mcp = await McpFnTestClient.connect(defineTimerMcpServer({ client }).createServer());
+  t.after(() => mcp.close());
+  assert.equal(assertError(await mcp.callTool('timer_back', { id: 't_adygqpxx' }), 'invalid_state').message, OLDER_DAEMON_MESSAGE);
 });

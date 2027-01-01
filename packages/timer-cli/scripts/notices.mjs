@@ -12,12 +12,17 @@ const INLINED = { '@mcpfn/core': ['@modelcontextprotocol/sdk', 'zod', 'zod-to-js
  * The directory of `name` as Node resolves it for the package in `dir`: its own node_modules
  * first, then each enclosing one, so a nested copy wins over a different hoisted one.
  */
-export async function dependencyDir(dir, name) {
+export async function dependencyDir(dir, name, { optional = false } = {}) {
   for (let from = dir; ; from = path.dirname(from)) {
     const candidate = path.join(from, 'node_modules', name);
-    if (await stat(path.join(candidate, 'package.json')).then(() => true, () => false)) return candidate;
-    if (path.dirname(from) === from) throw new Error(`Cannot find ${name}, a dependency of ${dir}.`);
+    if (await stat(path.join(candidate, 'package.json')).then(() => true, (error) => {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+      return false;
+    })) return candidate;
+    if (path.dirname(from) === from) break;
   }
+  if (optional) return null;
+  throw new Error(`Cannot find ${name}, a dependency of ${dir}.`);
 }
 
 /** The MIT licence text after its copyright line, as the upstream repositories below ship it. */

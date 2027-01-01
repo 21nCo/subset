@@ -173,6 +173,8 @@ function operationCases(store) {
     ['lap an interval timer', 'lap', { id: ids.Tabata }],
     ['skip to the next segment', 'skip', { id: ids.Tabata }],
     ['skip a stopwatch', 'skip', { id: ids.Run }],
+    ['go back to the start of the segment', 'back', { id: ids.Tabata }],
+    ['go back on a stopwatch', 'back', { id: ids.Run }],
     ['reset a finished timer', 'reset', { id: ids.Stretch }],
     ['remove a timer', 'remove', { id: ids.Run }],
     ['remove an unknown timer', 'remove', { id: 't_zzzzzzzz' }],

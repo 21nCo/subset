@@ -129,7 +129,7 @@ test('every timer change and get result carries the time the host ran it', async
     const { observedAt, ...withoutTime } = passed[0].result;
     assert.equal(validator(schemas.outputs[operation])(withoutTime), false, `${operation} result without observedAt`);
   }
-  assert.deepEqual(timerOperations.filter((name) => OPERATION_WRITE_CLASS[name] !== 'read'), ['create', 'start', 'pause', 'resume', 'lap', 'skip', 'reset', 'remove']);
+  assert.deepEqual(timerOperations.filter((name) => OPERATION_WRITE_CLASS[name] !== 'read'), ['create', 'start', 'pause', 'resume', 'lap', 'skip', 'back', 'reset', 'remove']);
 });
 
 test('the JSON Schemas and the board refuse the same snapshots that break the stored timer rules', async () => {
@@ -182,4 +182,18 @@ test('the create and start selector schemas agree with the runtime for every com
     }
   }
   assert.equal(checked, 81 + 27);
+});
+
+test('view props may carry an appearance with known modes and timer styles, and nothing else', async () => {
+  const valid = validator(schemas.viewProps);
+  const props = await readFixture('view-props.json');
+  for (const appearance of [{}, { mode: 'dark' }, { timerStyle: 'ring' }, { family: 'graphite', mode: 'system', timerStyle: 'display' }, { family: 'from-a-newer-version' }]) {
+    assert.equal(valid({ ...props, appearance }), true, JSON.stringify(appearance));
+  }
+  assert.equal(valid({ ...props, pageKeys: true }), true);
+  assert.equal(valid({ ...props, pageKeys: false }), true);
+  assert.equal(valid({ ...props, pageKeys: 'yes' }), false);
+  for (const appearance of [{ mode: 'sepia' }, { timerStyle: 'flip' }, { family: '' }, { family: 'x'.repeat(41) }, { colour: 'red' }, 'dark']) {
+    assert.equal(valid({ ...props, appearance }), false, JSON.stringify(appearance));
+  }
 });

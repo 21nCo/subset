@@ -1,22 +1,25 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
-import { createServer, Server } from 'node:net';
+import { createServer as createHttpServer, request } from 'node:http';
+import { createServer, Server, Socket } from 'node:net';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { build } from 'rolldown';
+import { freePort } from '../../../scripts/fixtures/serve-on-free-port.mjs';
 import { createClient } from '../src/daemon/index.mjs';
-import { openingPage } from '../src/opening-page.mjs';
-import { startWebServer, PortInUseError } from '../src/serve.mjs';
+import { removeOpeningPages, writeOpeningPage } from '@subset.dev/local-access/opening-page';
+import { startWebServer, PAGE_PREFIX, PortInUseError } from '../src/serve.mjs';
 import { PACKAGE_ROOT, refuseSpawn, runCli } from './cli/helpers.mjs';
-import { eventually, startTestDaemon, tempDataDir, within } from './daemon/helpers.mjs';
+import { OLDER_DAEMON_MESSAGE, daemonBeforeBack, eventually, startTestDaemon, tempDataDir, within } from './daemon/helpers.mjs';
 
 // The package test script builds dist/cli.mjs and copies the built board into web/ first.
 const WEB_DIR = join(PACKAGE_ROOT, 'web');
 const CLI = join(PACKAGE_ROOT, 'dist/cli.mjs');
-const PAGE = { 'x-subset-timer': '1' };
+const PAGE = { 'x-subset-request': '1' };
+const isolatedEnv = (dataDir) => ({ PATH: process.env.PATH, HOME: dataDir, XDG_DATA_HOME: dataDir, XDG_STATE_HOME: dataDir,
+  SUBSET_TIMER_DATA_DIR: dataDir, SUBSET_TIMER_ALERTS: 'off' });
 
 /** Holds a 127.0.0.1 port, so a server trying it finds it in use. Released after the test. */
 async function busyPort(t) {
@@ -24,14 +27,6 @@ async function busyPort(t) {
   await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => blocker.close(resolve)));
   return blocker.address().port;
-}
-
-async function freePort() {
-  const probe = createServer();
-  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const { port } = probe.address();
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
 }
 
 /** One request to the web host with exact headers (a Host or Origin fetch would rewrite). */
@@ -57,17 +52,17 @@ function send(port, { method = 'GET', path = '/', headers = {}, body, raw } = {}
 }
 
 /** The token in a board URL's fragment. */
-const tokenOf = (url) => new URLSearchParams(new URL(url).hash.slice(1)).get('token');
-const BOARD_URL = /^http:\/\/127\.0\.0\.1:(\d+)\/#token=[\w-]{43}$/;
+const tokenOf = (url) => new URLSearchParams(new URL(url).hash.slice(1)).get('session');
+const BOARD_URL = /^http:\/\/127\.0\.0\.1:(\d+)\/#session=[\w-]{43}$/;
 
 /** Posts a token as the page does. */
-const postToken = (port, token, headers = {}) => send(port, { method: 'POST', path: '/api/session', headers: { ...PAGE, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json', ...headers }, body: { token } });
+const postToken = (port, token, headers = {}) => send(port, { method: 'POST', path: '/api/session', headers: { ...PAGE, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json', ...headers }, body: { nonce: token } });
 
 /** Trades the board URL's token for a session, as the page does; resolves the headers of its later requests. */
 async function signIn(port, url, headers) {
   const reply = await postToken(port, tokenOf(url), headers);
-  assert.equal(reply.status, 204, reply.text);
-  return { ...PAGE, cookie: reply.headers['set-cookie'][0].split(';')[0], 'x-subset-session': reply.headers['x-subset-session'] };
+  assert.equal(reply.status, 200, reply.text);
+  return { ...PAGE, cookie: reply.headers['set-cookie'][0].split(';')[0], 'x-subset-session': reply.json.session };
 }
 
 /** A change from the page: its headers and this server's Origin. */
@@ -123,7 +118,8 @@ async function servedDaemon(t, options = {}) {
   const client = createClient({ dataDir: daemon.dataDir, spawn: refuseSpawn });
   const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort(), ...options });
   t.after(() => host.close());
-  return { ...daemon, host, port: host.port, page: await signIn(host.port, host.url) };
+  const link = host.openingUrl();
+  return { ...daemon, host, port: host.port, link, page: await signIn(host.port, link) };
 }
 
 test('the server binds 127.0.0.1, a busy default port moves to the next free one, and --port requires its own', async (t) => {
@@ -133,15 +129,52 @@ test('the server binds 127.0.0.1, a busy default port moves to the next free one
   t.after(() => host.close());
   assert.equal(host.server.address().address, '127.0.0.1');
   assert.ok(host.port > busy, `expected a port after ${busy}, got ${host.port}`);
-  assert.equal(BOARD_URL.exec(host.url)?.[1], String(host.port), 'the URL names the port and carries a token');
+  assert.equal(BOARD_URL.exec(host.openingUrl())?.[1], String(host.port), 'the URL names the port and carries a token');
   await assert.rejects(startWebServer({ client, webDir: WEB_DIR, port: busy, strictPort: true }), PortInUseError);
 });
 
+test('the first state carries the headers when the daemon accepts the stream before sending a frame', async (t) => {
+  const dataDir = tempDataDir(t);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const accepting = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const upstream = createHttpServer(async (incoming, response) => {
+    if (incoming.url !== '/v1/events') {
+      response.writeHead(200).end('{}');
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.flushHeaders();
+    accepting.resolve();
+    await release.promise;
+    response.end('event: state\ndata: {"structuredContent":{"timers":[]}}\n\n');
+  });
+  await new Promise((resolve) => upstream.listen(join(dataDir, 'daemon.sock'), resolve));
+  const client = createClient({ dataDir, spawn: refuseSpawn });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(async () => {
+    release.resolve();
+    await host.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  });
+  const stream = openEvents(host.port, await signIn(host.port, host.openingUrl()));
+  await within(accepting.promise, 5_000, 'the daemon to accept the stream');
+  const beforeState = await Promise.race([
+    stream.connected.then(() => 'headers'),
+    new Promise((resolve) => setTimeout(resolve, 50, 'waiting'))
+  ]);
+  assert.equal(beforeState, 'waiting');
+  release.resolve();
+  await stream.waitFor((events) => events.some(({ event }) => event === 'state'), 'the delayed state');
+  assert.equal((await stream.connected).statusCode, 200);
+  await eventually(() => stream.ended);
+});
+
 test('/api/* needs the page header, its own host and origin even with a session, and sends no CORS headers', async (t) => {
-  const { port, host, daemon, page } = await servedDaemon(t);
+  const { port, host, daemon, page, link } = await servedDaemon(t);
   const own = `http://127.0.0.1:${port}`;
   const { cookie } = page;
-  const session = (headers) => send(port, { method: 'POST', path: '/api/session', headers, body: { token: tokenOf(host.url) } });
+  const session = (headers) => send(port, { method: 'POST', path: '/api/session', headers, body: { nonce: tokenOf(link) } });
   const refused = {
     'no header': await send(port, { path: '/api/timers', headers: { cookie } }),
     'cross-origin Origin': await send(port, { path: '/api/timers', headers: { ...page, origin: 'http://evil.example' } }),
@@ -150,7 +183,7 @@ test('/api/* needs the page header, its own host and origin even with a session,
     'a Host without the port': await send(port, { path: '/api/timers', headers: { ...page, host: '127.0.0.1' } }),
     'a change without Origin': await send(port, { method: 'POST', path: '/api/ops/create', headers: page, body: { timer: { kind: 'stopwatch' } } }),
     'a change from another origin': await send(port, { method: 'POST', path: '/api/ops/create', headers: { ...page, origin: 'http://localhost:1' }, body: { timer: { kind: 'stopwatch' } } }),
-    'a preflight': await send(port, { method: 'OPTIONS', path: '/api/ops/create', headers: { origin: 'http://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'x-subset-timer' } }),
+    'a preflight': await send(port, { method: 'OPTIONS', path: '/api/ops/create', headers: { origin: 'http://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'x-subset-request' } }),
     'events without the header': await send(port, { path: '/api/events', headers: { cookie } }),
     'the right token without the header': await session({ origin: own }),
     'the right token without Origin': await session(PAGE),
@@ -173,8 +206,8 @@ test('/api/* needs the page header, its own host and origin even with a session,
 });
 
 test('/api/* refuses the page headers alone, and gives a session only for this run\'s token', async (t) => {
-  const { port, host, daemon, page } = await servedDaemon(t);
-  const token = tokenOf(host.url);
+  const { port, host, daemon, page, link } = await servedDaemon(t);
+  const token = tokenOf(link);
   const [name, session] = page.cookie.split('=');
 
   // What was enough without a session: the page header and this server's Origin.
@@ -190,7 +223,7 @@ test('/api/* refuses the page headers alone, and gives a session only for this r
     'an empty value': `${name}=`,
     'the start of the session': `${name}=${session.slice(0, -1)}`,
     'the token instead of the session': `${name}=${token}`,
-    'another port\'s cookie': `subset-timer-1=${session}`,
+    'another port\'s cookie': `subset_timer_1=${session}`,
     'no name': session
   };
   for (const [what, cookie] of Object.entries(wrongCookies)) {
@@ -209,27 +242,29 @@ test('/api/* refuses the page headers alone, and gives a session only for this r
 
   const wrongTokens = {
     'a missing token': { body: {} },
-    'no body': { body: undefined, raw: '' },
+    'no body': { body: undefined, raw: '', status: 400 },
     'null': { body: null },
-    'a wrong token': { body: { token: 'not-the-token' } },
-    'the start of the token': { body: { token: token.slice(0, -1) } },
-    'a token that is not text': { body: { token: [token] } },
-    'the session instead of the token': { body: { token: session } }
+    'a wrong token': { body: { nonce: 'not-the-token' } },
+    'the start of the token': { body: { nonce: token.slice(0, -1) } },
+    'a token that is not text': { body: { nonce: [token] } },
+    'the session instead of the token': { body: { nonce: session } }
   };
-  for (const [what, { body, raw }] of Object.entries(wrongTokens)) {
-    const reply = await send(port, { method: 'POST', path: '/api/session', headers: { ...PAGE, origin: `http://127.0.0.1:${port}` }, body, raw });
-    assert.equal(reply.status, 401, what);
+  for (const [what, { body, raw, status = 401 }] of Object.entries(wrongTokens)) {
+    const reply = await send(port, { method: 'POST', path: '/api/session', headers: { ...PAGE, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' }, body, raw });
+    assert.equal(reply.status, status, what);
     assert.equal(reply.headers['set-cookie'], undefined, what);
-    assert.equal(reply.headers['x-subset-session'], undefined, what);
+    assert.equal(reply.json?.session, undefined, what);
   }
 
-  // The app may open the same URL again in another browser, so the token works for the whole run.
-  for (const attempt of ['first', 'second']) {
-    const reply = await postToken(port, token);
-    assert.equal(reply.status, 204, attempt);
-    assert.equal(reply.text, '', attempt);
-    assert.deepEqual(reply.headers['set-cookie'][0].split('; '), [`${name}=${session}`, 'HttpOnly', 'SameSite=Strict', 'Path=/'], attempt);
-  }
+  // The link can only be used once. A fresh link gives each browser its own grant.
+  const replay = await postToken(port, token);
+  assert.equal(replay.status, 401);
+  assert.equal(replay.headers['set-cookie'], undefined);
+  const second = await postToken(port, tokenOf(host.openingUrl()));
+  assert.equal(second.status, 200);
+  assert.match(second.headers['set-cookie'][0], new RegExp(`^${name}=[\\w-]{43}; HttpOnly; SameSite=Strict; Path=/$`));
+  assert.notEqual(second.headers['set-cookie'][0].split(';')[0], page.cookie);
+  assert.notEqual(second.json.session, key);
   assert.notEqual(session, token);
   // Another local server's cookies, one of the same name among them, do not hide the page's own.
   const crowded = `theme=dark; ${name}=planted; ${page.cookie}`;
@@ -246,9 +281,9 @@ test('/api/* refuses the page headers alone, and gives a session only for this r
 test('each run has its own token and session', async (t) => {
   const first = await servedDaemon(t);
   const second = await servedDaemon(t);
-  assert.notEqual(tokenOf(first.host.url), tokenOf(second.host.url));
-  assert.equal((await postToken(second.port, tokenOf(first.host.url))).status, 401);
-  const borrowed = first.page.cookie.replace(`-${first.port}=`, `-${second.port}=`);
+  assert.notEqual(tokenOf(first.link), tokenOf(second.link));
+  assert.equal((await postToken(second.port, tokenOf(first.host.openingUrl()))).status, 401);
+  const borrowed = first.page.cookie.replace(`_${first.port}=`, `_${second.port}=`);
   assert.equal((await send(second.port, { path: '/api/timers', headers: { ...first.page, cookie: borrowed } })).status, 401);
 });
 
@@ -299,16 +334,16 @@ test('the page takes its session from the URL, follows the daemon, and says when
     hashChanged();
     assert.equal(reloads, 0);
     // The board's URL pasted into the open tab changes only its fragment, so the page loads itself again.
-    globalThis.location = address(host.url);
+    globalThis.location = address(host.openingUrl());
     hashChanged();
     assert.equal(reloads, 1);
   }), 'no-session', 'without the token');
   await assert.rejects(actions.invoke('create', { timer: { kind: 'stopwatch' } }), /Open the board again/);
-  assert.equal(await load(`${origin}/#token=not-the-token`), 'no-session', 'with a wrong token');
+  assert.equal(await load(`${origin}/#session=not-the-token`), 'no-session', 'with a wrong token');
   assert.equal(globalThis.location.hash, '', 'a refused token leaves the address bar');
   assert.equal(daemon.store.timers.length, 0);
 
-  assert.equal(await load(host.url, async (states) => {
+  assert.equal(await load(host.openingUrl(), async (states) => {
     assert.equal(globalThis.location.hash, '', 'the token leaves the address bar');
     await actions.invoke('create', { timer: { kind: 'stopwatch' } });
     await eventually(() => states.at(-1)?.timers.length === 1);
@@ -332,7 +367,7 @@ test('a host on port 80 accepts the portless Host and Origin browsers send, and 
   t.after(() => host.close());
   assert.equal(host.port, 80);
   const port = host.server.address().port;
-  const page = await signIn(port, host.url, { host: '127.0.0.1', origin: 'http://127.0.0.1' });
+  const page = await signIn(port, host.openingUrl(), { host: '127.0.0.1', origin: 'http://127.0.0.1' });
   // http://127.0.0.1/ sends Host 127.0.0.1 and Origin http://127.0.0.1: browsers drop the default port.
   for (const name of ['127.0.0.1', '127.0.0.1:80', 'localhost', 'localhost:80']) {
     assert.equal((await send(port, { headers: { host: name } })).status, 200, name);
@@ -391,13 +426,40 @@ test('the event stream carries a state event after an operation and lets go of t
   await eventually(() => daemon.subscriberCount === 0);
 });
 
+test('the first state leaves in one write with the headers of the event stream', async (t) => {
+  const { port, page } = await servedDaemon(t);
+  // Each _write or _writev of a socket is one write to the system. WebKit can hold back a small second one.
+  const writes = [];
+  const record = (socket, chunks) => {
+    if (socket.localPort === port) writes.push(Buffer.concat(chunks.map(({ chunk, encoding }) => Buffer.from(chunk, encoding))).toString('utf8'));
+  };
+  const { _write, _writev } = Socket.prototype;
+  t.after(() => Object.assign(Socket.prototype, { _write, _writev }));
+  Socket.prototype._write = function (chunk, encoding, done) {
+    record(this, [{ chunk, encoding }]);
+    return _write.call(this, chunk, encoding, done);
+  };
+  Socket.prototype._writev = function (chunks, done) {
+    record(this, chunks);
+    return _writev.call(this, chunks, done);
+  };
+  // The daemon's first state must be there before the headers go, each time.
+  for (let time = 1; time <= 5; time += 1) {
+    writes.length = 0;
+    const stream = openEvents(port, page);
+    await stream.waitFor((events) => events.length > 0, 'the first state');
+    stream.close();
+    assert.match(writes[0], /^HTTP\/1\.1 200 OK\r\n[^]*\r\n\r\n[^]*event: state\ndata: \{.*\}\n\n/, `stream ${time}`);
+  }
+});
+
 test('a daemon that cannot be reached is a 503, and closing the host ends open streams', async (t) => {
   // No daemon is listening and this client may not start one.
   const client = createClient({ dataDir: tempDataDir(t), spawn: refuseSpawn });
   const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
   t.after(() => host.close());
   // Signing in needs no daemon.
-  const headers = await signIn(host.port, host.url);
+  const headers = await signIn(host.port, host.openingUrl());
   for (const path of ['/api/timers', '/api/presets', '/api/events']) {
     const reply = await send(host.port, { path, headers });
     assert.equal(reply.status, 503, path);
@@ -434,23 +496,25 @@ test('serve prints its URL, opens the browser unless --no-open, and stops when a
   for (const noOpen of [false, true]) {
     const port = await freePort();
     const opened = [];
+    let stdout = '';
     let stop;
     const stopped = new Promise((resolve) => (stop = resolve));
     const running = runCli(['serve', '--port', String(port), '--json', ...(noOpen ? ['--no-open'] : [])], {
       client,
+      stdout: (text) => { stdout += text; },
       openUrl: (url) => opened.push(url),
       untilStopped: async () => {
         assert.equal((await send(port)).status, 200);
         await stopped;
       }
     });
-    await eventually(() => opened.length > 0 || noOpen);
+    await eventually(() => stdout !== '' && (noOpen || opened.length > 0));
     stop();
     const result = await running;
     assert.equal(result.code, 0, result.stderr);
     // The process that started serve gets the URL the browser is opened on, with this run's token.
-    const { url, ...rest } = result.json();
-    assert.deepEqual(rest, { port });
+    const { url, ...rest } = JSON.parse(stdout);
+    assert.deepEqual(rest, { port, address: `http://127.0.0.1:${port}` });
     assert.equal(BOARD_URL.exec(url)?.[1], String(port));
     assert.deepEqual(opened, noOpen ? [] : [url]);
     assert.equal(result.stderr, '');
@@ -475,19 +539,23 @@ for (const platform of ['darwin', 'linux']) {
       process.env.PATH = PATH;
     });
     const client = createClient({ dataDir, spawn: refuseSpawn });
-    const pages = () => readdirSync(dataDir).filter((name) => name.startsWith('open-'));
+    const pages = () => readdirSync(dataDir).filter((name) => name.startsWith('timer-open-'));
     /** Runs `serve`, calls `during` once it is up, then stops it. Returns the printed link. */
     const serve = async (during) => {
       const port = await freePort();
-      const result = await runCli(['serve', '--port', String(port), '--json'], { client, untilStopped: () => during(port) });
+      let output = '';
+      const result = await runCli(['serve', '--port', String(port), '--json'], {
+        client, stdout: (text) => { output += text; },
+        untilStopped: async () => { await eventually(() => output !== ''); await during(port); },
+      });
       assert.equal(result.code, 0, result.stderr);
-      return result.json().url;
+      return JSON.parse(output).url;
     };
 
     // The page of a killed run goes at the next start; that of a run that still serves stays, as do other files.
     const killed = spawnSync(process.execPath, ['--version']).pid;
-    const kept = [`open-${process.ppid}-abcdef`, 'open-notes'];
-    for (const name of [`open-${killed}-abcdef`, ...kept]) mkdirSync(join(dataDir, name));
+    const kept = [`timer-open-${process.ppid}-${'a'.repeat(32)}`, 'timer-open-notes'];
+    for (const name of [`timer-open-${killed}-${'a'.repeat(32)}`, ...kept]) mkdirSync(join(dataDir, name));
     let given;
     const url = await serve(async (port) => {
       await eventually(() => existsSync(calls));
@@ -499,15 +567,15 @@ for (const platform of ['darwin', 'linux']) {
       assert.equal(pages().length, 3);
       assert.equal((await postToken(port, 'wrong')).status, 401);
       assert.ok(existsSync(page), 'a refused token leaves the page');
-      assert.equal((await postToken(port, tokenOf(given.link))).status, 204);
+      assert.equal((await postToken(port, tokenOf(given.link))).status, 200);
       await eventually(() => !existsSync(join(page, '..')));
       assert.deepEqual(pages().sort(), [...kept].sort());
     });
     assert.equal(given.link, url);
-    assert.ok(given.page.startsWith(join(dataDir, 'open-')) && !given.page.includes(tokenOf(url)), given.page);
+    assert.ok(given.page.startsWith(join(dataDir, PAGE_PREFIX)) && !given.page.includes(tokenOf(url)), given.page);
 
     // Without an exchange the page goes when the server stops.
-    await serve(async () => assert.equal(pages().length, 3));
+    await serve(() => eventually(() => pages().length === 3));
     assert.deepEqual(pages().sort(), [...kept].sort());
 
     // When the browser cannot be started, the link is still printed and no page stays.
@@ -530,6 +598,27 @@ function fakeOpener(t, platform, script) {
   });
   return bin;
 }
+
+test('a delayed opener can still read the private page after serve prints the link', async (t) => {
+  const bin = fakeOpener(t, 'darwin', `/bin/sleep 5.5
+test -f "$1" && : > "\${0%/*}"/page-read
+: > "\${0%/*}"/finished`);
+  const dataDir = tempDataDir(t);
+  const client = createClient({ dataDir, spawn: refuseSpawn });
+  let stdout = '';
+  const result = await runCli(['serve', '--port', String(await freePort())], {
+    client,
+    stdout: (text) => { stdout += text; },
+    untilStopped: async () => {
+      await eventually(() => stdout.includes('Press Ctrl-C'), 10_000);
+      assert.match(stdout, /^Open http:\/\/127\.0\.0\.1:/m);
+      await eventually(() => existsSync(join(bin, 'finished')));
+      assert.ok(existsSync(join(bin, 'page-read')), 'the browser could still read the handoff after the deadline');
+    },
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(!readdirSync(dataDir).some((name) => name.startsWith(PAGE_PREFIX)), 'stopping removes the handoff');
+});
 
 const PRINTED = {
   'macOS with the private page opened': { platform: 'darwin', plain: true },
@@ -560,14 +649,14 @@ for (const [name, { platform, plain = false, noOpen = false, script = 'exit 0', 
       assert.equal(result.code, 0, result.stderr);
       if (json) {
         const { url, ...rest } = JSON.parse(stdout);
-        assert.deepEqual(rest, { port });
+        assert.deepEqual(rest, { port, address: `http://127.0.0.1:${port}` });
         assert.equal(BOARD_URL.exec(url)?.[1], String(port));
         continue;
       }
-      const [, address, hint] = /^Timer is at (\S+)\n(If the board did not open, stop this and run the same command with --no-open for a link\.\n)?Press Ctrl-C to stop\.\n$/.exec(stdout) ?? assert.fail(stdout);
-      assert.equal(Boolean(hint), plain);
-      if (plain) assert.equal(address, `http://127.0.0.1:${port}/`);
-      else assert.equal(BOARD_URL.exec(address)?.[1], String(port));
+      const lines = stdout.trimEnd().split('\n');
+      assert.equal(lines[0], `Timer is at http://127.0.0.1:${port}/`);
+      if (plain) assert.match(stdout, /If the board did not open/);
+      else assert.equal(BOARD_URL.exec(/^Open (\S+)$/m.exec(stdout)?.[1])?.[1], String(port));
       if (noOpen) assert.ok(!existsSync(join(bin, 'ran')), 'no browser is opened');
     }
   });
@@ -585,22 +674,17 @@ test('serve on macOS stops while the browser is still opening, and prints no add
 test('the clean-up of opening pages removes only their own file, and a folder only when it is empty', async (t) => {
   const dataDir = tempDataDir(t);
   const outside = tempDataDir(t);
-  const killed = spawnSync(process.execPath, ['--version']).pid;
-  const folder = (letter) => join(dataDir, `open-${killed}-${letter.repeat(6)}`);
+  const folder = (letter) => join(dataDir, `${PAGE_PREFIX}${letter.repeat(32)}`);
   for (const directory of [folder('a'), folder('b'), outside]) mkdirSync(directory, { recursive: true, mode: 0o700 });
   for (const file of [join(folder('a'), 'open.html'), join(folder('a'), 'notes'), join(folder('b'), 'open.html'), join(outside, 'open.html'), folder('d')]) writeFileSync(file, 'x');
   symlinkSync(outside, folder('c'));
-  const { PATH } = process.env;
-  process.env.PATH = dataDir;
-  t.after(() => { process.env.PATH = PATH; });
-  const page = openingPage(dataDir);
-  const before = readdirSync(dataDir);
-  page.open('http://127.0.0.1:1/');
-  // This run's own folder, replaced by a link.
-  const own = join(dataDir, readdirSync(dataDir).find((name) => name.startsWith(`open-${process.pid}-`) && !before.includes(name)));
+  removeOpeningPages(dataDir, PAGE_PREFIX);
+  const link = 'http://127.0.0.1:1/#session=test-link';
+  const file = await writeOpeningPage(dataDir, PAGE_PREFIX, link, WEB_DIR);
+  const own = join(file, '..');
   renameSync(own, join(outside, 'moved'));
   symlinkSync(outside, own);
-  page.remove();
+  removeOpeningPages(dataDir, PAGE_PREFIX, 'test-link');
   unlinkSync(own);
   assert.deepEqual(readdirSync(dataDir).sort(), [folder('a'), folder('c'), folder('d')].map((path) => basename(path)));
   assert.deepEqual(readdirSync(folder('a')), ['notes']);
@@ -631,20 +715,23 @@ test('serve --port with a busy or invalid port fails with exit 2', async (t) => 
     assert.equal((await runCli(['serve', '--port', port, '--no-open'], { client })).code, 2, port);
   }
   // The built CLI exits 2 as well.
-  const built = spawnSync(process.execPath, [CLI, 'serve', '--no-open', '--port', String(busy)], { env: { ...process.env, SUBSET_TIMER_DATA_DIR: tempDataDir(t), SUBSET_TIMER_ALERTS: 'off' }, encoding: 'utf8', timeout: 20_000 });
+  const built = spawnSync(process.execPath, [CLI, 'serve', '--no-open', '--port', String(busy)], { env: isolatedEnv(tempDataDir(t)), encoding: 'utf8', timeout: 20_000 });
   assert.equal(built.status, 2, built.stderr);
 });
 
 test('the built CLI serves the board, starts the daemon for the page, and exits on Ctrl-C with a stream open', async (t) => {
   const dataDir = tempDataDir(t);
   const port = await freePort();
-  const child = spawn(process.execPath, [CLI, 'serve', '--no-open', '--port', String(port)], { env: { ...process.env, SUBSET_TIMER_DATA_DIR: dataDir, SUBSET_TIMER_ALERTS: 'off' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [CLI, 'serve', '--no-open', '--port', String(port)], { env: isolatedEnv(dataDir), stdio: ['ignore', 'pipe', 'pipe'] });
   const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
-  t.after(() => child.kill('SIGKILL'));
+  t.after(async () => {
+    if (child.exitCode === null) { child.kill('SIGTERM'); await exited; }
+    spawnSync(process.execPath, [CLI, 'daemon', 'stop'], { env: isolatedEnv(dataDir), stdio: 'ignore', timeout: 10_000 });
+  });
   let stdout = '';
   child.stdout.on('data', (chunk) => (stdout += chunk));
   await eventually(() => stdout.includes('Press Ctrl-C'), 10_000);
-  const [url] = /http:\S+/.exec(stdout);
+  const [, url] = /^Open (\S+)$/m.exec(stdout);
   assert.equal(BOARD_URL.exec(url)?.[1], String(port));
   const page = await signIn(port, url);
 
@@ -659,6 +746,174 @@ test('the built CLI serves the board, starts the daemon for the page, and exits 
   assert.deepEqual(await within(exited, 5_000, 'serve to exit'), { code: 0, signal: null });
   await eventually(() => stream.ended);
   // The daemon outlives the web host, and the timer the page started keeps running.
-  const status = spawnSync(process.execPath, [CLI, 'list', '--json'], { env: { ...process.env, SUBSET_TIMER_DATA_DIR: dataDir, SUBSET_TIMER_ALERTS: 'off' }, encoding: 'utf8', timeout: 20_000 });
+  const status = spawnSync(process.execPath, [CLI, 'list', '--json'], { env: isolatedEnv(dataDir), encoding: 'utf8', timeout: 20_000 });
   assert.equal(JSON.parse(status.stdout).structuredContent.timers[0].projection.status, 'running');
+});
+
+test('the page asking an older running daemon to go back gets the message that says what to do', async (t) => {
+  const { daemon, op: run } = await startTestDaemon(t);
+  const { id } = (await run('start', { timer: { kind: 'stopwatch' } })).body.timer.definition;
+  const client = createClient({ dataDir: await daemonBeforeBack(t, daemon), spawn: refuseSpawn });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(() => host.close());
+  const reply = await op(host.port, await signIn(host.port, host.openingUrl()), 'back', { id });
+  assert.equal(reply.status, 409);
+  assert.deepEqual(reply.json, { error: { code: 'invalid_state', message: OLDER_DAEMON_MESSAGE } });
+});
+
+test('a change waiting for the daemon is refused if its browser was removed before dispatch', async (t) => {
+  const dataDir = tempDataDir(t);
+  const starting = Promise.withResolvers();
+  const client = createClient({
+    dataDir,
+    spawn() {
+      starting.resolve();
+      return { on() {}, unref() {} };
+    }
+  });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(() => host.close());
+  const owner = await signIn(host.port, host.openingUrl());
+  const guest = await signIn(host.port, host.openingUrl());
+  const { id } = (await send(host.port, { path: '/api/browsers', headers: guest })).json.browsers.find(({ current }) => current);
+  const pending = op(host.port, guest, 'start', { timer: { kind: 'stopwatch', name: 'Waiting timer' } });
+  void pending.catch(() => {}); // Closing the host also settles this if an earlier assertion fails.
+  await within(starting.promise, 5_000, 'the daemon startup attempt');
+  const removed = await send(host.port, {
+    method: 'DELETE', path: `/api/browsers/${id}`, headers: { ...owner, origin: host.address }
+  });
+  assert.equal(removed.status, 200);
+  assert.deepEqual(removed.json.removed, [id]);
+
+  const daemon = await startTestDaemon(t, { dataDir });
+  const refused = await within(pending, 5_000, 'the queued timer request');
+  assert.equal(refused.status, 401);
+  const list = await daemon.call('GET', '/v1/timers');
+  assert.deepEqual(list.body.structuredContent.timers, []);
+});
+
+test('a change waiting for the daemon is refused after the board closes', async (t) => {
+  const waiting = Promise.withResolvers();
+  const ready = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  let dispatched = false;
+  const client = {
+    paths: { dataDir: tempDataDir(t) },
+    async op(_name, _input, authorize) {
+      waiting.resolve();
+      try {
+        await ready.promise;
+        authorize();
+        dispatched = true;
+        return { status: 200, body: {} };
+      } finally { finished.resolve(); }
+    }
+  };
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort() });
+  t.after(async () => { ready.resolve(); await host.close(); });
+  const browser = await signIn(host.port, host.openingUrl());
+  const pending = op(host.port, browser, 'start', { timer: { kind: 'stopwatch' } });
+  void pending.catch(() => {});
+  await within(waiting.promise, 5_000, 'the queued timer request');
+  await host.close();
+  ready.resolve();
+  await within(finished.promise, 5_000, 'the dispatch check');
+  await assert.rejects(pending);
+  assert.equal(dispatched, false);
+});
+
+test('the desktop grants one browser, revocation closes its stream, and a restart asks again', async (t) => {
+  const { dataDir } = await startTestDaemon(t);
+  const client = createClient({ dataDir, spawn: refuseSpawn });
+  const port = await freePort();
+  let allow;
+  const answer = new Promise((resolve) => { allow = resolve; });
+  const start = () => startWebServer({ client, webDir: WEB_DIR, port, strictPort: true, confirm: () => answer });
+  const host = await start();
+  t.after(() => host.close());
+  const origin = `http://127.0.0.1:${port}`;
+  const headers = { ...PAGE, origin, 'content-type': 'application/json' };
+  const first = await signIn(port, host.openingUrl());
+  const asked = await send(port, { headers, method: 'POST', path: '/api/browser-request', body: {} });
+  assert.equal(asked.status, 201);
+  assert.match(asked.json.number, /^\d{4}$/);
+  const path = '/api/browser-request/' + asked.json.id;
+  const ask = () => send(port, { path, headers: { ...PAGE, 'x-subset-browser-request': asked.json.secret } });
+  assert.equal((await ask()).json.state, 'waiting');
+  assert.equal((await send(port, { path: '/api/timers', headers })).status, 401);
+  allow('yes');
+  const granted = await ask();
+  assert.equal(granted.json.state, 'yes');
+  const second = { ...headers, cookie: granted.headers['set-cookie'][0].split(';')[0], 'x-subset-session': granted.json.session };
+  assert.equal((await ask()).status, 404);
+  const stream = openEvents(port, second);
+  await stream.waitFor((events) => events.some(({ event }) => event === 'state'), 'a granted browser sees the board');
+  const mine = (await send(port, { headers: second, path: '/api/browsers' })).json.browsers.find(({ current }) => current);
+  const removed = await send(port, { headers: { ...first, origin }, method: 'DELETE', path: '/api/browsers/' + mine.id });
+  assert.deepEqual(removed.json.removed, [mine.id]);
+  await eventually(() => stream.ended);
+  assert.equal((await send(port, { path: '/api/timers', headers: second })).status, 401);
+
+  await host.close();
+  const restarted = await start();
+  t.after(() => restarted.close());
+  assert.equal((await send(port, { path: '/api/timers', headers: first })).status, 401);
+  assert.equal((await send(port, { path: '/api/timers', headers: second })).status, 401);
+  assert.ok(!existsSync(join(dataDir, 'timer-browsers.json')));
+});
+
+test('showing an approved request again never lets the browser in, only its poll does', async (t) => {
+  const { dataDir } = await startTestDaemon(t);
+  const client = createClient({ dataDir, spawn: refuseSpawn });
+  let allow;
+  const answer = new Promise((resolve) => { allow = resolve; });
+  const host = await startWebServer({ client, webDir: WEB_DIR, port: await freePort(), confirm: () => answer });
+  t.after(() => host.close());
+  const { port } = host;
+  const headers = { ...PAGE, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' };
+  const first = await signIn(port, host.openingUrl());
+  const browsers = async () => (await send(port, { headers: first, path: '/api/browsers' })).json.browsers;
+  const asked = (await send(port, { headers, method: 'POST', path: '/api/browser-request', body: {} })).json;
+  const path = `/api/browser-request/${asked.id}`;
+  const own = { ...headers, 'x-subset-browser-request': asked.secret };
+  const show = () => send(port, { method: 'POST', path: `${path}/show`, headers: own, body: {} });
+  allow('yes');
+  let shown = await show();
+  for (let attempt = 0; attempt < 100 && shown.json.state !== 'yes'; attempt++) shown = await show();
+  for (const reply of [shown, await show(), await show()]) {
+    assert.deepEqual(reply.json, { state: 'yes' });
+    assert.equal(reply.headers['set-cookie'], undefined);
+  }
+  assert.equal((await browsers()).length, 1);
+  const polled = await send(port, { path, headers: own });
+  assert.equal(polled.json.state, 'yes');
+  assert.ok(polled.json.session && polled.headers['set-cookie']);
+  assert.equal((await browsers()).length, 2);
+  assert.equal((await show()).status, 404);
+  assert.equal((await send(port, { path, headers: own })).status, 404);
+  assert.equal((await browsers()).length, 2);
+});
+
+test('Timer uses the first plain name Devroll assigns and accepts only that plain name', async (t) => {
+  const { port, host } = await servedDaemon(t);
+  const called = [];
+  await host.attachName({
+    interactive: false,
+    load: async () => ({
+      ensurePlainNames: async ({ app }) => { called.push(app); return {}; },
+      async attach({ name, port: upstream }) {
+        called.push({ name, upstream });
+        if (name === 'timer') return { fallback: true, code: 'DEVFN_LOCAL_NAME_HELD' };
+        const url = 'https://subset-timer.localhost';
+        return { url, urls: [url], release: async () => { called.push('release'); } };
+      },
+    }),
+  });
+  assert.equal(host.address, 'https://subset-timer.localhost');
+  assert.equal((await send(port, { headers: { host: 'timer.localhost' } })).status, 403);
+  const page = await postToken(port, tokenOf(host.openingUrl()), { host: 'subset-timer.localhost', origin: host.address });
+  assert.equal(page.status, 200);
+  assert.match(page.headers['set-cookie'][0], /^__Host-subset_timer=[\w-]{43}; HttpOnly; Secure; SameSite=Strict; Path=\/$/);
+  await host.close();
+  assert.deepEqual(called, ['timer', { name: 'timer', upstream: port }, { name: 'subset-timer', upstream: port }, 'release']);
 });
