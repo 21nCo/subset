@@ -289,7 +289,7 @@
     /* No overflow clipping: the ⋯ menu opens above the controls and may extend past a short card. */
     min-width: 0;
   }
-  .card:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
+  .card:focus-visible { outline: 2px solid transparent; box-shadow: var(--ui-focus-ring); }
   /* Paused: the time in the muted text colour (still 3:1 for large text) and a faded arc. */
   .card[data-status='paused'] .time { color: var(--ui-color-text-muted); }
   /* In a ring an hour or more is set too small to count as large text. */

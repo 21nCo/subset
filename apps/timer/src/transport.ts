@@ -80,7 +80,8 @@ function parseFrame(block: string): { event: string; data: unknown } | null {
  * Follows the daemon's state: calls `onState` with each `state` event's `structuredContent` and
  * `onConnection` as the stream opens and fails. A failed, refused, ended or silent stream is reopened after
  * a wait that grows from 1 s to 15 s and starts again at 1 s once a state arrives, so a page without a
- * session recovers when another tab of this browser gets one. A stream without its first state gets one retry.
+ * session recovers when another tab of this browser gets one. A page that has never received state gets one retry
+ * for a stream that times out before delivering state.
  * Returns a stop function.
  */
 export function followState({ onState, onConnection }: { onState(result: TimerBoardResult): void; onConnection(connection: Connection): void }): () => void {
@@ -89,6 +90,7 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
   let retryHandle: ReturnType<typeof setTimeout> | undefined;
   let delay = RETRY_MIN_MS;
   let retriedStart = false;
+  let receivedState = false;
 
   async function open() {
     const current = new AbortController();
@@ -130,7 +132,7 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
           if (frame?.event !== 'state') continue;
           clearTimeout(firstStateHandle);
           waitingForState = false;
-          retriedStart = false;
+          receivedState = true;
           delay = RETRY_MIN_MS;
           onConnection('live');
           onState((frame.data as { structuredContent: TimerBoardResult }).structuredContent);
@@ -143,7 +145,7 @@ export function followState({ onState, onConnection }: { onState(result: TimerBo
       clearTimeout(firstStateHandle);
     }
     if (stopped) return;
-    if (waitingForState) {
+    if (waitingForState && !receivedState) {
       if (retriedStart) {
         onConnection('stalled');
         return;

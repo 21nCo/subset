@@ -333,7 +333,7 @@
 </section>
 
 <style>
-  .focus:focus { outline: none; }
+  .focus:focus:not(:focus-visible) { outline: none; }
   .focus {
     position: relative;
     box-sizing: border-box;

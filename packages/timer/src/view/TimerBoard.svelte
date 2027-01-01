@@ -313,14 +313,16 @@
     if (cancelsRepeat(event)) event.preventDefault();
   }}
 >
+  {#snippet lastUpdated()}
+    {#if board && (stale || failure?.operation === 'list')}
+      <p class="observed">Last updated <time datetime={new Date(updatedAt).toISOString()}>{formatClockTime(updatedAt)}</time></p>
+    {/if}
+  {/snippet}
+
   <header class="board-header" class:hidden={expanded !== null}>
     <div class="title">
       <h2 id={titleId}>Timers</h2>
-      {#if board}
-        {#if stale || failure?.operation === 'list'}
-          <p class="observed">Last updated <time datetime={new Date(updatedAt).toISOString()}>{formatClockTime(updatedAt)}</time></p>
-        {/if}
-      {/if}
+      {#if !expanded}{@render lastUpdated()}{/if}
     </div>
     <div class="actions">
       <IconButton icon={QuestionIcon} label="Help" variant="ghost" onclick={() => (helpOpen = true)} />
@@ -347,6 +349,7 @@
     {/if}
 
     {#if expanded}
+      {@render lastUpdated()}
       <TimerFocus
         snapshot={expanded}
         timerStyle={appearance.timerStyle}
