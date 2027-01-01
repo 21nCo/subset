@@ -486,7 +486,8 @@ export function createAccounts({
     if (!parsed) throw new Error(invalid);
     const candidate = withSecrets({ ...parsed, ...(Object.keys(copiedFrom).length ? { copiedFrom } : {}) }, change.secrets);
     const { env, missing } = await keysFor(candidate);
-    if (scope !== undefined && missing.some(({ reason }) => reason === 'unavailable')) throw storeError('unavailable');
+    const unreadable = missing.find((entry) => reasonOf(entry) === entry.reason);
+    if (scope !== undefined && unreadable) throw storeError(unreadable.reason);
     if (scope !== undefined && (missing.length || Object.values(credentialsOf(candidate)).some((name) => env[name]?.trim() === scope))) throw new Error(invalid);
     requireOwnKeys(candidate, env);
     origins.set(candidate, { id, credentials: JSON.stringify(current), scope: profile.scope });

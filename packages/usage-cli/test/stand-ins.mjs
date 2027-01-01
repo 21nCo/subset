@@ -24,7 +24,11 @@ export async function openKeyStore() {
   const read = () => { check(); return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}; };
   return {
     available: async () => { await hold('available'); return existsSync(at + '/locked') ? { ok: false, reason: 'locked' } : { ok: true }; },
-    get: async (name) => read()[name] ?? null,
+    get: async (name) => {
+      const failure = at + '/read-error';
+      if (existsSync(failure)) throw new KeyStoreError(readFileSync(failure, 'utf8'));
+      return read()[name] ?? null;
+    },
     set: async (name, value) => { await hold('set'); writeFileSync(file, JSON.stringify({ ...read(), [name]: value })); },
     remove: async (name) => { const all = read(); const had = name in all; delete all[name]; writeFileSync(file, JSON.stringify(all)); return had; },
     names: async () => Object.keys(read()),

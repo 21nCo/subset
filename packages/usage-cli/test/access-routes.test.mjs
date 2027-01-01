@@ -544,6 +544,22 @@ for (const scoped of [false, true]) test(`checked Vercel key save requires its o
   }
 });
 
+for (const reason of ['locked', 'refused', 'failed', 'unavailable']) test(`a valid Team ID keeps the key store diagnosis (${reason})`, { timeout: 30_000 }, async (t) => {
+  const { at, server, json } = await start(t);
+  await server.signIn();
+  const added = await json('/api/profiles', 'POST', { provider: 'vercel-ai-gateway', keys: { gateway: key } });
+  assert.equal(added.status, 201);
+  const stored = () => readFile(join(at, 'keys.json'), 'utf8');
+  const before = await stored();
+  await writeFile(join(at, 'read-error'), reason);
+  const result = await json(`/api/profiles/${added.body.id}/keys`, 'PUT', { scope: 'team_example', keys: { team: other } });
+  assert.equal(result.body.code, `key_store_${reason}`);
+  assert.equal(result.status, 400);
+  const listed = (await json('/api/profiles')).body.profiles.find(({ id }) => id === added.body.id);
+  assert.equal(listed.scope, undefined);
+  assert.equal(await stored(), before);
+});
+
 test('a check that nobody answered is made again, an answered one is not', { timeout: 30_000 }, async (t) => {
   const { at, server, json } = await start(t, { provider: `import { appendFileSync, existsSync } from 'node:fs';
     export const answer = () => {
