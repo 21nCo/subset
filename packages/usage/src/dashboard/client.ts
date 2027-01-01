@@ -102,12 +102,12 @@ export function validAddition(body: Addition) {
 
 export function httpClient(send: typeof fetch = fetch): Required<UsageClient> {
   const { key, keep } = sessionStorageFor(sessionKeyName);
-  async function api<T>(path: string, method = 'GET', body?: object, more?: Record<string, string>, allow: number[] = []): Promise<T> {
+  async function api<T>(path: string, method = 'GET', body?: object, more?: Record<string, string>, allow: number[] = [], signal?: AbortSignal): Promise<T> {
     const response = await send('/api/' + path, {
-      method, cache: 'no-store', redirect: 'error',
+      method, cache: 'no-store', redirect: 'error', signal,
       headers: { 'X-Subset-Request': '1', 'X-Subset-Session': key(), ...(body ? { 'Content-Type': 'application/json' } : {}), ...more },
       body: body ? JSON.stringify(body) : undefined,
-    }).catch(() => { throw new DashboardError('Subset Usage isn’t running. Start it again in the terminal, then try again.', 'stopped'); });
+    }).catch(() => { signal?.throwIfAborted(); throw new DashboardError('Subset Usage isn’t running. Start it again in the terminal, then try again.', 'stopped'); });
     if (response.status === 401) throw new DashboardError(sessionMessage((await response.json().catch(() => null))?.command), 'no_session');
     const data = await response.json().catch(() => null);
     // The local service returns its own allowlisted messages. Never forward fetch exceptions.

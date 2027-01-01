@@ -81,11 +81,11 @@ While the Timer macOS app is running and allowed to post notifications, it regis
 
 The board uses `https://timer.localhost` when Devroll can give it that name. If another program holds that name, Timer tries `https://subset-timer.localhost`. If Devroll cannot give it a name, use the loopback address with the port that Timer prints.
 
-To open the address in another browser, choose **Use this browser** on the page, then check the code and choose **Allow** in the system window. An allowed browser must ask again after `serve` stops. To revoke another browser during this run, open **Appearance** and remove it from the browser list.
+The link that Timer itself gives out lets a browser in without the question. A browser at the plain address needs an **Allow**. To open the address in another browser, choose **Use this browser** on the page, then check the code and choose **Allow** in the system window. An allowed browser must ask again after `serve` stops. To revoke another browser during this run, open **Appearance** and remove it from the browser list.
 
 Timer prints the plain address. With `--no-open`, outside macOS, or when the macOS opener fails or times out, Timer also prints a private one-time link. The link is spent when the page exchanges it and the fragment disappears from the address bar. To give someone the link, start with `--no-open` so the opener leaves it available for them. When you let Timer open the board, share the plain address. `--json` includes both as `url` and `address` alongside `port`.
 
-`--app-channel` is for the Timer Mac app: it asks for links and answers browser requests over the command's standard input and output (`src/app-channel.mjs`), and the server stops when that input closes. Without a clear Allow from the app, no browser is let in.
+`--app-channel` is for the Timer Mac app: it asks for links and answers browser requests over the command's standard input and output (`src/app-channel.mjs`), and the server stops when that input closes. The link that Timer itself gives out lets a browser in without the question. A browser at the plain address needs an **Allow**. Only a clear Allow from the app counts.
 
 `src/serve.mjs` holds no timer state: it serves the built board (`web/`) and passes requests to the daemon with the same client as every other command, so the first request for timers starts the daemon if it is not running, and a page left open keeps it from idling out.
 

@@ -9,9 +9,10 @@ export async function readJson(request) {
   let bytes = 0;
   for await (const chunk of request) {
     bytes += chunk.length;
-    if (bytes > 8192) throw new Error('Request is too large.');
-    chunks.push(chunk);
+    if (bytes <= 8192) chunks.push(chunk);
   }
+  // The rest is read but not kept: a request that is left in the middle can lose its answer.
+  if (bytes > 8192) throw new Error('Request is too large.');
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { throw new Error('Invalid JSON request.'); }
 }

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, request } from 'node:http';
-import { createServer, Server, Socket } from 'node:net';
+import { connect, createServer, Server, Socket } from 'node:net';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -246,7 +247,7 @@ test('/api/* refuses the page headers alone, and gives a session only for this r
     'null': { body: null },
     'a wrong token': { body: { nonce: 'not-the-token' } },
     'the start of the token': { body: { nonce: token.slice(0, -1) } },
-    'a token that is not text': { body: { nonce: [token] } },
+    'a token that is not text': { body: { nonce: [tokenOf(host.openingUrl())] } },
     'the session instead of the token': { body: { nonce: session } }
   };
   for (const [what, { body, raw, status = 401 }] of Object.entries(wrongTokens)) {
@@ -381,6 +382,38 @@ test('a host on port 80 accepts the portless Host and Origin browsers send, and 
   for (const name of ['evil.example', 'evil.example:80', '127.0.0.1:4175']) {
     assert.equal((await send(port, { headers: { host: name } })).status, 403, name);
   }
+});
+
+/** Sends text on one connection as it is, and waits for the answers on it. */
+async function rawConnection(t, port) {
+  const socket = connect(port, '127.0.0.1');
+  t.after(() => socket.destroy());
+  let text = '';
+  let closed = false;
+  socket.setEncoding('utf8');
+  socket.on('data', (chunk) => { text += chunk; });
+  socket.on('error', () => {});
+  socket.on('close', () => { closed = true; });
+  return { write: (data) => socket.write(data), get text() { return text; }, get closed() { return closed; } };
+}
+
+test('a body that is refused after its browser was removed gets one answer, and its connection goes on', async (t) => {
+  const { host, port, page: owner } = await servedDaemon(t);
+  const guest = await signIn(port, host.openingUrl());
+  const own = { ...PAGE, origin: `http://127.0.0.1:${port}` };
+  const { id } = (await send(port, { path: '/api/browsers', headers: guest })).json.browsers.find(({ current }) => current);
+  const connection = await rawConnection(t, port);
+  const head = (method, path, more) => [`${method} ${path} HTTP/1.1`, `host: 127.0.0.1:${port}`, ...Object.entries({ ...guest, ...more }).map((pair) => pair.join(': ')), '', ''].join('\r\n');
+  const reading = once(host.server, 'request');
+  connection.write(`${head('POST', '/api/ops/start', { origin: own.origin, 'content-type': 'application/json', 'content-length': 9 })}{"tim`);
+  await within(reading, 5_000, 'the operation to arrive');
+  assert.deepEqual((await send(port, { method: 'DELETE', path: `/api/browsers/${id}`, headers: { ...owner, origin: own.origin } })).json.removed, [id]);
+  connection.write('er":');
+  await eventually(() => connection.text.includes('The request body is not JSON.'));
+  connection.write(head('GET', '/api/timers'));
+  await eventually(() => connection.closed || connection.text.includes('no_session'));
+  assert.equal(connection.closed, false);
+  assert.deepEqual(connection.text.match(/HTTP\/1\.1 \d+/g), ['HTTP/1.1 400', 'HTTP/1.1 401']);
 });
 
 test('operations proxied end to end change the daemon state, and its errors pass through', async (t) => {

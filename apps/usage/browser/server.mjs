@@ -192,6 +192,8 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
     response.setHeader('Set-Cookie', `${cookieName('subset_usage', false, server.address().port)}=${cookie}; HttpOnly; SameSite=Strict; Path=/`);
     return key;
   }
+  /** As the program: a browser that is allowed already stays the one it is. */
+  const letBrowserIn = (request, response) => signedIn(request) ? request.headers['x-subset-session'] : letIn(response);
   const pastedKeys = new WeakMap();
   const checks = new Map(), resets = new Map();
   const loading = Promise.withResolvers();
@@ -288,7 +290,7 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
     requests.push(route);
     if (route === 'POST /api/session') {
       if (!links.use((await bodyOf(request)).nonce)) return error('This link was already used.', 401);
-      return send({ session: signedIn(request) ? request.headers['x-subset-session'] : await letIn(response) });
+      return send({ session: await letBrowserIn(request, response) });
     }
     if (route === 'GET /api/access' && here.version === null) return error('', 404);
     if (route === 'GET /api/access') return send({ version: here.version, browser: here.browser, command: here.command, platform: here.platform });
@@ -302,7 +304,7 @@ export async function startServer({ set = 'everyday', port = 0, now = Date.now()
       if (method === 'DELETE') return send({}, asking.cancel(askId, secret) ? 200 : 404);
       const answer = again ? asking.show(askId, secret) : asking.answer(askId, secret);
       if (!answer) return error('The request was not found.', 404);
-      return send(answer.state === 'yes' ? { state: 'yes', session: await letIn(response) } : answer);
+      return send(answer.state === 'yes' ? { state: 'yes', session: await letBrowserIn(request, response) } : answer);
     }
     const browser = signedIn(request);
     if (!browser) return send({ error: 'The dashboard has no session.', command: here.command }, 401);

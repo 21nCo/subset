@@ -6,7 +6,7 @@ export interface AllowedBrowser { id: string; name: string | null; addedAt: stri
 export interface AllowedBrowsers { browsers: AllowedBrowser[]; /** Sign-ins go on after Usage stops. */ lasting: boolean; /** A newer Devroll would make them last. */ update: boolean }
 
 export interface BrowserClient {
-  startSession(signal?: AbortSignal): Promise<boolean>;
+  startSession(signal?: AbortSignal, /** Called when the link is sent, after the wait for this tab's turn. */ sending?: () => void): Promise<boolean>;
   access(): Promise<Access>;
   askBrowser(): Promise<BrowserRequest | BrowserAnswer>;
   browserAnswer(request: BrowserRequest): Promise<BrowserAnswer>;
@@ -35,27 +35,45 @@ export function sessionStorageFor(name: string) {
 }
 export const linkNonce = () => /^#session=([\w-]+)$/.exec(location.hash)?.[1];
 
+const WAIT_MS = 3_000;
+/**
+ * One exchange at a time in all tabs of this browser, so that each sends the cookie and the key the one before it got.
+ * A tab whose turn does not come, as the other one sleeps or gets no answer, goes on without it, and so does one without locks.
+ */
+async function inTurn<T>(exchange: () => Promise<T>): Promise<T> {
+  let begun = false;
+  const run = () => { begun = true; return exchange(); };
+  try { return await navigator.locks.request('subset-browser', { signal: AbortSignal.timeout(WAIT_MS) }, run); }
+  catch (cause) {
+    if (!begun) return run();
+    throw cause;
+  }
+}
+
 export function browserClient(api: Request, keep: (session: unknown) => void, pathId: (id: string) => string): BrowserClient {
   const asked = (request: BrowserRequest, method: string, end = '') =>
     api<BrowserAnswer & { session?: string }>('browser-request/' + pathId(request.id) + end, method, undefined, { 'X-Subset-Browser-Request': request.secret }, [409, 429]);
   return {
-    async startSession(signal) {
+    async startSession(signal, sending) {
       const nonce = linkNonce();
       if (!nonce) return false;
       history.replaceState(null, '', location.pathname + location.search);
       try {
-        const opened = await api<{ session: string }>('session', 'POST', { nonce }, undefined, undefined, signal);
-        if (!signal?.aborted) keep(opened.session);
+        await inTurn(async () => {
+          sending?.();
+          const opened = await api<{ session: string }>('session', 'POST', { nonce }, undefined, undefined, signal);
+          if (!signal?.aborted) keep(opened.session);
+        });
       } catch { /* Already used links may still have a valid session. */ }
       return true;
     },
     access: () => api('access'),
     askBrowser: () => api('browser-request', 'POST', {}, undefined, [409, 429]),
-    async browserAnswer(request) {
+    browserAnswer: (request) => inTurn(async () => {
       const { session, ...answer } = await asked(request, 'GET');
       if (answer.state === 'yes') keep(session);
       return answer;
-    },
+    }),
     showAgain: (request) => asked(request, 'POST', '/show'),
     stopAsking: (request) => asked(request, 'DELETE'),
     browsers: () => api('browsers'),

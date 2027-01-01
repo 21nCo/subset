@@ -5,6 +5,7 @@ Private, for the published Subset programs that serve a page on this computer (`
 | Import | What it does |
 | --- | --- |
 | `./session` | Checks the caller and serves the link and browser-request routes. |
+| `./browser-client` | The page's half: it exchanges the link, asks for an Allow and keeps the page key. |
 | `./opening-page` | Hands a one-time link to the browser through a private file and cleans it up. |
 | `./links` | One-time codes for the links that the program itself opens or prints. |
 | `./browsers` | "Use this browser": the browsers that are let in, and the requests of pages without a session. |
@@ -17,6 +18,8 @@ A program brings its own values: its product name and the sentence that says wha
 ## Rules
 
 - No page gets a session without a one-time link of the program or an Allow in the system's window that shows the page's code.
+- The page takes the link out of its address before it sends it. It stays out, also when no answer came.
+- The tabs of one browser exchange one at a time, so a second tab sends the cookie and the page key of the first and stays the same browser. A tab waits three seconds for its turn and then goes on without it. Only the wait has a limit here; the time for the answer is the caller's to limit.
 - A browser is named only when it says its own name: a brand such as "Google Chrome" in `Sec-CH-UA`, or its own form of the user agent. Several WebKit browsers send the same user agent as Safari. If the request only identifies the engine, the page says "This browser".
 - Only digests are written to disk.
 - A plain name counts only after Devroll has given it to this run. Until then the page's server refuses it; Devroll's own check on the name accepts a refusal.
