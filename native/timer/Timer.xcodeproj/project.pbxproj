@@ -9,31 +9,32 @@
 /* Begin PBXBuildFile section */
 		02F430F530720D64F177A4BD41B190B2 /* RuntimeLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20EFB27EF201B6A1140841C7E80B558E /* RuntimeLocator.swift */; };
 		1AF63E5013DCA1C7B874B073CE5BA147 /* EventSubscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4227461AA3F43032930FF26223C3F6B /* EventSubscription.swift */; };
-		28AB5C838E50909175332F4AFF9904E4 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3141205A9D431CD5A0AD2BBD04EAD38D /* SwiftUI.framework */; };
+		1B0CD106E9EC960B3B1C8304431CDD55 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A01C1A49B2B5FEFC1608B8B093E98ECB /* Assets.xcassets */; };
+		24B0DADAAEAE7D01B235C3B2F1A32B88 /* CountdownWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 059344674D20BE0FA598545A2B0A4A4F /* CountdownWindow.swift */; };
 		319B3FDEE09A6F6534E442F346F6A8B6 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2842353E6CC7AF12291697F55D3BEBB1 /* Models.swift */; };
+		320CBE6AD92AF7F99A0A1947F5F58DBB /* StatusMenuController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C8708D0738E39A161A0B2E407F763E /* StatusMenuController.swift */; };
 		3256DE656DD26842A0086A30AB1B1C62 /* Projection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 129489AF3EB25F2D538120F136DB4215 /* Projection.swift */; };
-		3D3476085C192826767E9D14F77354DC /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0D746C3A33FD390C2FE84956B0E87361 /* AppKit.framework */; };
 		441B4BADEFC9D64B426EA54CCD412A71 /* DurationParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F2449335E34423D25AC0F5B12954D95 /* DurationParser.swift */; };
-		4F80477DFF2C99480A7A65A7135909D3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D90103B5353F84AEA9C762B81EB6AFE9 /* Assets.xcassets */; };
+		482CC239526C1B4D55539DE7379EE0B2 /* MenuBarText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF5D070A0AA235EDF9AC5B589976AA4 /* MenuBarText.swift */; };
+		4D7B92CED7243BA4C3416CBD29A96C27 /* TimerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716364688E904693827FF4120B74A5C6 /* TimerController.swift */; };
 		50654BF4657007D1FEECC4EC6D07979D /* DaemonLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE8265175E3FDA595AA4C5C41F676BE4 /* DaemonLauncher.swift */; };
-		550B85E31A3CD469E46CA5B61985EDB6 /* Sounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53E68334E9C55BF44423147549C55DC7 /* Sounds.swift */; };
-		6537B1019C1701CBE4B53B17319D1779 /* CountdownWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28253B09B2E43FF6CE9100CD33BE0D1B /* CountdownWindow.swift */; };
-		66083BBA2F6354E7121F3266FC3F2443 /* TimerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6465344BFEF154C046E20DFEC78A8B1 /* TimerApp.swift */; };
-		6BE065450C12AECC136F70130E205CB6 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 462DE428C146575407F127688C2DBDF3 /* UserNotifications.framework */; };
-		76A21AC32FBF4B069D602B27B95F84A0 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EF9C9918F84D369200E4DEA86718DA9E /* Network.framework */; };
-		7FBF2EFF25973B94E27EB68BFD773E1A /* TimerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEB3862DE1E1A54D21CFCF5871C6C82F /* TimerController.swift */; };
-		9E1E953E649A4A5B13B331CF8F9B80C6 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9636D3AC9070971899B4E6FF3444AFB5 /* Notifications.swift */; };
-		BFF95BB19EE22FAE9D0882DBC7A9C3B2 /* StatusMenuController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8647E109A5A790F510BE840ECF313BB /* StatusMenuController.swift */; };
+		9739CF7715091AE7BFBF1F2AA32C0C5F /* BoardServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 905AB82E33DCB10EB7A60D74659FA2F3 /* BoardServer.swift */; };
+		98363A6FE8AE4377B2EFD3D850BDDB11 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 462DE428C146575407F127688C2DBDF3 /* UserNotifications.framework */; };
+		A10A17A769091A6147A5C98810921F6D /* Sounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E6EB302D9AE882ACDF97721269494EF /* Sounds.swift */; };
+		AE7B5593D4D1E52BA95B5D162F403758 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EF9C9918F84D369200E4DEA86718DA9E /* Network.framework */; };
+		B3545A67AC9C238B02DB2ACC618FBDD1 /* BrowserPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5776A33C583760BAF7D6E40637F7C3BE /* BrowserPrompt.swift */; };
+		B6911C46839C46BFA2495D092C815571 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0D746C3A33FD390C2FE84956B0E87361 /* AppKit.framework */; };
 		C07BA343AE8D67611ED1F5888CAE3842 /* HTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4559F0607CD68DD6F59D1169CFF2EE7B /* HTTP.swift */; };
-		D13A92379C0B44955CA227AFFFA0566F /* BrowserPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E7E87E412EA1113E23571CEDFFDF676 /* BrowserPrompt.swift */; };
+		C7A07C71774128898B53D0E91A00A029 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39AD9CB5CC85AE4193A7CB7461DDC4A7 /* Notifications.swift */; };
+		D3D59A03A212A54C1D75A00FFAB28778 /* libTimerCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A7C26203959901C19CBF0B020FA5C842 /* libTimerCore.a */; };
+		DC205EC95EE8F105B811ADBC597EC31F /* TimerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BCD26D357FB90508E3DD91EC1ECFFB6 /* TimerApp.swift */; };
 		E3EE454685A1D9A7D30C9DFCD08AC952 /* AlertHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42CB324986CB3FF77D554779B25E475C /* AlertHandler.swift */; };
-		E8F89E6D94BC174552E1AFC4A9FB8B7F /* libTimerCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A7C26203959901C19CBF0B020FA5C842 /* libTimerCore.a */; };
+		F0BB89905A0D561DE949C09635F1737B /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3141205A9D431CD5A0AD2BBD04EAD38D /* SwiftUI.framework */; };
 		F7BEFAFF890B4B8173443CE3E8322922 /* DaemonClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 522F874EBB4FFB603D4744394F996C1D /* DaemonClient.swift */; };
-		F9A5C07246A208658BF44AA9870E8E71 /* BoardServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3B29ACAAE82CF2ADE4754471553E741 /* BoardServer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		58F5FF99E1E9629E115FBCB55BA92898 /* PBXContainerItemProxy */ = {
+		AE9E9991E92C97345687C45FF805952D /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = E21E2D94396EDDB4E875F3E0748343F5 /* Project object */;
 			proxyType = 1;
@@ -43,50 +44,51 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		059344674D20BE0FA598545A2B0A4A4F /* CountdownWindow.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CountdownWindow.swift; sourceTree = "<group>"; };
 		0D746C3A33FD390C2FE84956B0E87361 /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
 		129489AF3EB25F2D538120F136DB4215 /* Projection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Projection.swift; sourceTree = "<group>"; };
-		1E7E87E412EA1113E23571CEDFFDF676 /* BrowserPrompt.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowserPrompt.swift; sourceTree = "<group>"; };
+		1EF5D070A0AA235EDF9AC5B589976AA4 /* MenuBarText.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MenuBarText.swift; sourceTree = "<group>"; };
 		20EFB27EF201B6A1140841C7E80B558E /* RuntimeLocator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RuntimeLocator.swift; sourceTree = "<group>"; };
-		28253B09B2E43FF6CE9100CD33BE0D1B /* CountdownWindow.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CountdownWindow.swift; sourceTree = "<group>"; };
 		2842353E6CC7AF12291697F55D3BEBB1 /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		289C0F4699185D81294B13CFA8D322F4 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		3141205A9D431CD5A0AD2BBD04EAD38D /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		39AD9CB5CC85AE4193A7CB7461DDC4A7 /* Notifications.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
+		3E6EB302D9AE882ACDF97721269494EF /* Sounds.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Sounds.swift; sourceTree = "<group>"; };
 		42CB324986CB3FF77D554779B25E475C /* AlertHandler.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AlertHandler.swift; sourceTree = "<group>"; };
 		4559F0607CD68DD6F59D1169CFF2EE7B /* HTTP.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HTTP.swift; sourceTree = "<group>"; };
 		462DE428C146575407F127688C2DBDF3 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
 		522F874EBB4FFB603D4744394F996C1D /* DaemonClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DaemonClient.swift; sourceTree = "<group>"; };
-		53E68334E9C55BF44423147549C55DC7 /* Sounds.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Sounds.swift; sourceTree = "<group>"; };
+		5776A33C583760BAF7D6E40637F7C3BE /* BrowserPrompt.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowserPrompt.swift; sourceTree = "<group>"; };
+		5BCD26D357FB90508E3DD91EC1ECFFB6 /* TimerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TimerApp.swift; sourceTree = "<group>"; };
 		6F2449335E34423D25AC0F5B12954D95 /* DurationParser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DurationParser.swift; sourceTree = "<group>"; };
-		9636D3AC9070971899B4E6FF3444AFB5 /* Notifications.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
-		994CBAF6C1C40719F28C86F0D477935A /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A3B29ACAAE82CF2ADE4754471553E741 /* BoardServer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BoardServer.swift; sourceTree = "<group>"; };
+		716364688E904693827FF4120B74A5C6 /* TimerController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TimerController.swift; sourceTree = "<group>"; };
+		80C8708D0738E39A161A0B2E407F763E /* StatusMenuController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StatusMenuController.swift; sourceTree = "<group>"; };
+		905AB82E33DCB10EB7A60D74659FA2F3 /* BoardServer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BoardServer.swift; sourceTree = "<group>"; };
+		A01C1A49B2B5FEFC1608B8B093E98ECB /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A7C26203959901C19CBF0B020FA5C842 /* libTimerCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libTimerCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
-		AEB3862DE1E1A54D21CFCF5871C6C82F /* TimerController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TimerController.swift; sourceTree = "<group>"; };
 		B4227461AA3F43032930FF26223C3F6B /* EventSubscription.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EventSubscription.swift; sourceTree = "<group>"; };
-		D6465344BFEF154C046E20DFEC78A8B1 /* TimerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TimerApp.swift; sourceTree = "<group>"; };
 		D6B364F9782CD8B02037046485F0BBD0 /* Timer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Timer.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		D90103B5353F84AEA9C762B81EB6AFE9 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DE8265175E3FDA595AA4C5C41F676BE4 /* DaemonLauncher.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DaemonLauncher.swift; sourceTree = "<group>"; };
-		E8647E109A5A790F510BE840ECF313BB /* StatusMenuController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StatusMenuController.swift; sourceTree = "<group>"; };
 		EF9C9918F84D369200E4DEA86718DA9E /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		3794F1744DCC1C473183DA5A4222137D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D3D59A03A212A54C1D75A00FFAB28778 /* libTimerCore.a in Frameworks */,
+				B6911C46839C46BFA2495D092C815571 /* AppKit.framework in Frameworks */,
+				AE7B5593D4D1E52BA95B5D162F403758 /* Network.framework in Frameworks */,
+				F0BB89905A0D561DE949C09635F1737B /* SwiftUI.framework in Frameworks */,
+				98363A6FE8AE4377B2EFD3D850BDDB11 /* UserNotifications.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		4EC39F8AEB16916904908ABA39F99559 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		75979344387DD32E1883CA533C4641EA /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				E8F89E6D94BC174552E1AFC4A9FB8B7F /* libTimerCore.a in Frameworks */,
-				3D3476085C192826767E9D14F77354DC /* AppKit.framework in Frameworks */,
-				76A21AC32FBF4B069D602B27B95F84A0 /* Network.framework in Frameworks */,
-				28AB5C838E50909175332F4AFF9904E4 /* SwiftUI.framework in Frameworks */,
-				6BE065450C12AECC136F70130E205CB6 /* UserNotifications.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -116,23 +118,24 @@
 				ED266D39C0088F6505452E04C6B680F7 /* Products */,
 				EA935FAAB82FADE10975C8FB36CEABCE /* Frameworks */,
 				1EAC3A623E632ADAF097413113BDFB1C /* Core */,
-				8B8A97F0BE316BA5CC786D25AA632B66 /* MacApp */,
+				91CF4678122ED62931D4D2F78EFDE4AB /* MacApp */,
 			);
 			sourceTree = "<group>";
 		};
-		8B8A97F0BE316BA5CC786D25AA632B66 /* MacApp */ = {
+		91CF4678122ED62931D4D2F78EFDE4AB /* MacApp */ = {
 			isa = PBXGroup;
 			children = (
-				A3B29ACAAE82CF2ADE4754471553E741 /* BoardServer.swift */,
-				1E7E87E412EA1113E23571CEDFFDF676 /* BrowserPrompt.swift */,
-				28253B09B2E43FF6CE9100CD33BE0D1B /* CountdownWindow.swift */,
-				9636D3AC9070971899B4E6FF3444AFB5 /* Notifications.swift */,
-				53E68334E9C55BF44423147549C55DC7 /* Sounds.swift */,
-				E8647E109A5A790F510BE840ECF313BB /* StatusMenuController.swift */,
-				D6465344BFEF154C046E20DFEC78A8B1 /* TimerApp.swift */,
-				AEB3862DE1E1A54D21CFCF5871C6C82F /* TimerController.swift */,
-				D90103B5353F84AEA9C762B81EB6AFE9 /* Assets.xcassets */,
-				994CBAF6C1C40719F28C86F0D477935A /* Info.plist */,
+				905AB82E33DCB10EB7A60D74659FA2F3 /* BoardServer.swift */,
+				5776A33C583760BAF7D6E40637F7C3BE /* BrowserPrompt.swift */,
+				059344674D20BE0FA598545A2B0A4A4F /* CountdownWindow.swift */,
+				1EF5D070A0AA235EDF9AC5B589976AA4 /* MenuBarText.swift */,
+				39AD9CB5CC85AE4193A7CB7461DDC4A7 /* Notifications.swift */,
+				3E6EB302D9AE882ACDF97721269494EF /* Sounds.swift */,
+				80C8708D0738E39A161A0B2E407F763E /* StatusMenuController.swift */,
+				5BCD26D357FB90508E3DD91EC1ECFFB6 /* TimerApp.swift */,
+				716364688E904693827FF4120B74A5C6 /* TimerController.swift */,
+				A01C1A49B2B5FEFC1608B8B093E98ECB /* Assets.xcassets */,
+				289C0F4699185D81294B13CFA8D322F4 /* Info.plist */,
 			);
 			name = MacApp;
 			path = MacApp;
@@ -171,19 +174,19 @@
 /* End PBXHeadersBuildPhase section */
 
 /* Begin PBXNativeTarget section */
-		CAEC13FA3623E9047F8F2069106029C7 /* Timer */ = {
+		E95B4195AA4AB3D858F3265F5C078F76 /* Timer */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 1B517077558E25DDC561AB61FF6D5CFA /* Build configuration list for PBXNativeTarget "Timer" */;
+			buildConfigurationList = 99634C5EE626117B61949A7FB8541303 /* Build configuration list for PBXNativeTarget "Timer" */;
 			buildPhases = (
-				6BD220EC972254876B52AA8A421EC416 /* Sources */,
-				75979344387DD32E1883CA533C4641EA /* Frameworks */,
-				ADDCF117F302734A0323DFBF9047BCA3 /* Resources */,
-				FC6065B92853A3DB7639A570BA210834 /* Embed Timer CLI */,
+				D030EA58E9429B592A3DD096E4D0744B /* Sources */,
+				3794F1744DCC1C473183DA5A4222137D /* Frameworks */,
+				37AE23E07A84FB4B99050AC426647041 /* Resources */,
+				C75412C370E57C3773034D53D11BB308 /* Embed Timer CLI */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				7F01C2F18FF7246280D63C4775C03167 /* PBXTargetDependency */,
+				4C8BD0514EA4181047B55A2167D97983 /* PBXTargetDependency */,
 			);
 			name = Timer;
 			productName = Timer;
@@ -216,7 +219,7 @@
 				LastSwiftUpdateCheck = 2640;
 				LastUpgradeCheck = 2640;
 				TargetAttributes = {
-					CAEC13FA3623E9047F8F2069106029C7 = {
+					E95B4195AA4AB3D858F3265F5C078F76 = {
 						CreatedOnToolsVersion = 26.4;
 					};
 				};
@@ -237,24 +240,24 @@
 			projectRoot = "";
 			targets = (
 				EFD194F7D5E6EA12C5CE24B793E3B37A /* TimerCore */,
-				CAEC13FA3623E9047F8F2069106029C7 /* Timer */,
+				E95B4195AA4AB3D858F3265F5C078F76 /* Timer */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		ADDCF117F302734A0323DFBF9047BCA3 /* Resources */ = {
+		37AE23E07A84FB4B99050AC426647041 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				4F80477DFF2C99480A7A65A7135909D3 /* Assets.xcassets in Resources */,
+				1B0CD106E9EC960B3B1C8304431CDD55 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		FC6065B92853A3DB7639A570BA210834 /* Embed Timer CLI */ = {
+		C75412C370E57C3773034D53D11BB308 /* Embed Timer CLI */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -294,33 +297,60 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		6BD220EC972254876B52AA8A421EC416 /* Sources */ = {
+		D030EA58E9429B592A3DD096E4D0744B /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F9A5C07246A208658BF44AA9870E8E71 /* BoardServer.swift in Sources */,
-				D13A92379C0B44955CA227AFFFA0566F /* BrowserPrompt.swift in Sources */,
-				6537B1019C1701CBE4B53B17319D1779 /* CountdownWindow.swift in Sources */,
-				9E1E953E649A4A5B13B331CF8F9B80C6 /* Notifications.swift in Sources */,
-				550B85E31A3CD469E46CA5B61985EDB6 /* Sounds.swift in Sources */,
-				BFF95BB19EE22FAE9D0882DBC7A9C3B2 /* StatusMenuController.swift in Sources */,
-				66083BBA2F6354E7121F3266FC3F2443 /* TimerApp.swift in Sources */,
-				7FBF2EFF25973B94E27EB68BFD773E1A /* TimerController.swift in Sources */,
+				9739CF7715091AE7BFBF1F2AA32C0C5F /* BoardServer.swift in Sources */,
+				B3545A67AC9C238B02DB2ACC618FBDD1 /* BrowserPrompt.swift in Sources */,
+				24B0DADAAEAE7D01B235C3B2F1A32B88 /* CountdownWindow.swift in Sources */,
+				482CC239526C1B4D55539DE7379EE0B2 /* MenuBarText.swift in Sources */,
+				C7A07C71774128898B53D0E91A00A029 /* Notifications.swift in Sources */,
+				A10A17A769091A6147A5C98810921F6D /* Sounds.swift in Sources */,
+				320CBE6AD92AF7F99A0A1947F5F58DBB /* StatusMenuController.swift in Sources */,
+				DC205EC95EE8F105B811ADBC597EC31F /* TimerApp.swift in Sources */,
+				4D7B92CED7243BA4C3416CBD29A96C27 /* TimerController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		7F01C2F18FF7246280D63C4775C03167 /* PBXTargetDependency */ = {
+		4C8BD0514EA4181047B55A2167D97983 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = TimerCore;
 			target = EFD194F7D5E6EA12C5CE24B793E3B37A /* TimerCore */;
-			targetProxy = 58F5FF99E1E9629E115FBCB55BA92898 /* PBXContainerItemProxy */;
+			targetProxy = AE9E9991E92C97345687C45FF805952D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		0E2E181FC00B6A5CD25A8AD44C46A36A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXECUTABLE_NAME = Timer;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MacApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.timer;
+				PRODUCT_MODULE_NAME = TimerApp;
+				PRODUCT_NAME = Timer;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 		3657A5594E7929FEAB65246D7F5839BA /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -394,58 +424,6 @@
 			};
 			name = Debug;
 		};
-		75BAF7E715A6DE0668644052FE1FDA5B /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				EXECUTABLE_NAME = Timer;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = MacApp/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.timer;
-				PRODUCT_MODULE_NAME = TimerApp;
-				PRODUCT_NAME = Timer;
-				SDKROOT = macosx;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Debug;
-		};
-		79AA76C7C1F3CAD8D45D1CDD10A628E1 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				EXECUTABLE_NAME = Timer;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = MacApp/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.timer;
-				PRODUCT_MODULE_NAME = TimerApp;
-				PRODUCT_NAME = Timer;
-				SDKROOT = macosx;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Release;
-		};
 		7CFA5FB09D91767C0511AFF31CEB99EC /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -507,6 +485,32 @@
 			};
 			name = Debug;
 		};
+		8997E15F8595B941BFDA1FEAA305D6C0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXECUTABLE_NAME = Timer;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MacApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.subset.timer;
+				PRODUCT_MODULE_NAME = TimerApp;
+				PRODUCT_NAME = Timer;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
 		BCFBCA57E7AAB1A09DED66486FD62356 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -529,20 +533,20 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		1B517077558E25DDC561AB61FF6D5CFA /* Build configuration list for PBXNativeTarget "Timer" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				79AA76C7C1F3CAD8D45D1CDD10A628E1 /* Release */,
-				75BAF7E715A6DE0668644052FE1FDA5B /* Debug */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		76CD6CAB0662BA087320D18B71B58A6F /* Build configuration list for PBXProject "Timer" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				7CFA5FB09D91767C0511AFF31CEB99EC /* Debug */,
 				3657A5594E7929FEAB65246D7F5839BA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		99634C5EE626117B61949A7FB8541303 /* Build configuration list for PBXNativeTarget "Timer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0E2E181FC00B6A5CD25A8AD44C46A36A /* Release */,
+				8997E15F8595B941BFDA1FEAA305D6C0 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

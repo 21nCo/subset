@@ -1,0 +1,1 @@
+../../shared/macos/MenuBarText.swift

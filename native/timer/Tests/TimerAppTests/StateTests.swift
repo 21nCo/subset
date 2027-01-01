@@ -60,10 +60,10 @@ struct StateTests {
         #expect(menu.ticker == nil, "A closed menu doesn't show running stopwatch time")
         controller.handle(try timerEvent([timer(.countdown, startedAt: now - 750)], now: now))
         #expect(item.button?.image == nil)
-        #expect(item.button?.title == "0:03")
+        #expect(item.button?.title == "\u{2007}0:03")
         #expect(menu.ticker?.fireDate == initial.addingTimeInterval(0.25))
 
-        for (offset, title) in [(0.25, "0:02"), (1.25, "0:01"), (2.25, "")] {
+        for (offset, title) in [(0.25, "\u{2007}0:02"), (1.25, "\u{2007}0:01"), (2.25, "")] {
             time = initial.addingTimeInterval(offset)
             menu.ticker?.fire()
             #expect(item.button?.title == title)
@@ -88,7 +88,7 @@ struct StateTests {
         time = initial.addingTimeInterval(1.5)
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
         #expect(!oldTick.isValid)
-        #expect(item.button?.title == "0:01")
+        #expect(item.button?.title == "\u{2007}0:01")
         #expect(menu.ticker?.fireDate == initial.addingTimeInterval(2.25))
 
         time = initial.addingTimeInterval(60)
@@ -110,13 +110,13 @@ struct StateTests {
 
         time = initial.addingTimeInterval(-3600)
         NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
-        #expect(item.button?.title == "0:03")
+        #expect(item.button?.title == "\u{2007}0:03")
         let oldTick = try #require(menu.ticker)
 
         time = initial.addingTimeInterval(1.5)
         NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
         #expect(!oldTick.isValid)
-        #expect(item.button?.title == "0:02")
+        #expect(item.button?.title == "\u{2007}0:02")
         #expect(menu.ticker?.fireDate == initial.addingTimeInterval(2))
     }
 
@@ -140,6 +140,28 @@ struct StateTests {
         time = Date(timeIntervalSince1970: Double(change) / 1000)
         menu.ticker?.fire()
         #expect(item.button?.accessibilityLabel() == "Timer: Soup, 0:03 left")
+    }
+
+    @Test func theCountdownKeepsItsMenuBarWidthBelowTenMinutes() throws {
+        let controller = TimerController()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        item.isVisible = false
+        let initial = Date(timeIntervalSince1970: 4_102_444_800)
+        var time = initial
+        let menu = StatusMenuController(controller: controller, item: item, clock: { time })
+        let button = try #require(item.button)
+        let cell = try #require(button.cell)
+        let now = 4_102_444_800_000
+        controller.handle(try timerEvent([timer(.countdown, startedAt: now, duration: 600_000)], now: now))
+        #expect(button.title == "10:00")
+        let widthAtTenMinutes = cell.cellSize.width
+
+        time = initial.addingTimeInterval(1)
+        menu.ticker?.fire()
+        #expect(button.title == "\u{2007}9:59")
+        #expect(cell.cellSize.width == widthAtTenMinutes)
+        #expect(button.accessibilityLabel() == "Timer: Pasta, 9:59 left")
     }
 
     private func timer(_ kind: TimerKind, name: String = "Pasta", startedAt: Int, duration: Int = 3000) -> StoredTimer {
