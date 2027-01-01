@@ -256,7 +256,7 @@ Package/version used: none. Gap: there is no Superfunctions package for Screen T
 
 `macos-release.json` opts the `BreaksMac` scheme into the signed macOS release flow; see [docs/macos-release.md](../../docs/macos-release.md).
 
-The project's `MARKETING_VERSION` is 0.1.1. Its beta builds were tagged `macos/breaks/v0.1.1-beta.<n>` on `dev` when acceptance testing was requested (dev builds 1 and 2 were tagged `-dev.<n>`) and published as GitHub pre-releases for testing ([Beta builds](../../docs/macos-release.md#beta-builds)); they are not releases and are not listed as available.
+The project's `MARKETING_VERSION` is 0.1.2. The 0.1.1 beta builds were tagged `macos/breaks/v0.1.1-beta.<n>` on `dev` when acceptance testing was requested (dev builds 1 and 2 were tagged `-dev.<n>`) and published as GitHub pre-releases for testing ([Beta builds](../../docs/macos-release.md#beta-builds)); they are not releases and are not listed as available.
 
 ### Breaks 0.1.1 for macOS
 
