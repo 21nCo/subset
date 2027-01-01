@@ -32,6 +32,7 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, String.raw`
 const npmDependencyFiles = ['package.json', 'package-lock.json'];
 // Swift files built by apps but tracked outside the app's source directory.
 const sharedMacosInputs = new Map([
+  ['breaks', ['native/shared/macos/MenuBarText.swift']],
   ['screenshot', ['native/shared/macos/MenuBarText.swift']],
   ['system', ['native/shared/macos/MenuBarText.swift']],
 ]);

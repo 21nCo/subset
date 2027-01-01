@@ -15,6 +15,7 @@ final class RecordingStatusItemTests: XCTestCase {
 
         func width(_ title: String) -> CGFloat {
             RecordingStatusItem.update(item, title: title, image: image, accessibilityLabel: "Screenshot: Recording, \(title)")
+            XCTAssertEqual(item.length, NSStatusItem.variableLength)
             XCTAssertEqual(
                 button.attributedTitle.string.trimmingCharacters(in: .whitespaces),
                 title

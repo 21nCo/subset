@@ -203,6 +203,8 @@ end
 mac_tests_target.add_file_references([tests_group.new_file("SettingsMemoryTests.swift")])
 menu_bar_icon_spacing = main_group.new_file("../shared/macos/MenuBarIconSpacing.swift")
 [mac_target, mac_tests_target].each { |target| target.add_file_references([menu_bar_icon_spacing]) }
+menu_bar_text = main_group.new_file("../shared/macos/MenuBarText.swift")
+[mac_target, mac_tests_target].each { |target| target.add_file_references([menu_bar_text]) }
 # The Mac's hard-stop presentation is pure Foundation, so the hostless Mac test bundle compiles and tests it.
 hard_stop_presentation = mac_group.new_file("HardStopPresentation.swift")
 [mac_target, mac_tests_target].each { |target| target.add_file_references([hard_stop_presentation]) }

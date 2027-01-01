@@ -12,13 +12,15 @@ final class StatusMenuWidthTests: XCTestCase {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         defer { NSStatusBar.system.removeStatusItem(item) }
         let controller = StatusMenuController(item: item, perform: { _ in }, openGroup: { _ in })
-        let cell = try XCTUnwrap(item.button?.cell)
+        let button = try XCTUnwrap(item.button)
+        let cell = try XCTUnwrap(button.cell)
         let groups = TopGroups(attribution: nil, samplingFailed: false)
 
         func width(for cpu: Double) -> CGFloat {
             let snapshot = ProcessSnapshot(uptime: 0, processes: [], logicalCoreCount: 4,
                                            machineCPUPercent: cpu, isFirstSample: false)
             controller.update(StatusSummary(snapshot: snapshot, memory: nil), logicalCoreCount: 4, topGroups: groups)
+            XCTAssertEqual(button.attributedTitle.string.trimmingCharacters(in: .whitespaces), "\(Int(cpu))%")
             return cell.cellSize.width
         }
 
