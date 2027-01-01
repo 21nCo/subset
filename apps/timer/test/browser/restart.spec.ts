@@ -20,6 +20,12 @@ for (const width of [1280, 390]) {
     expect(stoodAt).toBeGreaterThanOrEqual(stopping);
     expect(stoodAt).toBeLessThanOrEqual(Date.now() - 2_500);
 
+    await card.locator('header').click();
+    await expect(page.getByRole('region', { name: 'Tea', exact: true })).toBeVisible();
+    const expandedTime = page.locator('.observed time:visible');
+    await expect(expandedTime).toHaveAttribute('datetime', new Date(stoodAt).toISOString());
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
     await board.restart();
     await expect(page.getByRole('heading', { name: /has to be allowed again/ })).toBeVisible({ timeout: 20_000 });
     const computer = process.platform === 'darwin' ? 'your Mac' : 'your computer';

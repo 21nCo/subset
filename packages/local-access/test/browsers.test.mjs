@@ -151,6 +151,20 @@ test('the browser used longest ago makes room for the twenty-first', async (t) =
   assert.equal(browsers.accepts(header(added[0].cookie), added[0].key, web), added[0].id);
 });
 
+test('restoring several browsers stops at the twenty-browser limit', async (t) => {
+  const { make } = await fixture(t);
+  const browsers = make();
+  const add = () => browsers.add({ name: null, https: false, lasting: false });
+  const first = await add();
+  const second = await add();
+  await browsers.remove([first.id, second.id]);
+  for (let count = 0; count < 19; count++) await add();
+
+  assert.deepEqual(await browsers.restore([first.id, second.id]), [first.id]);
+  assert.equal(browsers.list().length, 20);
+  assert.equal(browsers.accepts(header(second.cookie), second.key, web), null);
+});
+
 const chromeAgent = (version, more = '') => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36${more}`;
 // What browsers sent on December 30, 2026: the real apps on a Mac, and the browsers of Playwright on Linux.
 const SAID = {

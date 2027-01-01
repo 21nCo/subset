@@ -50,3 +50,21 @@ test('the keyboard keeps the focus ring in Appearance, on its trigger and on the
   await expect(full).toBeFocused();
   await expect(full).not.toHaveCSS('box-shadow', 'none');
 });
+
+test('a card and expanded timer have a visible keyboard outline in forced colours', async ({ page, board }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto(board.url);
+  test.skip(!await page.evaluate(() => matchMedia('(forced-colors: active)').matches), 'This browser does not emulate forced colours');
+  board.run('start', '25m', '--name', 'Tea');
+  const card = page.getByRole('article', { name: 'Tea' });
+  await expect(card).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  const full = page.getByRole('region', { name: 'Tea', exact: true });
+  await expect(card).toBeFocused();
+  await expect.soft(card).toHaveCSS('outline-style', 'solid');
+  await expect.soft(card).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+  await page.keyboard.press('Enter');
+  await expect(full).toBeFocused();
+  await expect(full).toHaveCSS('outline-style', 'solid');
+  await expect(full).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+});

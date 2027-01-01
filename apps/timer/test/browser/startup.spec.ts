@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { TimerBoardResult } from '@subset.dev/timer-core';
 import { expect, test } from './served.js';
 
 test('the board opens on its first stream', async ({ page, board }) => {
@@ -8,14 +9,16 @@ test('the board opens on its first stream', async ({ page, board }) => {
   await expect(page.getByRole('article')).toHaveCount(2, { timeout: 5_000 });
 });
 
-type FirstReply = 'no-state' | 'no-headers' | 'unavailable' | 'refused' | 'stalled-session';
+type FirstReply = 'no-state' | 'no-headers' | 'unavailable' | 'refused' | 'stalled-session' | { structuredContent: TimerBoardResult };
 
 async function firstStreams(page: Page, replies: FirstReply[]) {
   await page.clock.install();
   await page.addInitScript((replies) => {
     const send = window.fetch.bind(window);
     let attempts = 0;
+    const streamTimes: number[] = [];
     Object.defineProperty(window, 'timerStreamAttempts', { get: () => attempts });
+    Object.defineProperty(window, 'timerStreamTimes', { get: () => streamTimes });
     window.fetch = (input, init) => {
       if (input === '/api/session' && replies[attempts] === 'stalled-session') {
         attempts++;
@@ -24,8 +27,10 @@ async function firstStreams(page: Page, replies: FirstReply[]) {
         });
       }
       if (input !== '/api/events') return send(input, init);
+      streamTimes.push(Date.now());
       const reply = replies[attempts++];
       const signal = init?.signal;
+      if (typeof reply === 'object') return Promise.resolve(new Response(`event: state\ndata: ${JSON.stringify(reply)}\n\n`));
       if (reply === 'no-headers') {
         return new Promise((_, reject) => {
           signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -72,6 +77,25 @@ test('two streams without state offer a way to try again', async ({ page, board 
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('article', { name: 'Tea' })).toBeVisible();
   expect(await streamAttempts(page)).toBe(3);
+});
+
+test('after receiving state, two stream timeouts keep retrying with growing pauses', async ({ page, board }) => {
+  board.run('start', '25m', '--name', 'Tea');
+  const { structuredContent } = board.run('list');
+  await firstStreams(page, [{ structuredContent }, 'no-state', 'no-headers']);
+  await page.goto(board.url);
+  await expect(page.getByRole('article', { name: 'Tea' })).toBeVisible();
+  await expect(page.getByRole('status').first()).toHaveText('Timer is not answering. Trying again…');
+  await page.clock.runFor(1_200);
+  await expect.poll(() => streamAttempts(page)).toBe(2);
+  await page.clock.runFor(7_200);
+  await expect.poll(() => streamAttempts(page)).toBe(3);
+  await page.clock.runFor(9_200);
+  await expect.poll(() => streamAttempts(page)).toBe(4);
+  await expect(page.getByRole('status').first()).toBeEmpty();
+  const [, first, second, recovered] = await page.evaluate(() => Reflect.get(window, 'timerStreamTimes'));
+  expect(second - first).toBeGreaterThanOrEqual(7_000);
+  expect(recovered - second).toBeGreaterThanOrEqual(9_000);
 });
 
 for (const failure of ['unavailable', 'refused'] as const) {

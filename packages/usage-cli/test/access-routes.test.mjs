@@ -95,6 +95,11 @@ test('a page without a session can ask, and only the window lets it in', { timeo
   assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 401);
   assert.deepEqual((await json('/api/browsers/restore', 'POST', { ids: [theirs.id] })).body, { restored: [theirs.id] });
   assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 200);
+  assert.deepEqual((await json(`/api/browsers/${theirs.id}`, 'DELETE')).body, { removed: [theirs.id] });
+  const restored = await json('/api/browsers/restore', 'POST', { ids: [theirs.id, theirs.id] });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(restored.body, { restored: [theirs.id] });
+  assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 200);
   assert.deepEqual((await json('/api/browsers', 'DELETE', { confirmation: 'others' })).body, { removed: [theirs.id] });
   assert.equal((await json('/api/preferences', 'GET', undefined, server.base, session)).status, 401);
   assert.equal((await json('/api/preferences')).status, 200);
