@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Combine
 import ScreenCaptureKit
 import XCTest
 @testable import Screenshot
@@ -594,6 +595,93 @@ final class ReleaseSafetyTests: XCTestCase {
     }
 
     // MARK: - Recordings
+
+    func testRecordingStartsAndContinuesWithEnoughDiskSpace() async throws {
+        let appState = makeAppState()
+        var checked: [URL] = []
+        appState.recordingFreeSpace = { checked.append($0); return 1_000_000_000 }
+        await startRecordingWithoutDisplay(appState)
+        appState.recordingTimerDidTick(at: ProcessInfo.processInfo.systemUptime + 5)
+        XCTAssertTrue(appState.isRecording)
+        XCTAssertEqual(checked.map(\.path), [directory.path, directory.path])
+        XCTAssertNil(appState.lastError)
+        appState.stopRecording()
+        try await waitForRecordingToStop(appState)
+    }
+
+    func testRecordingStopsAndSavesOnceWhenDiskSpaceDrops() async throws {
+        let appState = makeAppState()
+        var space = 1_000_000_000
+        appState.recordingFreeSpace = { _ in space }
+        var destination: URL?
+        var finishes = 0
+        var notices: [String] = []
+        let subscription = appState.$lastError.compactMap { $0 }.sink { notices.append($0) }
+        defer { subscription.cancel() }
+        await startRecordingWithoutDisplay(appState) { destination = $0 }
+        appState.finishRecordingCapture = { convertsToGIF in
+            XCTAssertTrue(convertsToGIF)
+            finishes += 1
+            let url = try XCTUnwrap(destination)
+            try await self.writeVideo(to: url)
+            return ScreenRecordingResult(url: url, format: .mp4, pixelSize: CGSize(width: 64, height: 48), thumbnail: nil, notice: nil)
+        }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        space -= 1
+        appState.recordingTimerDidTick(at: uptime + 4)
+        XCTAssertTrue(appState.isRecording)
+        appState.recordingTimerDidTick(at: uptime + 5)
+        appState.recordingTimerDidTick(at: uptime + 10)
+        XCTAssertEqual(appState.recordingActivity, .ready)
+        if appState.recordingActivity != .ready { appState.stopRecording() }
+        try await waitForRecordingToStop(appState)
+        appState.recordingTimerDidTick(at: uptime + 15)
+        XCTAssertEqual(finishes, 1)
+        XCTAssertEqual(notices, ["The recording stopped because the disk is nearly full."])
+        let url = try XCTUnwrap(destination)
+        let size = await ScreenRecordingService.playableSize(of: url)
+        XCTAssertEqual(size, CGSize(width: 64, height: 48))
+        XCTAssertEqual(HistoryStore(rootDirectory: directory).records.map { $0.fileURL.path }, [url.path])
+    }
+
+    func testRecordingDoesNotStartWhenDiskSpaceIsLow() async throws {
+        let appState = makeAppState()
+        appState.recordingFreeSpace = { _ in 999_999_999 }
+        await startRecordingWithoutDisplay(appState) { _ in XCTFail("Screen capture started on a nearly full disk") }
+        XCTAssertFalse(appState.isRecording)
+        XCTAssertEqual(appState.lastError, "The recording cannot start because the disk is nearly full.")
+        if appState.isRecording {
+            appState.stopRecording()
+            try await waitForRecordingToStop(appState)
+        }
+    }
+
+    func testRecordingContinuesWhenDiskSpaceCannotBeRead() async throws {
+        let appState = makeAppState()
+        var reads = 0
+        appState.recordingFreeSpace = { _ in reads += 1; return nil }
+        await startRecordingWithoutDisplay(appState)
+        appState.recordingTimerDidTick(at: ProcessInfo.processInfo.systemUptime + 5)
+        XCTAssertTrue(appState.isRecording)
+        XCTAssertEqual(reads, 2)
+        XCTAssertNil(appState.lastError)
+        appState.stopRecording()
+        try await waitForRecordingToStop(appState)
+    }
+
+    private func startRecordingWithoutDisplay(_ appState: AppState, started: @escaping (URL) -> Void = { _ in }) async {
+        appState.startRecordingCapture = { _, url, _, _ in started(url) }
+        appState.finishRecordingCapture = { _ in nil }
+        await appState.beginRecording(area: CGRect(x: 0, y: 0, width: 64, height: 48), format: .mp4, directory: directory)
+    }
+
+    private func waitForRecordingToStop(_ appState: AppState) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while appState.isRecordingBusy, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(appState.isRecordingBusy)
+    }
 
     /// Writes a small video of `seconds`. `beforeFinishing` runs while the writer still has the
     /// file open, when the file is as a crash would leave it.

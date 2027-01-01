@@ -16,6 +16,8 @@ final class AppState: ObservableObject {
         self?.shortcutRecorder?.stop()
     }
     lazy var recordingService = ScreenRecordingService()
+    lazy var startRecordingCapture = recordingService.start
+    lazy var finishRecordingCapture = recordingService.stop
 
     var quickAccessController: QuickAccessPanelController?
     var editorController: EditorWindowController?
@@ -44,6 +46,8 @@ final class AppState: ObservableObject {
     }
     private var recordingTimer: Timer?
     private var lastRecordingTick: TimeInterval?
+    private var nextRecordingDiskCheck: TimeInterval = 0
+    var recordingFreeSpace: (URL) -> Int? = { try? $0.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity }
     @Published var lastError: String?
     @Published var uploadProgress: Double?
     /// Global shortcuts that macOS refused to register, usually because another app owns them.
@@ -263,7 +267,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    func stopRecording() {
+    func stopRecording(diskNotice: String? = nil) {
         guard !isStoppingRecording else { return }
         isStoppingRecording = true
         stopRecordingClock()
@@ -277,7 +281,7 @@ final class AppState: ObservableObject {
             defer { isStoppingRecording = false }
             do {
                 // Making a GIF can outlast the time quitting may take; the video is safe at once.
-                let result = try await recordingService.stop(convertsToGIF: !isQuitting)
+                let result = try await finishRecordingCapture(!isQuitting)
                 tearDownRecordingUI()
                 guard let result else { return }
                 let record = history.saveRecording(
@@ -295,6 +299,7 @@ final class AppState: ObservableObject {
                         videoEditorController?.show(url: result.url)
                     }
                 }
+                if let diskNotice { showError(diskNotice) }
                 if let notice = result.notice { showError(notice) }
                 reportHistoryPersistenceError()
             } catch {
@@ -354,16 +359,25 @@ final class AppState: ObservableObject {
         recordingTimer?.invalidate()
         recordingDuration = 0
         lastRecordingTick = ProcessInfo.processInfo.systemUptime
+        nextRecordingDiskCheck = ProcessInfo.processInfo.systemUptime + 5
         recordingActivity = .recording
         let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] timer in
             guard self != nil else { timer.invalidate(); return }
             Task { @MainActor [weak self] in
-                self?.updateRecordingClock(at: ProcessInfo.processInfo.systemUptime)
+                self?.recordingTimerDidTick(at: ProcessInfo.processInfo.systemUptime)
             }
         }
         // Common modes, so the time in the menu bar also runs while the menu is open.
         RunLoop.main.add(timer, forMode: .common)
         recordingTimer = timer
+    }
+
+    func recordingTimerDidTick(at uptime: TimeInterval) {
+        updateRecordingClock(at: uptime)
+        guard uptime >= nextRecordingDiskCheck, let recordingDestination else { return }
+        nextRecordingDiskCheck = uptime + 5
+        guard recordingDiskIsNearlyFull(in: recordingDestination.deletingLastPathComponent()) else { return }
+        stopRecording(diskNotice: "The recording stopped because the disk is nearly full.")
     }
 
     func updateRecordingClock(at uptime: TimeInterval) {
@@ -400,6 +414,7 @@ final class AppState: ObservableObject {
             return
         }
         let directory = preferredDirectory ?? preferences.exportDirectory
+        guard !recordingDiskIsNearlyFull(in: directory) else { return showError("The recording cannot start because the disk is nearly full.") }
         let destination = HistoryStore.uniqueURL(
             in: directory,
             fileName: preferences.formattedFileName(suffix: "Recording") + ".mp4",
@@ -551,20 +566,26 @@ final class AppState: ObservableObject {
         settingsOpener?(tab)
     }
 
-    private func beginRecording(area: CGRect, format: RecordingFormat) async {
+    private func recordingDiskIsNearlyFull(in directory: URL) -> Bool {
+        (recordingFreeSpace(directory) ?? .max) < 1_000_000_000
+    }
+
+    func beginRecording(area: CGRect, format: RecordingFormat, directory: URL? = nil) async {
+        let directory = directory ?? preferences.exportDirectory
+        guard !recordingDiskIsNearlyFull(in: directory) else { return showError("The recording cannot start because the disk is nearly full.") }
         var startedDestination: URL?
         do {
             // Both formats record to an MP4 first; GIF is converted from it when recording stops.
             // A unique name keeps earlier recordings (and their history entries) intact.
             let destination = HistoryStore.uniqueURL(
-                in: preferences.exportDirectory,
+                in: directory,
                 fileName: preferences.formattedFileName() + ".mp4",
                 reservingExtensions: format == .gif ? ["gif"] : []
             )
             recordingService.onUnexpectedStop = { [weak self] in self?.stopRecording() }
             startedDestination = destination
             recordingMarker.begin(destination)
-            try await recordingService.start(area: area, destination: destination, format: format, preferences: preferences)
+            try await startRecordingCapture(area, destination, format, preferences)
             recordingArea = area
             recordingDestination = destination
             isRecording = true
