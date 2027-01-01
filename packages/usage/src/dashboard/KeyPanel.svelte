@@ -36,7 +36,7 @@
   const validScope = $derived(!scopeField || new RegExp(scopeField.pattern).test(scope));
   // With a first key that works, the second one can be saved alone.
   const ready = $derived(filled.length > 0 && filled.every(([, key]) => validKey(key)) && (works || !!keys[first].trim()) && validScope);
-  const text = $derived(stop ? `${stopText(item, stop, words)}${works ? ' The old key is still in use.' : ''}` : '');
+  const text = $derived(stop ? `${stopText(item, stop.fail === 'id' ? { ...stop, slot: second?.slot } : stop, words)}${works ? ' The old key is still in use.' : ''}` : '');
   /** The error is about what is in a field, and stands there. */
   const atField = $derived(aboutKey(stop) || !!scopeField && stop?.fail === 'id');
   const errorAt = (slot: string) => aboutKey(stop) && (stop?.slot ?? (keys[first].trim() ? first : second?.slot)) === slot ? text : undefined;

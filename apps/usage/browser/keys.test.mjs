@@ -74,6 +74,7 @@ for (const viewport of sizes) test(`an account with only a gateway key gets the 
     assert.equal(await idInView(), false, 'The Team ID is out of view before submission');
     await save.click();
     await panel.getByText(/doesn’t know this ID/).waitFor();
+    await panel.getByText('Vercel doesn’t know this ID, or it doesn’t belong to this token. Check it.').waitFor();
     await id.and(page.locator(':focus')).waitFor();
     assert.equal(await idInView(), true, 'Focus brings the Team ID back into view');
     await page.setViewportSize(viewport);

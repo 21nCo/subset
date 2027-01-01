@@ -347,7 +347,7 @@ export function createAccounts({
   function withSecrets(profile, secrets) {
     const texts = [profile.label, profile.scope, profile.cursorUserId, profile.factoryHome];
     // A key pasted into another field too would be saved with the account.
-    for (const key of secrets.values()) if ([profile.scope, profile.cursorUserId].some((id) => id?.includes(key)) || (key.length >= 8 && texts.some((text) => text?.includes(key)))) throw new Error(invalid);
+    for (const key of secrets.values()) if (key.length >= 8 && texts.some((text) => text?.includes(key))) throw new Error(invalid);
     pastedKeys.set(profile, secrets);
     return profile;
   }
@@ -355,13 +355,15 @@ export function createAccounts({
   function requireOwnKeys(profile, env) {
     const values = Object.values(credentialsOf(profile)).map((name) => secretsOf(profile)?.get(name) ?? env[name]?.trim()).filter(Boolean);
     if (new Set(values).size !== values.length) throw new Error(oneKeyEach);
+    if ([profile.scope, profile.cursorUserId].some((id) => values.some((key) => id?.includes(key)))) throw new Error(invalid);
+    return profile;
   }
 
   function candidateFor(input) {
     // A reference from outside could make an account read, or delete, another account's key.
     if (!object(input) || namesIn(input).length) throw new Error(invalid);
     const { keys, ...rest } = input;
-    if (keys === undefined || (object(keys) && !Object.keys(keys).length)) return plainCandidate(rest);
+    if (keys === undefined || (object(keys) && !Object.keys(keys).length)) return requireOwnKeys(plainCandidate(rest), process.env);
     const adapter = adapterFor(rest.provider);
     if (!adapter || adapter.setup === 'home') throw new Error('Unsupported usage provider.');
     const { credentials = {} } = rest;
@@ -488,7 +490,7 @@ export function createAccounts({
     const { env, missing } = await keysFor(candidate);
     const unreadable = missing.find((entry) => reasonOf(entry) === entry.reason);
     if (scope !== undefined && unreadable) throw storeError(unreadable.reason);
-    if (scope !== undefined && (missing.length || Object.values(credentialsOf(candidate)).some((name) => env[name]?.trim() && scope.includes(env[name].trim())))) throw new Error(invalid);
+    if (scope !== undefined && missing.length) throw new Error(invalid);
     requireOwnKeys(candidate, env);
     origins.set(candidate, { id, credentials: JSON.stringify(current), scope: profile.scope });
     return candidate;

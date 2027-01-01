@@ -698,6 +698,69 @@ test('an ID that contains a short pasted key is refused, for a new account and f
   await assert.rejects(accounts.keysCandidate(id, { scope, keys: { team: short } }), { message: 'Invalid usage account configuration.' });
 });
 
+const gatewayVariable = 'AI_GATEWAY_API_KEY_MADE_UP';
+const teamVariable = 'VERCEL_TOKEN_MADE_UP';
+for (const [name, held, other, input] of [
+  ['a typed gateway key', undefined, undefined, { keys: { gateway: 'team_ab', team: 'test-key-team' } }],
+  ['a gateway key from a variable, beside a typed token', 'team_ab', undefined, { credentials: { gateway: gatewayVariable }, keys: { team: 'test-key-team' } }],
+  ['a token from a variable, beside a typed gateway key', undefined, ' team_ab\n', { credentials: { team: teamVariable }, keys: { gateway: 'test-key-one' } }],
+  ['a gateway key from a variable, beside another variable', 'team_ab', 'test-key-team', { credentials: { gateway: gatewayVariable, team: teamVariable } }],
+  ['a token from a variable, beside another variable', 'test-key-one', 'team_ab', { credentials: { gateway: gatewayVariable, team: teamVariable } }],
+]) test(`a new account is refused when its ID contains ${name}`, { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  if (held) setVariable(t, gatewayVariable, held);
+  if (other) setVariable(t, teamVariable, other);
+  const added = { provider: 'vercel-ai-gateway', scope: 'team_abcd', ...input };
+  const refused = (error) => {
+    assert.equal(error.message, 'Invalid usage account configuration.');
+    return !error.message.includes('team_ab');
+  };
+  // The dashboard asks the provider only with what this returns.
+  assert.throws(() => accounts.candidateFor(added), refused);
+  await assert.rejects(accounts.addProvider(added), refused);
+  assert.equal(await json('usage-accounts.json'), null);
+  assert.equal(memory.entries.size, 0);
+});
+
+test('a new Cursor account is refused when its user ID contains the key from its variable', { timeout: 20_000 }, async (t) => {
+  const { accounts, json } = await fixture(t);
+  const variable = 'CURSOR_KEY_MADE_UP';
+  setVariable(t, variable, 'user_te');
+  for (const input of [{ credentialEnv: variable, cursorUserId: 'user_test' }, { credentials: { key: variable }, scope: 'user_test' }]) {
+    await assert.rejects(accounts.addProvider({ provider: 'cursor', ...input }), { message: 'Invalid usage account configuration.' });
+  }
+  assert.equal(await json('profiles.json'), null);
+});
+
+test('a variable without a value is not contained in the ID of a new account', { timeout: 20_000 }, async (t) => {
+  for (const value of [undefined, '', ' ']) {
+    const { accounts } = await fixture(t);
+    if (value !== undefined) setVariable(t, gatewayVariable, value);
+    for (const input of [{ credentials: { gateway: gatewayVariable }, keys: { team: 'test-key-team' } }, { credentials: { gateway: gatewayVariable, team: teamVariable } }]) {
+      assert.equal(accounts.candidateFor({ provider: 'vercel-ai-gateway', scope: 'team_abcd', ...input }).scope, 'team_abcd');
+    }
+  }
+});
+
+test('a new account with the same key in two variables is refused at once', { timeout: 20_000 }, async (t) => {
+  const { accounts, json } = await fixture(t);
+  setVariable(t, gatewayVariable, 'test-key-one');
+  setVariable(t, teamVariable, ' test-key-one ');
+  await assert.rejects(accounts.addProvider({ provider: 'vercel-ai-gateway', scope: 'team_abcd', credentials: { gateway: gatewayVariable, team: teamVariable } }),
+    { message: 'Each field needs a key of its own.' });
+  assert.equal(await json('usage-accounts.json'), null);
+});
+
+test('a key change is refused when the ID the account already has contains a key it keeps', { timeout: 20_000 }, async (t) => {
+  const { accounts, json, memory } = await fixture(t);
+  const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', scope: 'team_abcd', credentials: { gateway: gatewayVariable, team: teamVariable } });
+  const before = await json('usage-accounts.json');
+  setVariable(t, gatewayVariable, 'team_ab');
+  await assert.rejects(accounts.keysCandidate(id, { keys: { team: 'test-key-team' } }), { message: 'Invalid usage account configuration.' });
+  assert.deepEqual(await json('usage-accounts.json'), before);
+  assert.equal(memory.entries.size, 0);
+});
+
 for (const scope of ['team_example', undefined]) test(`an ID that an account got after the check is not replaced (sent: ${scope})`, { timeout: 20_000 }, async (t) => {
   const { root, accounts, json, memory } = await fixture(t);
   const { id } = await accounts.addProvider({ provider: 'vercel-ai-gateway', keys: { gateway: 'test-key-one' } });
