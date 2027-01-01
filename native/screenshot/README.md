@@ -80,9 +80,11 @@ Run the headless recording writer tests from the repository root with `swift tes
 
 #### Screenshot 1.0.1 draft
 
-- Keep the last picture visible through Stop when the display stays still.
-- Skip duplicate and out-of-order picture timestamps.
-- Finalize MP4s when recording stops. A force quit or crash before finalization can make the entire current recording unplayable.
+- Fix recordings that could end by themselves when the picture stayed still. The last picture now stays visible through Stop, and duplicate or out-of-order picture timestamps are skipped.
+- Keep the recording time the same width in the menu bar as the digits change.
+- Check free space in the recording folder before starting and about every five seconds during capture. Below 1 GB, Screenshot reports that the disk is nearly full and either declines to start or stops, saves and lists the recording in Capture History. If it cannot read the free space, recording can continue.
+- Normal Stop and Quit finish and save the MP4. A crash or force quit before it finishes can cost the whole recording in progress.
+- Follow-up for the next version: pressing Pause just before macOS menu-bar Stop can briefly extend the last picture. Stop from the macOS menu bar was not checked for this draft.
 
 #### Recording release check
 
