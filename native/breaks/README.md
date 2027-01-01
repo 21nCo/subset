@@ -7,7 +7,7 @@ Breaks is a break reminder for Mac, iPhone, and iPad. It runs focus intervals wi
 
 Both platforms keep history and a Screen Score on the device.
 
-This is a port of a proof of concept plus a new Mac target. The macOS app is released as [Breaks 0.1.1](https://github.com/21nCo/subset/releases/tag/macos/breaks/v0.1.1), signed with Developer ID and notarized; see [Release (macOS)](#release-macos). The iOS and iPadOS app is not signed, not released, and not listed as available.
+This is a port of a proof of concept plus a new Mac target. The macOS app is released as [Breaks 0.1.2](https://github.com/21nCo/subset/releases/tag/macos/breaks/v0.1.2), signed with Developer ID and notarized; see [Release (macOS)](#release-macos). The iOS and iPadOS app is not signed, not released, and not listed as available.
 
 ## Capability boundary
 
@@ -77,7 +77,7 @@ A saved value that this build cannot decode, or that a newer version saved, is f
 | `BreakShieldAction` | `dev.subset.breaks.ShieldAction` | Compiles. Handles shield button actions. |
 | `BreakLiveActivity` | `dev.subset.breaks.LiveActivity` | Compiles. Live Activity and Dynamic Island. |
 | `BreaksTests` | `dev.subset.breaks.Tests` | Compiles. Not run on this host. |
-| `BreaksMac` (macOS menu bar app, product `Breaks.app`, module `BreaksMac`) | `dev.subset.breaks` | Available: [0.1.1](https://github.com/21nCo/subset/releases/tag/macos/breaks/v0.1.1), Developer ID signed and notarized, universal (Apple silicon and Intel), macOS 14 or later. See [Release (macOS)](#release-macos). |
+| `BreaksMac` (macOS menu bar app, product `Breaks.app`, module `BreaksMac`) | `dev.subset.breaks` | Available: [0.1.2](https://github.com/21nCo/subset/releases/tag/macos/breaks/v0.1.2), Developer ID signed and notarized, universal (Apple silicon and Intel), macOS 14 or later. See [Release (macOS)](#release-macos). |
 | `BreaksMacTests` | `dev.subset.breaks.MacTests` | 240 tests pass (scheduler, shared model, the Mac hard-stop presentation, editor, quick add, and edits of stops in progress, and the memory and redraws of the settings views). |
 | Web, embed, agent surfaces | — | Not proposed. |
 
@@ -258,22 +258,22 @@ Package/version used: none. Gap: there is no Superfunctions package for Screen T
 
 The project's `MARKETING_VERSION` is 0.1.2. The 0.1.1 beta builds were tagged `macos/breaks/v0.1.1-beta.<n>` on `dev` when acceptance testing was requested (dev builds 1 and 2 were tagged `-dev.<n>`) and published as GitHub pre-releases for testing ([Beta builds](../../docs/macos-release.md#beta-builds)); they are not releases and are not listed as available.
 
-### Breaks 0.1.1 for macOS
+### Breaks 0.1.2 for macOS
 
-- Release: [macos/breaks/v0.1.1](https://github.com/21nCo/subset/releases/tag/macos/breaks/v0.1.1), built by the **Release macOS app** workflow (run 52988529140) from the tag at commit `533b992`.
-- Download: [Breaks-0.1.1.dmg](https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.1/Breaks-0.1.1.dmg). The release also has `Breaks-0.1.1.zip` (the stapled app) and `SHA256SUMS`.
-- DMG SHA-256: `78a9fdb36ff2babb3291d6c0ceca7f4c4d49475b3eb89c7cd8d284f3b72440cb`. The same value is in the release's [SHA256SUMS](https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.1/SHA256SUMS) and in `@subset.dev/catalog`.
-- Version 0.1.1, bundle ID `dev.subset.breaks`, macOS 14 or later, universal binary (arm64 and x86_64).
+- Release: [macos/breaks/v0.1.2](https://github.com/21nCo/subset/releases/tag/macos/breaks/v0.1.2), built by the **Release macOS app** workflow (run 53143260254) from the tag at commit `8633fa7`.
+- Download: [Breaks-0.1.2.dmg](https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.2/Breaks-0.1.2.dmg). The release also has `Breaks-0.1.2.zip` (the stapled app) and `SHA256SUMS`.
+- DMG SHA-256: `004658fe2f094a4a868c31f535b1b069b83919f6e987ffbc336e8e3cfc06840d`. The same value is in the release's [SHA256SUMS](https://github.com/21nCo/subset/releases/download/macos/breaks/v0.1.2/SHA256SUMS) and in `@subset.dev/catalog`.
+- Version 0.1.2, bundle ID `dev.subset.breaks`, macOS 14 or later, universal binary (arm64 and x86_64).
 - Signed by Developer ID Application: Blank labs private limited (SAZVPX4CAA), with the hardened runtime. The DMG and the app are notarized, and both have stapled tickets.
 
 To install:
 
-1. Download `Breaks-0.1.1.dmg` and, optionally, check it: `shasum -a 256 Breaks-0.1.1.dmg` must print the SHA-256 above (or run `shasum -a 256 -c SHA256SUMS --ignore-missing` next to the downloaded `SHA256SUMS`).
+1. Download `Breaks-0.1.2.dmg` and, optionally, check it: `shasum -a 256 Breaks-0.1.2.dmg` must print the SHA-256 above (or run `shasum -a 256 -c SHA256SUMS --ignore-missing` next to the downloaded `SHA256SUMS`).
 2. Open the DMG and drag **Breaks** to **Applications**.
 3. Open Breaks from Applications and confirm the standard notice for an app downloaded from the internet. The app is notarized, so there is no unidentified-developer warning. Breaks has no Dock icon; it appears in the menu bar.
 4. Optional: turn on **Open Breaks at login** in Breaks Settings > General. macOS may ask you to allow it in System Settings > General > Login Items.
 
-Release check for 0.1.1, made before publication on the draft release's assets: the disk image and the zip match `SHA256SUMS`; `spctl` reports "Notarized Developer ID" for the DMG and the app; both stapled tickets validate; `codesign` shows the Developer ID signature with the hardened runtime; and the app is version 0.1.1, universal, for macOS 14 or later. Checked on 2026-12-31: the DMG and the zip downloaded from the public links without signing in match `SHA256SUMS`. The app from the same DMG was opened once on a Mac, copied out of the image without the download quarantine mark: its menu and the five Settings tabs open, and **Quit Breaks** ends it. The notice macOS shows for a downloaded app, a break and a hard stop were not part of that check. The catalog lists macOS as the only available Breaks surface; iOS remains proposed.
+Release check for 0.1.2, on 2027-01-01: the DMG and the zip downloaded from the public links without signing in match `SHA256SUMS`; `spctl` reports "Notarized Developer ID" for the DMG and the app; both stapled tickets validate; `codesign` shows the Developer ID signature with the hardened runtime; and the app is version 0.1.2, universal, for macOS 14 or later. The app was not opened in this check. The catalog lists macOS as the only available Breaks surface; iOS remains proposed.
 
 ## Verification
 
@@ -287,7 +287,7 @@ On this host (Xcode 26.4, macOS 26):
 ## Unverified
 
 - **macOS on screen:** the overlay's look on several displays and over full-screen apps, the heads-up and nudge panels, keyboard handling on the overlay, the menu bar label and menu, the Settings window (including the hard-stop editor), and the **Hard stop at…** panel were not inspected visually (deferred to SET-30; VoiceOver to SET-31). The emergency exit's look, its holds with the pointer and the keyboard, typing on a second display, and its VoiceOver use. Each smart-pause signal against real calls, video, and games, including the age and app name of a real display-sleep assertion. The login item with a signed build. Behavior under App Sandbox.
-- **macOS distribution:** the 0.1.1 Developer ID disk image is verified (see [Release (macOS)](#release-macos)). The login item in the released build and any Mac App Store route are not.
+- **macOS distribution:** the 0.1.2 Developer ID disk image is verified (see [Release (macOS)](#release-macos)). The login item in the released build and any Mac App Store route are not.
 - **The full iOS scheme build on this host.** The installed Xcode 26.4 has the iOS 26.4 SDK but only the iOS 18.3 Simulator runtime. `actool` therefore cannot compile `App/Assets.xcassets`. The original POC has the same catalog and is affected the same way. The app, the four extensions, and the test bundle were compiled from a scratch copy of the project with only that asset catalog omitted.
 - **iOS unit tests.** `BreaksTests` and `BreakSchedulerTests` compile for iOS but did not run there, because Xcode 26.4 offered no eligible simulator destination. The same test sources pass on macOS against the shared code.
 - **iOS behavior after the scheduler refactor.** `BreakEngine` now delegates to `BreakScheduler`. It compiles, but it was not exercised on a device or simulator.
